@@ -19,16 +19,17 @@ the ⟳ control in a chat's title bar lists those reporting into that chat.
    CopyParty path), what counts as worth saying.
 2. **It can hang under a chat** (`conversation_id`): its conversation shows
    nested under that chat, which hears what the runs said before the user's
-   next turn there — nothing is posted into it. Every run is told, without you
-   writing it, to open with `[quiet]` when there is nothing worth seeing (no
-   unread, no notification), or with
-   `[push: <summary>]` when it is worth a phone notification — or with both,
-   `[quiet] [push: <summary>]`, when the work shows elsewhere (an app it
-   updated) and only the notification should reach the user. So the prompt only
-   has to say **what counts** as worth reporting, and as worth a push.
+   next turn there — nothing is posted into it.
 3. **Unattached**, its conversation is a chat of its own in the sidebar.
-   Attached or not, its `notify` mode decides push: `auto` (when worth it),
-   `subscribe` (always), `unsubscribe` (never).
+   Attached or not, its `notify` mode decides how the user hears about a run:
+   `auto` (Jarvis decides: the run tells the user with the notify tool, silent otherwise), `subscribe` (Always: a badge and a push every run), `unsubscribe` (Badge: a badge every run, no push), `silent` (nothing; failures and questions still get through).
+   In `auto` every run is told, without you writing it, to call the **notify
+   tool** when something deserves attention (`push: true` for a phone
+   notification, `chat` to tell another chat such as a dashboard it updated),
+   and to stay silent otherwise. So the prompt only has to say **what counts**
+   as worth reporting, and as worth a push. Never ask a run for `[quiet]` /
+   `[push: …]` markers: they are ignored now. A routine whose work lands
+   somewhere else (an app, a dashboard) and needs no word is `silent`.
 4. **A chat filed under a topic** passes the topic's brief to every routine
    reporting into it.
 
@@ -74,7 +75,7 @@ changes; what you leave out is kept. The response is `{created|updated, cron|web
 | `once` | cron | `true` = fires once then deletes itself — reminders, one-offs |
 | `conversation_id` | | the conversation to hang under (any, a thread too); `null` detaches. Its own conversation, or one under it, is refused |
 | `thread_id` | | an existing conversation to become its home (used by `routine-setup`); else one is created |
-| `notify` | | `auto` \| `subscribe` \| `unsubscribe` |
+| `notify` | | `auto` \| `subscribe` \| `unsubscribe` \| `silent` (fact 3) |
 | `enabled` | | `false` pauses without deleting |
 | `model` | | a model id; `null` = the instance default. Pin a cheap one for frequent, simple runs |
 | `effort` | | `high` = think hard; else the default |
@@ -120,7 +121,7 @@ running run.
 | Hand something to **another chat now**, so it acts with its own history | `POST /internal/conversations/<id>/messages` (CLAUDE.md, *Other chats*) — not a new webhook |
 | A run should hand a payload to a self-contained processing step | a webhook with its own prompt, triggered by name with the payload |
 | A new subject that deserves its own chat | `POST /internal/conversations` (CLAUDE.md) |
-| Just tell the user | the run's answer (unread in its conversation, `[push]` to notify), or `POST /internal/notify` |
+| Just tell the user | the notify tool (in `auto`; `chat` for another chat), or `POST /internal/notify` for a bare push |
 
 Before creating, `GET` the list: a routine doing nearly the same thing may
 already exist and only need its prompt or schedule changed.

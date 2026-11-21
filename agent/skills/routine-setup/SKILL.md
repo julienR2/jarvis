@@ -29,8 +29,11 @@ Find out, in as few turns as possible:
 3. **Which chat it hangs under.** The `routine-thread` article says whether this
    conversation was opened from a chat. If it was, default to that chat.
    Otherwise it is a chat of its own in the sidebar.
-4. **Notifications**: `auto` (the default: notify when a run has something
-   worth saying), `subscribe` (always), `unsubscribe` (never).
+4. **Notifications**: `auto` (the default: the run tells the user with the
+   notify tool when it has something worth saying, silent otherwise),
+   `subscribe` (Always: a badge and a push every run), `unsubscribe` (Badge: a
+   badge every run), `silent` (nothing — for a routine whose work shows
+   elsewhere, like a dashboard). Failures and questions get through in all.
 
 If the user's first message already answers most of this, don't ask again.
 Confirm in one line and create. Otherwise ask with **AskUserQuestion**: one call
@@ -40,8 +43,9 @@ own answer.
 
 **Write the prompt for the run, not for the user.** It must be self-contained:
 each run starts with no memory of this conversation. Say what to check, what
-counts as worth reporting and what deserves a phone notification. The run is
-told about the `[quiet]` / `[push: …]` markers on its own; no need to repeat them.
+counts as worth reporting and what deserves a phone notification. In `auto` the
+run is told about the notify tool on its own; no need to repeat it. Never ask for
+`[quiet]` / `[push: …]` markers: they are ignored now.
 
 Pick a short kebab-case `name` (e.g. `surf-watch`). It becomes the thread's name.
 
@@ -95,7 +99,7 @@ curl -s -X POST "$BACKEND_URL/internal/crons" \
 
 - Pause or resume: `"enabled": false` / `true`
 - Report into a chat: `"conversation_id": "<chat id>"`. Stand alone: `"conversation_id": null`
-- Notifications (standing alone only): `"notify": "auto" | "subscribe" | "unsubscribe"`
+- Notifications (standing alone only): `"notify": "auto" | "subscribe" | "unsubscribe" | "silent"`
 - Prompt: `"prompt": "..."`. Rewrite it whole.
 - Model or effort: `"model": "<id>"` (`null` = default), `"effort": "high"`.
 

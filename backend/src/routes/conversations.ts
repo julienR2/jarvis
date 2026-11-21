@@ -42,7 +42,7 @@ import { topicContextFor } from '../topics.js'
 import { MAX_SHORTCUTS } from '../shortcuts.js'
 import { archiveConversation, purgeConversation, unarchiveConversation } from '../archive.js'
 import { parentActivityPrompt, routineRunPrompt, setParent, threadActivityPrompt, threadContextPrompt } from '../threads.js'
-import { SILENT_MARK, splitNotify } from '../runs.js'
+import { chatNotifyPrompt, forgetTurn, isNotifyMode, NOTIFY_MODES, stripNotifyMarkers, takeAsk, takeNotes } from '../notify.js'
 import type { ConvRow, MessageRow, EffortLevel, PendingQuestion } from '../types.js'
 import { userForApiKey } from '../api-keys.js'
 import {
@@ -375,18 +375,9 @@ export function processMessage(
   // around it are instructions to the model, not what the person said.
   let claudePrompt = userContent
 
-  if (conv.notify === 'auto' && !isCommand && !options?.routine) {
-    const notifyInstruction = [
-      '<article data-jarvis="notify-prompt">',
-      '[NOTIFICATION DECISION REQUIRED]',
-      'Decide how the user hears about your reply, with a marker at its very start. Without one, it shows as unread in this chat and nothing more.',
-      '- [push: <one-line summary>] — it is worth a phone notification: something they are waiting on, time-sensitive, or that needs them. The summary is the notification text.',
-      `- ${SILENT_MARK} — nothing to come back for (a pleasantry like "you're welcome", a bare acknowledgement): not unread, no notification.`,
-      'Markers are removed before display. Do NOT mention this decision in your reply; it should only address the task.',
-      '</article>',
-    ].join('\n')
-    claudePrompt = notifyInstruction + '\n' + claudePrompt
-  }
+  // Only Auto asks the model to decide (notify.ts); any other mode decides alone.
+  const notifyInstruction = !isCommand && !options?.routine ? chatNotifyPrompt(conv.notify) : null
+  if (notifyInstruction) claudePrompt = notifyInstruction + '\n' + claudePrompt
 
   // The topic's brief, when this chat is filed under one and its session has
   // not seen the current text yet. Ephemeral like the notify block: the saved
@@ -403,7 +394,7 @@ export function processMessage(
     const parent = conv.parent_id
       ? (getDb().prepare('SELECT id, title FROM conversations WHERE id = ?').get(conv.parent_id) as { id: string; title: string } | undefined)
       : undefined
-    claudePrompt = `${routineRunPrompt(options.routine.name, options.routine.kind, parent)}\n${claudePrompt}`
+    claudePrompt = `${routineRunPrompt(options.routine.name, options.routine.kind, parent, conv.notify)}\n${claudePrompt}`
   } else if (!options?.runId && !isCommand) {
     const threadNote = threadContextPrompt(conv)
     if (threadNote) claudePrompt = `${threadNote}\n${claudePrompt}`
@@ -1006,11 +997,11 @@ async function runLocalTurn(conversationId: string, conv: ConvRow, turn: LocalTu
     if (turn.runId) finishRun(turn.runId, 'done', { result: answer })
     turn.onDone?.(answer)
 
-    // Pushed unless the chat is muted: a local answer takes minutes on a home
-    // server, which is exactly when you have put the phone down — and there is
-    // no notify marker to ask the model for. The push itself says nothing of
+    // Pushed in Always and Auto: a local answer takes minutes on a home
+    // server, which is exactly when you have put the phone down — and a local
+    // model has no notify tool to ask with. The push itself says nothing of
     // what was written (push.ts).
-    if (conv.notify !== 'unsubscribe' && !turn.runId) {
+    if ((conv.notify === 'subscribe' || conv.notify === 'auto') && !turn.runId) {
       pushForConversation(conversationId, conv.title, '').catch((err) => console.error('[push] local turn:', err))
     }
     emitGlobalEvent({ type: 'new_message', conversation_id: conversationId })
@@ -1193,8 +1184,11 @@ export function attachConversationStream(
    */
   const closeRuns = (
     status: 'done' | 'error' | 'interrupted',
-    detail?: { result?: string; error?: string; quiet?: boolean; push?: { summary: string | null } },
+    detail?: { result?: string; error?: string; notified?: boolean },
   ): boolean => {
+    // A turn that did not finish forgets what it asked the notify tool for,
+    // or the next turn on this session would inherit it.
+    if (status !== 'done') forgetTurn(streamKey)
     let quiet = attached.runIds.size > 0
     for (const id of attached.runIds) quiet = finishRun(id, status, detail) && quiet
     attached.runIds.clear()
@@ -1222,13 +1216,10 @@ export function attachConversationStream(
     // was asked, and the answer lands under it as the person's message.
     appendLine('note', `Waiting for you: ${summary}`)
     // A question with nobody looking is the one case where a push is always
-    // worth it — short of the person having asked never to be told.
-    const current = getDb().prepare('SELECT notify FROM conversations WHERE id = ?').get(conv.id) as Pick<ConvRow, 'notify'> | undefined
-    if ((current?.notify ?? conv.notify) !== 'unsubscribe') {
-      pushForConversation(conv.id, `${conv.title} · needs you`, summary.slice(0, 200)).catch(
-        (err) => console.error('[push] pushForConversation failed:', err),
-      )
-    }
+    // worth it, whatever the chat's mode: Silent must not hide a stuck turn.
+    pushForConversation(conv.id, `${conv.title} · needs you`, summary.slice(0, 200)).catch(
+      (err) => console.error('[push] pushForConversation failed:', err),
+    )
   }
 
   // Per-turn assembly state — one assistant message, progressively updated,
@@ -1440,9 +1431,13 @@ export function attachConversationStream(
 
       if (ev.type === 'done') {
         dropLive()
-        // The notify markers are an instruction to us, not text for the person.
-        const { level, push, text: resultText } = splitNotify(ev.result || '')
-        const silent = level === 'silent'
+        // Markers older prompts still ask for are not text for the person.
+        const resultText = stripNotifyMarkers(ev.result || '')
+        // The chat's mode now, not when the turn began: it may have been
+        // changed meanwhile. And what the turn asked for with the notify tool.
+        const mode = (getDb().prepare('SELECT notify FROM conversations WHERE id = ?').get(conversationId) as Pick<ConvRow, 'notify'> | undefined)?.notify ?? conv.notify
+        const ask = ev.pending ? null : takeAsk(streamKey)
+        const notifyNotes = ev.pending ? [] : takeNotes(streamKey)
         console.log(`[msg] done — result: ${resultText.length} chars`)
 
         // Set result on the message
@@ -1460,6 +1455,13 @@ export function attachConversationStream(
           getDb()
             .prepare('UPDATE messages SET result = ? WHERE id = ?')
             .run(resultText, msgId)
+        }
+
+        // What the notify tool sent, kept under the answer (notify.ts).
+        if (notifyNotes.length) {
+          getDb()
+            .prepare(`UPDATE messages SET metadata = json_set(COALESCE(metadata, '{}'), '$.notify', json(?)) WHERE id = ?`)
+            .run(JSON.stringify(notifyNotes), msgId)
         }
 
         const row = getMessageRow(msgId)
@@ -1510,10 +1512,10 @@ export function attachConversationStream(
         closeQuestions()
         const wasRoutine = !!options?.routine
         if (attached.runIds.size > 0) {
-          quietTurn = !ev.pending && closeRuns('done', { result: resultText, quiet: silent, push: push ?? undefined })
-        } else if (silent && !ev.pending) {
-          // A person's turn the model judged not worth coming back for: it
-          // stays on screen, but raises no badge and no push.
+          quietTurn = !ev.pending && closeRuns('done', { result: resultText, notified: !!ask })
+        } else if (mode === 'silent' && !ev.pending) {
+          // A person's turn in a Silent chat: it stays on screen, but raises
+          // no badge and no push.
           getDb()
             .prepare(`UPDATE messages SET metadata = json_set(COALESCE(metadata, '{}'), '$.quiet', json('true')) WHERE id = ?`)
             .run(msgId)
@@ -1531,12 +1533,10 @@ export function attachConversationStream(
         lines = []
         attached.steerPending = false
 
-        // Send push based on notify setting:
-        // - subscribe: always send (service worker suppresses if app visible)
-        // - unsubscribe: never send — the badge is all
-        // - auto: the reply's own marker decides (see the notify prompt)
-        const pushes = conv.notify === 'subscribe' || (conv.notify === 'auto' && level === 'push')
-        if (pushes && !quietTurn && !wasRoutine) {
+        // Only Always pushes here (the service worker drops it when the app
+        // is in view). Auto pushed when the notify tool was called; Badge and
+        // Silent never do.
+        if (mode === 'subscribe' && !quietTurn && !wasRoutine && !ev.pending) {
           const plain = resultText
             .replace(/#{1,6}\s+/g, '') // headings
             .replace(/\*{1,3}([^*]+)\*{1,3}/g, '$1') // bold/italic
@@ -1546,7 +1546,7 @@ export function attachConversationStream(
             .replace(/\n+/g, ' ')
             .trim()
             .slice(0, 200)
-          pushForConversation(conversationId, conv.title, push?.summary || plain).catch(
+          pushForConversation(conversationId, conv.title, plain).catch(
             (err) => console.error('[push] pushForConversation failed:', err),
           )
         }
@@ -2089,8 +2089,8 @@ export async function conversationRoutes(app: FastifyInstance) {
       params.push(title)
     }
     if (notify !== undefined) {
-      if (!['subscribe', 'unsubscribe', 'auto'].includes(notify)) {
-        return reply.code(400).send({ error: 'notify must be subscribe, unsubscribe, or auto' })
+      if (!isNotifyMode(notify)) {
+        return reply.code(400).send({ error: `notify must be one of ${NOTIFY_MODES.join(', ')}` })
       }
       sets.push('notify = ?')
       params.push(notify)

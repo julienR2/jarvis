@@ -1,16 +1,19 @@
 import { useState, useRef, forwardRef, useImperativeHandle } from 'react'
-import { MoreHorizontal, Archive, Bell, BellOff, BellRing, Pencil, FolderInput, RefreshCw, ExternalLink, Copy, KeyRound, Share2, Smartphone } from 'lucide-react'
+import { MoreHorizontal, Archive, Bell, BellOff, CircleDot, Sparkles, Pencil, FolderInput, RefreshCw, ExternalLink, Copy, KeyRound, Share2, Smartphone } from 'lucide-react'
 import Popover from './Popover'
 import ShareDialog from './ShareDialog'
 import { useChatStore } from '../stores/chatStore'
 
-type NotifyMode = 'subscribe' | 'unsubscribe' | 'auto'
+type NotifyMode = 'subscribe' | 'unsubscribe' | 'auto' | 'silent'
 
-// Every mode shows new answers as unread; they differ on the push.
+// Auto first — the default, and the only one where Jarvis decides — then the
+// fixed ones from loudest to quietest. Whatever the mode, a failed run and a
+// question waiting on the person get through (backend notify.ts).
 const NOTIFY_OPTIONS: { value: NotifyMode; label: string; icon: typeof Bell; hint: string }[] = [
-  { value: 'subscribe', label: 'Always', icon: Bell, hint: 'Unread badge and a push for every answer' },
-  { value: 'unsubscribe', label: 'No push', icon: BellOff, hint: 'Unread badge only' },
-  { value: 'auto', label: 'Auto', icon: BellRing, hint: 'Jarvis decides per answer: quiet, badge, or push' },
+  { value: 'auto', label: 'Auto', icon: Sparkles, hint: 'Jarvis decides: a badge, a push, or nothing' },
+  { value: 'subscribe', label: 'Always', icon: Bell, hint: 'A badge and a push for every answer' },
+  { value: 'unsubscribe', label: 'Badge', icon: CircleDot, hint: 'A badge for every answer, never a push' },
+  { value: 'silent', label: 'Silent', icon: BellOff, hint: 'Only failures and runs waiting on you reach you' },
 ]
 
 interface Props {

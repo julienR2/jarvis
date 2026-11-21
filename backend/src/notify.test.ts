@@ -1,0 +1,105 @@
+// Unit tests for the notification modes and the notify tool. Run: npm --prefix backend test
+//
+// On the throwaway database the test script points DB_PATH at. A push is seen
+// through `notified_at`, which pushForConversation stamps before sending (and
+// with no device subscribed, sending is a no-op).
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { getDb, initDb, uuid } from './db.js'
+import { handleNotifyCall, stripNotifyMarkers, takeAsk, type NotifyMode } from './notify.js'
+import { startRun, finishRun } from './runs.js'
+import { initPush } from './push.js'
+
+initDb()
+initPush()
+
+function chat(notify: NotifyMode, title = `Chat ${uuid().slice(0, 6)}`): string {
+  const id = uuid()
+  getDb()
+    .prepare(`INSERT INTO conversations (id, title, last_read_at, notify, updated_at) VALUES (?, ?, unixepoch(), ?, 0)`)
+    .run(id, title, notify)
+  return id
+}
+
+const conv = (id: string) =>
+  getDb().prepare('SELECT notified_at, updated_at FROM conversations WHERE id = ?').get(id) as { notified_at: number | null; updated_at: number }
+
+function runIn(conversationId: string) {
+  return startRun({ kind: 'cron', sourceId: 'c', sourceName: 'Routine', conversationId })
+}
+
+test('old markers are removed from the text and mean nothing', () => {
+  assert.equal(stripNotifyMarkers('[quiet] Nothing new'), 'Nothing new')
+  assert.equal(stripNotifyMarkers('[quiet] [push: Invoice filed] Done'), 'Done')
+  assert.equal(stripNotifyMarkers('All good.\n\n[push] see above'), 'All good.\n\nsee above')
+  assert.equal(stripNotifyMarkers('A [link](x) stays'), 'A [link](x) stays')
+})
+
+test('on its own chat, the tool only counts in Auto', () => {
+  for (const mode of ['subscribe', 'unsubscribe', 'silent'] as const) {
+    const id = chat(mode)
+    const r = handleNotifyCall({ sessionKey: id, conversationId: id, summary: 'Hi', push: true })
+    assert.ok(r.ok && r.note.startsWith('🔕 Not sent'), mode)
+    assert.equal(takeAsk(id), null)
+    assert.equal(conv(id).notified_at, null)
+  }
+  const id = chat('auto')
+  const r = handleNotifyCall({ sessionKey: 'key-1', conversationId: id, summary: '  Invoice\n filed ', push: true })
+  assert.ok(r.ok && r.note === '🔔 Pushed · Invoice filed')
+  assert.ok(conv(id).notified_at)
+  assert.deepEqual(takeAsk('key-1'), { push: true, summary: 'Invoice filed' })
+  assert.equal(takeAsk('key-1'), null)
+})
+
+test('a routine run: Auto is quiet unless notified, Silent always, Always and Badge never', () => {
+  const quiet = (mode: NotifyMode, notified: boolean) => {
+    const id = chat(mode)
+    return finishRun(runIn(id).id, 'done', { result: 'Updated the dashboard', notified })
+  }
+  assert.equal(quiet('auto', false), true)
+  assert.equal(quiet('auto', true), false)
+  assert.equal(quiet('silent', true), true)
+  assert.equal(quiet('subscribe', false), false)
+  assert.equal(quiet('unsubscribe', false), false)
+})
+
+test('Always pushes every run, Badge none, and a failure gets through even Silent', () => {
+  const always = chat('subscribe')
+  finishRun(runIn(always).id, 'done', { result: 'Done' })
+  assert.ok(conv(always).notified_at)
+
+  const badge = chat('unsubscribe')
+  finishRun(runIn(badge).id, 'done', { result: 'Done' })
+  assert.equal(conv(badge).notified_at, null)
+  assert.ok(conv(badge).updated_at > 0)
+
+  const silent = chat('silent')
+  finishRun(runIn(silent).id, 'done', { result: 'Done' })
+  assert.equal(conv(silent).updated_at, 0)
+  finishRun(runIn(silent).id, 'error', { error: 'Gmail refused the token' })
+  assert.ok(conv(silent).notified_at)
+  assert.ok(conv(silent).updated_at > 0)
+})
+
+test('another chat gets a note, and its own mode decides', () => {
+  const routine = chat('silent', 'Leads routine')
+  const dashboard = chat('auto', `Dashboard ${uuid().slice(0, 6)}`)
+  const title = (getDb().prepare('SELECT title FROM conversations WHERE id = ?').get(dashboard) as { title: string }).title
+
+  const r = handleNotifyCall({ sessionKey: routine, conversationId: routine, summary: '3 new leads', push: false, chat: title.toLowerCase() })
+  assert.ok(r.ok && r.note === `● Badged ${title} · 3 new leads`)
+  const note = getDb().prepare('SELECT result, metadata FROM messages WHERE conversation_id = ?').get(dashboard) as { result: string; metadata: string | null }
+  assert.equal(note.result, '↪ From "Leads routine" · 3 new leads')
+  assert.equal(note.metadata, null)
+  assert.equal(conv(dashboard).notified_at, null)
+  // Nothing recorded for the routine's own answer.
+  assert.equal(takeAsk(routine), null)
+
+  const quietBoard = chat('silent')
+  const q = handleNotifyCall({ sessionKey: routine, conversationId: routine, summary: 'x', push: true, chat: quietBoard })
+  assert.ok(q.ok && q.note.startsWith('🔕 Added'))
+  assert.equal(conv(quietBoard).updated_at, 0)
+
+  const missing = handleNotifyCall({ sessionKey: routine, conversationId: routine, summary: 'x', push: false, chat: 'No such chat' })
+  assert.equal(missing.ok, false)
+})

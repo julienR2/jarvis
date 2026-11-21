@@ -44,7 +44,7 @@ export async function cronRoutes(app: FastifyInstance) {
       /** A thread opened to set the routine up: it becomes the routine's home. */
       thread_id?: string
       /** The thread's notify mode — only matters while it stands alone. */
-      notify?: 'subscribe' | 'unsubscribe' | 'auto'
+      notify?: 'subscribe' | 'unsubscribe' | 'auto' | 'silent'
     }
 
     if (!body.name || !body.schedule || !body.prompt) {
@@ -90,7 +90,7 @@ export async function cronRoutes(app: FastifyInstance) {
       model: string
       effort: string
       conversation_id: string | null
-      notify: 'subscribe' | 'unsubscribe' | 'auto'
+      notify: 'subscribe' | 'unsubscribe' | 'auto' | 'silent'
     }>
 
     if (body.schedule && !cron.validate(body.schedule)) {

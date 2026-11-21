@@ -22,6 +22,7 @@ import { pushForConversation } from './push.js'
 import { isPrivateConversation } from './private.js'
 import { UNTITLED } from './titles.js'
 import type { ConvRow, RunRow } from './types.js'
+import { NOTIFY_MODES, routineNotifyLines } from './notify.js'
 
 export type RoutineTable = 'crons' | 'webhooks'
 
@@ -115,14 +116,15 @@ export function syncThreadParent(threadId: string | null, parentId: string | nul
 
 /**
  * The prompt block a routine's run starts with. A run is nobody's message, so
- * the model is told what it is and how to say "nothing to report" — the
- * `[quiet]` opener is what keeps a routine that fires hourly from raising a
- * badge every hour.
+ * the model is told what it is and, by its chat's notify mode, how the user
+ * hears about it (notify.ts) — in Auto, a routine that fires hourly stays
+ * silent unless it calls the notify tool.
  */
 export function routineRunPrompt(
   name: string,
   kind: 'cron' | 'webhook',
-  parent?: { id: string; title: string } | null,
+  parent: { id: string; title: string } | null | undefined,
+  mode: ConvRow['notify'],
 ): string {
   // The run's own session starts empty: without this it could not know which
   // chat it works for, let alone read what was said there.
@@ -136,13 +138,7 @@ export function routineRunPrompt(
     '<article data-jarvis="routine-run">',
     `This is a run of the routine "${name}" (${kind === 'cron' ? 'on a schedule' : 'triggered by a webhook'}), not a message typed by the user.`,
     ...attached,
-    'The user only hears about it when it matters. If there is nothing worth their attention — nothing new, nothing to do, every check fine —',
-    'begin your final answer with the marker [quiet] followed by a one-line summary. Otherwise answer normally and lead with what matters:',
-    'it shows as unread, without a phone notification. When it is worth interrupting them for — time-sensitive, or something they must act on —',
-    'begin your final answer with [push: <one-line summary>] instead; that line becomes the notification.',
-    'When your work already shows somewhere else (an app you updated, a file) and needs no message, yet the user should still be told,',
-    'begin with both: [quiet] [push: <one-line summary>] — no unread, just the notification.',
-    'Errors and questions always reach the user; do not mark those [quiet].',
+    ...routineNotifyLines(mode),
     '</article>',
   ].join('\n')
 }
@@ -161,15 +157,13 @@ const plain = (text: string) =>
 /**
  * A routine's run closed: tell the person, if it is worth it.
  *
- * `worthy` decides whether it is news at all — an error, a run cut short, or a
- * done with something to say. News moves the conversation up and counts as
- * unread; a quiet run does neither. Stopped runs are the person's own doing
- * and say nothing. `push` is the run asking for a notification (its [push]
- * marker); the conversation's notify mode says whether it gets one: Always
- * pushes whatever was news, No push never does, and Auto pushes what the run
- * asked for — and failures, which the person has to know about.
+ * `quiet` is the chat's mode speaking (runs.ts finishRun): a quiet run neither
+ * moves the conversation up nor counts as unread. A failure always does, and
+ * always pushes — Silent must not hide a routine that is stuck. Otherwise only
+ * Always pushes here; in Auto the notify tool already pushed when it was
+ * called. Stopped runs are the person's own doing and say nothing.
  */
-export function reportRun(run: RunRow, quiet: boolean, push: { summary: string | null } | null = null): void {
+export function reportRun(run: RunRow, quiet: boolean): void {
   const conv = getConv(run.conversation_id)
   if (!conv || run.status === 'stopped') return
   const failed = run.status === 'error' || run.status === 'interrupted'
@@ -179,12 +173,9 @@ export function reportRun(run: RunRow, quiet: boolean, push: { summary: string |
     getDb().prepare('UPDATE conversations SET updated_at = unixepoch() WHERE id = ?').run(conv.id)
     emitGlobalEvent({ type: 'new_message', conversation_id: conv.id })
   }
-  // A [push] rings even on a quiet run: the run asked, and only No push
-  // overrules it. Always adds whatever was news.
-  const asked = failed || !!push
-  const pushes = conv.notify === 'subscribe' ? worthy || asked : conv.notify === 'auto' && asked
+  const pushes = failed || (worthy && conv.notify === 'subscribe')
   if (!pushes) return
-  pushForConversation(conv.id, conv.title, push?.summary || plain(text)).catch((err) =>
+  pushForConversation(conv.id, conv.title, plain(text).slice(0, 200)).catch((err) =>
     console.error('[push] run push failed:', err),
   )
 }
@@ -281,8 +272,6 @@ export function parentActivityPrompt(conv: ConvRow): string | null {
     '</article>',
   ].join('\n')
 }
-
-const NOTIFY_MODES: ConvRow['notify'][] = ['subscribe', 'unsubscribe', 'auto']
 
 export function validNotify(v: unknown): ConvRow['notify'] {
   return NOTIFY_MODES.includes(v as ConvRow['notify']) ? (v as ConvRow['notify']) : 'auto'
@@ -392,7 +381,7 @@ export function checkRoutineRefs(body: { conversation_id?: string | null; thread
     return 'conversation_id cannot be the routine\'s own conversation or one under it'
   }
   if (body.notify !== undefined && !NOTIFY_MODES.includes(body.notify as ConvRow['notify'])) {
-    return 'notify must be subscribe, unsubscribe or auto'
+    return 'notify must be auto, subscribe, unsubscribe or silent'
   }
   return null
 }

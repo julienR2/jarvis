@@ -8,7 +8,13 @@ export interface ConvRow {
   app_path: string | null
   /** The count its app set as the chat's badge (app-badge.ts); null = none. */
   app_badge?: number | null
-  notify: 'subscribe' | 'unsubscribe' | 'auto'
+  /**
+   * How the person hears about this chat's answers (notify.ts): `auto` —
+   * Jarvis decides with its notify tool; `subscribe` (Always) — a badge and a
+   * push for each; `unsubscribe` (Badge) — a badge, never a push; `silent` —
+   * nothing. Failures and questions get through whatever the mode.
+   */
+  notify: 'subscribe' | 'unsubscribe' | 'auto' | 'silent'
   /**
    * The last model/effort a person sent a message with — where the input
    * starts next time. Each message records its own; routines never move this.

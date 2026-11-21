@@ -415,7 +415,7 @@ export function initDb(): void {
   }
 
   // Migration: a run that had nothing to report. Set when the run closes (see
-  // runs.ts isQuietResult) so the chat can fold a day's silent fires into one
+  // runs.ts finishRun, by the chat's notify mode) so the chat can fold a day's silent fires into one
   // line instead of one card each — most email triages end in "skipped".
   const runCols = (db.prepare('PRAGMA table_info(runs)').all() as { name: string }[]).map((c) => c.name)
   if (!runCols.includes('quiet')) {

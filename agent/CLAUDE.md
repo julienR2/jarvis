@@ -135,7 +135,8 @@ a workaround:
 | Find where something was said (titles and messages, chats and threads) | `GET /internal/search?q=<text>` (`&conversation_id=` to stay in one) |
 | **Post into another chat** — it answers, with its own history | `POST /internal/conversations/<id>/messages` `{"content": "…"}` |
 | **Open a new chat**, optionally in a topic and started with a message | `POST /internal/conversations` `{"title"?, "topic_id"?, "content"?}` |
-| Push a notification | `POST /internal/notify` `{"conversation_id", "title", "body"}` |
+| Tell the user (a badge, a push), here or in another chat | the **notify tool** — see *Notifications* |
+| A bare push, outside any answer | `POST /internal/notify` `{"conversation_id", "title", "body"}` |
 | Topics: their brief, and documents pinned to them (a tab in each of their chats) | `topic` skill |
 | Crons, reminders, webhooks | `routines` skill (in a routine's own thread: `routine-setup`) |
 | **Show a document or a page beside the chat** (a tab) | `POST /internal/conversations/<id>/tabs` `{"path": "…"}` or `{"url": "…"}` — `apps` skill |
@@ -274,4 +275,18 @@ development environment.
 
 ## Notifications
 
-Some conversations have `auto` notification mode. When this is the case, the prompt will start with a `[NOTIFICATION DECISION REQUIRED]` block containing a curl command. After completing your task, decide whether the result is important enough to notify the user. If yes, run the curl command with a short, descriptive title and a 1-2 sentence summary. If not, skip it. The user may also include specific criteria in their prompt (e.g., "only notify me for urgent emails").
+Each chat has a notification setting the user picks: **Auto**, **Always** (a
+badge and a push for every answer), **Badge** (a badge, never a push) or
+**Silent** (nothing). Failures and questions waiting on the user get through
+whatever it is.
+
+Only in **Auto** do you decide, with the **notify tool** (`summary`, `push`):
+in a chat your reply shows as unread anyway and the tool adds a push; in a
+routine's run nothing reaches the user unless you call it. When the prompt
+starts with a `notify-prompt` or `routine-run` article, it says which applies.
+In the other modes the setting decides and the tool says it sent nothing.
+
+With `chat` (an id or exact title), the tool tells **another chat** instead —
+a short note posted there, under that chat's own setting — e.g. the dashboard
+a routine just refreshed. Do not write `[quiet]` or `[push: …]` markers: they
+are no longer read.

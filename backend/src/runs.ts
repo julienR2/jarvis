@@ -16,7 +16,7 @@ import { getDb, uuid } from './db.js'
 import { emitConversationEvent , emitGlobalEvent } from './sse.js'
 import { interruptConversation } from './engine.js'
 import { reportRun } from './threads.js'
-import { ACTIVE_RUN_STATUSES, type RunRow, type RunKind, type RunStatus } from './types.js'
+import { ACTIVE_RUN_STATUSES, type ConvRow, type RunRow, type RunKind, type RunStatus } from './types.js'
 
 const ACTIVE_SQL = `(${ACTIVE_RUN_STATUSES.map((s) => `'${s}'`).join(', ')})`
 const isActive = (status: RunStatus) => ACTIVE_RUN_STATUSES.includes(status)
@@ -87,11 +87,11 @@ export function startRun(opts: {
 export function finishRun(
   id: string,
   status: Exclude<RunStatus, 'running' | 'needs_you'>,
-  detail?: { result?: string; error?: string; quiet?: boolean; push?: { summary: string | null } },
+  detail?: { result?: string; error?: string; notified?: boolean },
 ): boolean {
   const run = getRun(id)
   if (!run || !isActive(run.status)) return false
-  const quiet = status === 'done' && (detail?.quiet || isQuietResult(detail?.result)) ? 1 : 0
+  const quiet = status === 'done' && quietByMode(run.conversation_id, !!detail?.notified) ? 1 : 0
   getDb()
     .prepare(
       `UPDATE runs SET status = ?, ended_at = unixepoch(), result = ?, error = ?, quiet = ?
@@ -100,8 +100,19 @@ export function finishRun(
     .run(status, detail?.result ?? null, detail?.error ?? null, quiet, id)
   if (quiet) markQuietMessages(id)
   emitRuns(run.conversation_id)
-  reportRun(getRun(id)!, quiet === 1, detail?.push ?? null)
+  reportRun(getRun(id)!, quiet === 1)
   return quiet === 1
+}
+
+/**
+ * Whether a run that finished has nothing to say, by its chat's mode: Silent
+ * never does, Always and Badge always do, and Auto only when the run called
+ * the notify tool (notify.ts). What it wrote is not read for it any more.
+ */
+function quietByMode(conversationId: string, notified: boolean): boolean {
+  const row = getDb().prepare('SELECT notify FROM conversations WHERE id = ?').get(conversationId) as Pick<ConvRow, 'notify'> | undefined
+  const mode = row?.notify ?? 'auto'
+  return mode === 'silent' || (mode === 'auto' && !notified)
 }
 
 /**
@@ -118,75 +129,6 @@ export function markQuietMessages(runId?: string): void {
           AND json_extract(metadata, '$.run_id') IN (SELECT id FROM runs WHERE quiet = 1 AND (? IS NULL OR id = ?))`,
     )
     .run(runId ?? null, runId ?? null)
-}
-
-/**
- * Did the run have nothing to say?
- *
- * Most fires of a triage routine end in "skipped": recorded, but not worth a
- * message in the chat. The convention is deliberately explicit — the routine
- * opens its answer with one of these markers, or answers with a triage table
- * whose every row is a skip — rather than a judgement call on the prose, so a
- * silence is always one the routine chose.
- */
-/**
- * The marker a reply opens with to say "nothing to come back for". Removed
- * from the text before it is stored; what is left is a silent message.
- */
-export const SILENT_MARK = '[quiet]'
-
-/**
- * Whether a reply is marked silent, and its text without the marker.
- *
- * The model is asked to *open* with it, but doesn't always: "Clean tree, no
- * open items.\n\n[quiet] Nothing to do" is the same decision, and reading it
- * as news rang a phone for nothing. So the marker counts at the start of any
- * line, and is removed wherever it stands.
- */
-export function splitSilent(text: string): { silent: boolean; text: string } {
-  const silent = /(^|\n)[ \t]*\[quiet\]/i.test(text)
-  if (!silent) return { silent, text }
-  return { silent, text: text.replace(/(^|\n)([ \t]*)\[quiet\][ \t]*/gi, '$1$2').trim() }
-}
-
-/**
- * How a reply asks to be heard: `[quiet]` — nothing to come back for, no
- * badge, no push; `[push: <one line>]` — worth a notification now, that line
- * its text (the summary is optional); no marker — a badge, nothing more.
- * Only Auto asks for a marker; the chat's mode decides what it is worth.
- *
- * A routine's run may carry both: its work landed somewhere else (an app's
- * data, a file), so the chat has nothing to read, but the news still rings —
- * one push per email filed, say. `push` is that ask, whatever the level.
- */
-export type NotifyLevel = 'silent' | 'badge' | 'push'
-
-const PUSH_RE = /(^|\n)([ \t]*)\[push(?::[ \t]*([^\]\n]*))?\][ \t]*/gi
-
-/** A reply's notify level and push ask, and its text without the markers. */
-export function splitNotify(raw: string): { level: NotifyLevel; push: { summary: string | null } | null; text: string } {
-  const { silent, text: unquiet } = splitSilent(raw)
-  const match = new RegExp(PUSH_RE.source, 'i').exec(unquiet)
-  const text = match ? unquiet.replace(PUSH_RE, '$1$2').trim() : unquiet
-  const push = match ? { summary: match[3]?.trim() || null } : null
-  if (silent) return { level: 'silent', push, text }
-  if (push) return { level: 'push', push, text }
-  return { level: 'badge', push, text }
-}
-
-const QUIET_OPENERS = /^(?:\[quiet\]|ras\b|rien à signaler|nothing to report|no news|⏭️)/iu
-export function isQuietResult(result: string | null | undefined): boolean {
-  if (!result) return false
-  const lines = result.split('\n').map((l) => l.trim()).filter(Boolean)
-  if (lines.length === 0) return false
-  if (QUIET_OPENERS.test(lines[0])) return true
-  // A markdown table of triage rows, all skipped.
-  const rows = lines.filter((l) => l.startsWith('|') && !/^\|[\s:-|]+\|$/.test(l))
-  if (rows.length >= 2) {
-    const body = rows.slice(1) // header row first
-    return body.every((r) => /^\|\s*⏭️/.test(r))
-  }
-  return false
 }
 
 /**

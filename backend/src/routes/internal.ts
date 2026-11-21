@@ -24,6 +24,7 @@ import { afterRoutineWrite, checkRoutineRefs, routineOfThread, setParent } from 
 import { addTopicDoc, closeTab, emitTabs, getTab, listTabs, listTopicDocs, openTab, removeTopicDoc } from '../tabs.js'
 import { isPrivateConversation, privateSql } from '../private.js'
 import { setAppBadge } from '../app-badge.js'
+import { handleNotifyCall } from '../notify.js'
 
 export function checkSecret(req: any, reply: any): boolean {
   if (!hasInternalSecret(req)) {
@@ -638,6 +639,25 @@ export async function internalRoutes(app: FastifyInstance) {
     await pushForConversation(conversation_id, title || conv.title, body || '')
 
     return { ok: true }
+  })
+
+  // The notify tool (engine: mcp__jarvis__notify) — the model deciding how the
+  // person hears about an answer. See notify.ts.
+  app.post('/notify-call', async (req, reply) => {
+    if (!checkSecret(req, reply)) return
+    const body = (req.body ?? {}) as { session_key?: string; conversation_id?: string; summary?: string; push?: boolean; chat?: string | null }
+    if (!body.conversation_id || typeof body.summary !== 'string') {
+      return reply.code(400).send({ error: 'conversation_id and summary are required' })
+    }
+    const result = handleNotifyCall({
+      sessionKey: body.session_key || body.conversation_id,
+      conversationId: body.conversation_id,
+      summary: body.summary,
+      push: body.push === true,
+      chat: body.chat || null,
+    })
+    if (!result.ok) return reply.code(400).send({ error: result.error })
+    return result
   })
 
   // ── Apps ─────────────────────────────────────────────────────────────────

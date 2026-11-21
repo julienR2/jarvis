@@ -785,7 +785,7 @@ function messageHandler(sess: Session): (msg: SDKMessage) => void {
         // removed — a chat reads as a conversation, not as a trail of
         // "let me check the skill first".
         if (block.type === 'tool_use') {
-          if (QUIET_TOOLS.has(block.name) && !block.input?.description) {
+          if ((QUIET_TOOLS.has(block.name) && !block.input?.description) || block.name === NOTIFY_TOOL) {
             console.log('[session] -> tool (quiet):', block.name)
           } else {
             const label = toolLabel(block.name, block.input)
@@ -945,10 +945,13 @@ function parkAsk(
 
 /** The tool's full name as the CLI reports it — the backend and UI key on it. */
 export const REVIEW_TOOL = 'mcp__jarvis__review_text'
+/** The notify tool: it leaves its own line (the outcome), so its call gets none. */
+const NOTIFY_TOOL = 'mcp__jarvis__notify'
 
 /**
- * Jarvis's own tools, served in-process. One for now: review_text, a text the
- * person is about to send or publish, shown in the composer to edit and approve.
+ * Jarvis's own tools, served in-process: review_text, a text the person is
+ * about to send or publish, shown in the chat to edit and approve; and notify,
+ * the model asking for a badge or a push (backend notify.ts).
  *
  * It parks itself rather than going through canUseTool: in `auto` permission
  * mode the classifier may wave an MCP call through without asking, and this
@@ -996,8 +999,57 @@ function jarvisServer(sess: Session) {
           return { content: [{ type: 'text' as const, text: reviewOutcome(args.text, answer) }] }
         },
       ),
+      tool(
+        'notify',
+        'Tell the user about this answer: it shows as unread, and with push: true it also sends a notification to ' +
+          'their phone. Only works where their notification setting for the chat is Auto; elsewhere the setting decides ' +
+          'and the call says so. Call it at most once per answer, when something deserves their attention, and say ' +
+          'nothing about it in your answer. With `chat`, it tells another chat instead (a dashboard or app chat your ' +
+          'work updated): a short note is posted there, and that chat\'s own setting decides on its badge and push.',
+        {
+          summary: z
+            .string()
+            .min(1)
+            .describe('One line: what happened or what they need to do. It is the notification text, so it must make sense on its own.'),
+          push: z.boolean().optional().describe('Also send a phone notification: time-sensitive, or something they must act on.'),
+          chat: z.string().optional().describe('Another chat to tell instead of this one: its conversation id, or its exact title.'),
+        },
+        async (args) => {
+          const { text, note } = await callNotify(sess, args)
+          if (note) pushEvent(sess, { type: 'note', text: note })
+          return { content: [{ type: 'text' as const, text }] }
+        },
+      ),
     ],
   })
+}
+
+/** Hand a notify call to the backend, which knows the chat's mode. */
+async function callNotify(
+  sess: Session,
+  args: { summary: string; push?: boolean; chat?: string },
+): Promise<{ text: string; note: string | null }> {
+  const backend = process.env.BACKEND_URL || 'http://backend:3005'
+  try {
+    const res = await fetch(`${backend}/internal/notify-call`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Internal-Secret': internalSecret() ?? '' },
+      body: JSON.stringify({
+        session_key: sess.conversationId,
+        // An isolated run's session is keyed by a throwaway id; the chat it
+        // works for is the one its env names (see the spawn's env).
+        conversation_id: sess.envVars?.JARVIS_CONVERSATION_ID ?? sess.conversationId,
+        summary: args.summary,
+        push: args.push === true,
+        chat: args.chat ?? null,
+      }),
+    })
+    const body = (await res.json().catch(() => ({}))) as { outcome?: string; note?: string; error?: string }
+    if (!res.ok) return { text: `Not sent: ${body.error ?? `the backend answered ${res.status}`}`, note: null }
+    return { text: body.outcome ?? 'Done.', note: body.note ?? null }
+  } catch (err) {
+    return { text: `Not sent: ${(err as Error).message}`, note: null }
+  }
 }
 
 /** What the model reads back from review_text. */

@@ -85,6 +85,30 @@ function getAssistantCopyText(msg: Message): string {
     .join('\n\n')
 }
 
+/** What the notify tool sent with this answer ("🔔 Pushed · …"), stamped by the backend. */
+function parseNotify(metadata?: string | null): string[] {
+  if (!metadata || !metadata.includes('"notify"')) return []
+  try {
+    const n = JSON.parse(metadata).notify
+    return Array.isArray(n) ? n.filter((l): l is string => typeof l === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+/** The answer's notify lines, small and muted under it: what reached the person, and how. */
+function NotifyLines({ metadata }: { metadata?: string | null }) {
+  const lines = useMemo(() => parseNotify(metadata), [metadata])
+  if (!lines.length) return null
+  return (
+    <div data-testid='notify-lines' className='mt-1 space-y-0.5'>
+      {lines.map((l, i) => (
+        <div key={i} className='text-[11px] text-text-muted truncate' title={l}>{l}</div>
+      ))}
+    </div>
+  )
+}
+
 function parseReplyTo(metadata?: string | null): ReplyTo | null {
   if (!metadata) return null
   try {
@@ -326,6 +350,7 @@ function ActivityBubble({ msg, live, modelLabel, onMarkUnread, onThread }: Omit<
             </ReactMarkdown>
           </div>
         ))}
+        <NotifyLines metadata={msg.metadata} />
         {/* No time while the turn runs — it appears once the answer is done. */}
         {msg.created_at && !live && (
           <div className='text-[10px] text-text-muted/50 mt-1 flex items-center gap-1.5'>
@@ -412,6 +437,7 @@ function MessageBubble({ msg, live, modelLabel, onMarkUnread, onThread }: Props)
             </ReactMarkdown>
           </div>
         )}
+        {!isUser && <NotifyLines metadata={msg.metadata} />}
         {/* An answer being written has no time yet — it gets one once the turn ends. */}
         {msg.created_at && (isUser || !live) && (
           <div className={`text-[10px] text-text-muted/50 mt-1 flex items-center gap-1.5 ${isUser ? 'justify-end' : 'justify-start'}`}>

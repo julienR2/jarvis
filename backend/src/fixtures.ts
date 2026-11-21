@@ -76,6 +76,8 @@ export function seedFixtures(): void {
     appDocsThread: '00000000-0000-4000-8000-00000000001c',
     // A draft waiting for the person's review (review_text), in a plain chat.
     review: '00000000-0000-4000-8000-00000000001d',
+    // An answer that called the notify tool, on Silent: its lines stay under it.
+    notified: '00000000-0000-4000-8000-00000000001e',
   }
 
   const now = Math.floor(Date.now() / 1000)
@@ -266,6 +268,11 @@ export function seedFixtures(): void {
     insConv.run(ID.reopen, '💬 Sourdough starter', t(1000), t(90), fixtures.id, null, null)
     answer(ID.reopen, 'How often should I feed a starter?', 'Once a day at room temperature, once a week from the fridge.', t(200))
     answer(ID.reopen, 'And the ratio?', '1:1:1 by weight — starter, flour, water.', t(91))
+    insConv.run(ID.notified, '🧾 Invoice watch', t(1100), t(1100), fixtures.id, null, null)
+    insMsg.run(uuid(), ID.notified, 'user', 'Any invoice due this week?', null, null, null, t(1101))
+    insMsg.run(uuid(), ID.notified, 'assistant', '', JSON.stringify({ notify: ['🔔 Pushed · Electricity invoice due Friday — 84 €', '● Badged 📊 Finances · invoice added to the dashboard'] }), null,
+      'One: the electricity invoice, **84 €**, due Friday. I added it to the finance dashboard.', t(1100))
+    db.prepare("UPDATE conversations SET notify = 'silent', last_read_at = ? WHERE id = ?").run(now, ID.notified)
 
     // 3. Background run — a cron that ran isolated, its output stamped with the run.
     const bg = ID.brief

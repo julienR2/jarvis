@@ -680,7 +680,7 @@ export interface Conversation {
   title: string
   claude_session_id: string | null
   app_path: string | null
-  notify: 'subscribe' | 'unsubscribe' | 'auto'
+  notify: 'subscribe' | 'unsubscribe' | 'auto' | 'silent'
   /** The last model/effort sent with here — where the input starts. Null = instance default. */
   model: string | null
   effort: Effort
