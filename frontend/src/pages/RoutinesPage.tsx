@@ -103,7 +103,7 @@ export default function RoutinesPage() {
   const filterLabel = filterConvId
     ? conversations[filterConvId]?.title ?? 'one chat'
     : filterSectionId
-      ? sections.find((s) => s.id === filterSectionId)?.name ?? 'one topic'
+      ? sections.find((s) => s.id === filterSectionId)?.name ?? 'one category'
       : null
 
   // Routines waiting for an answer: the chats their waiting runs are in (the

@@ -238,7 +238,7 @@ A local chat is **not an agent**. The Claude Code CLI carries about 30k tokens o
 **What "private" guarantees.** Once a local model has answered in a conversation, that conversation is private for good (`backend/src/private.ts`):
 
 - It only runs on local models, titles included. Sending it to Claude or the gateway is refused with an explanation, and if the local server is unreachable it falls back to no model at all, never another provider.
-- The agent can't see it: it is missing from the agent's conversation list, search and read-back API, from topic consolidation, and from the thread and chat digests other conversations' prompts carry. A routine's result posted from a private thread says only where to read it.
+- The agent can't see it: it is missing from the agent's conversation list, search and read-back API, from the dossier tidy-up, and from the thread and chat digests other conversations' prompts carry. A routine's result posted from a private thread says only where to read it.
 - Its uploads move out of the agent's workspace into `agent/data/private-uploads/`, which the engine container can't see.
 - A thread opened from it runs on its local model. An app beside it can't call `jarvis.ask`. The engine itself refuses any `local:` id.
 - Its push notifications say only that there is a reply, never what it says.

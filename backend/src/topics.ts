@@ -1,25 +1,19 @@
-// Topics — a section with a shared context.
+// Categories (sections) and their optional brief.
 //
-// A section used to be a sidebar group and nothing more. A topic is the same
-// row carrying a brief: what this is about, what was decided, what is still
-// open, the facts and tools that matter here. Every chat filed under the topic
-// starts from that brief, and every routine posting into one of its chats runs
-// with it — so the context is built once and shared, instead of re-explained
-// at the top of each new conversation.
+// A section groups chats in the sidebar. It may carry a brief, written by the
+// person: what the category is about and how to work in it. Every chat filed
+// under it starts from that brief, and every routine posting into one of its
+// chats runs with it. Jarvis does not rewrite it on its own — a subject that
+// needs a memory kept for it is a dossier (dossiers.ts).
 //
-// Two mechanisms, both here:
-//   - injection: the brief goes into the prompt of a chat's first turn, and
-//     again whenever it has been rewritten since (topicContextFor);
-//   - consolidation: Jarvis rewrites the brief from the topic's recent chats,
-//     on request or on a routine's schedule (startConsolidation), and writes it
-//     back through the internal API the `topic` skill documents.
+// Injection: the brief goes into the prompt of a chat's first turn, and again
+// whenever it has been rewritten since (topicContextFor).
 
 import { getDb, uuid } from './db.js'
 import { listTopicDocs } from './tabs.js'
 import { config } from './config.js'
 import { emitGlobalEvent } from './sse.js'
 import type { ConvRow, SectionRow } from './types.js'
-import { isPrivateConversation } from './private.js'
 
 /** Longer than this and the brief is a document, not a brief. */
 export const MAX_CONTEXT_CHARS = 8000
@@ -70,17 +64,17 @@ export function topicContextFor(conv: ConvRow, opts: { freshSession?: boolean } 
     '<article data-jarvis="topic-context">',
     ...(brief
       ? [
-          `This chat is filed under the topic "${section.name}". Its shared brief, kept across every chat of the topic:`,
+          `This chat is filed under the category "${section.name}". Its brief, written by the person and shared by every chat of the category:`,
           '',
           brief,
           '',
-          'When something durable is decided or learned here, update the brief with the `topic` skill so the other chats of this topic know too. Do not repeat the brief back to the person.',
+          'It is the person\'s text: change it only when they ask (the `topic` skill). Do not repeat it back to them.',
         ]
-      : [`This chat is filed under the topic "${section.name}".`]),
+      : [`This chat is filed under the category "${section.name}".`]),
     ...(docs.length
       ? [
           '',
-          "Documents pinned to the topic — open beside every chat of it, as tabs. Read them when the task touches what they cover; edit the file itself and every chat's tab follows:",
+          "Documents pinned to the category — open beside every chat of it, as tabs. Read them when the task touches what they cover; edit the file itself and every chat's tab follows:",
           ...docs.map((d) => `- ${d.title}: ${d.kind === 'doc' ? d.target.replace(config.workspaceDir, '/jarvis/agent/workspace') : d.target}`),
         ]
       : []),
@@ -93,73 +87,4 @@ export function topicConversations(sectionId: string): Pick<ConvRow, 'id' | 'tit
   return getDb()
     .prepare('SELECT id, title, updated_at FROM conversations WHERE section_id = ? ORDER BY updated_at DESC')
     .all(sectionId) as Pick<ConvRow, 'id' | 'title' | 'updated_at'>[]
-}
-
-/**
- * The chat consolidation runs in: one per topic, reused, so the history of
- * rewrites reads in one place. Created on first use, filed under the topic —
- * it is a chat like any other, and the person can talk to it.
- */
-export function ensureDossierConversation(section: SectionRow): ConvRow {
-  const title = `${section.name} · dossier`
-  const existing = getDb()
-    .prepare('SELECT * FROM conversations WHERE section_id = ? AND title = ?')
-    .get(section.id, title) as ConvRow | undefined
-  if (existing) return existing
-  const id = uuid()
-  getDb()
-    .prepare(
-      `INSERT INTO conversations (id, title, model, effort, section_id, last_read_at, notify)
-       VALUES (?, ?, NULL, 'default', ?, unixepoch(), 'unsubscribe')`,
-    )
-    .run(id, title, section.id)
-  return getDb().prepare('SELECT * FROM conversations WHERE id = ?').get(id) as ConvRow
-}
-
-/**
- * The prompt that rewrites a topic's brief. The `topic` skill has the same
- * instructions; they are repeated here because a consolidation is fired from a
- * button or a routine, with no person in the loop to point at the skill.
- */
-export function consolidationPrompt(section: SectionRow, exclude?: string): string {
-  const chats = topicConversations(section.id)
-    // Private chats (private.ts) are left out: the consolidating agent reads
-    // what it lists, and runs on Claude.
-    .filter((c) => c.id !== exclude && !isPrivateConversation(c.id))
-    .slice(0, 12)
-    .map((c) => `- ${c.title} — id ${c.id} — last active ${new Date(c.updated_at * 1000).toISOString().slice(0, 10)}`)
-  return [
-    `Consolidate the shared brief of the topic "${section.name}".`,
-    '',
-    'The brief is what every chat filed under this topic starts from, so it must be short, current and factual.',
-    '',
-    '## Current brief',
-    section.context.trim() || '(empty)',
-    '',
-    '## Chats in this topic, most recent first',
-    chats.length ? chats.join('\n') : '(none yet)',
-    '',
-    'Read the recent ones — the last few weeks, or whatever the brief does not cover yet:',
-    '```bash',
-    `curl -s -H "X-Internal-Secret: $INTERNAL_SECRET" "${config.internalUrl}/internal/conversations/<id>/messages?limit=40"`,
-    '```',
-    '',
-    '## What to write',
-    'Markdown, under 2000 characters, no chatter. Sections, each only if it has content:',
-    '- **What this is** — two or three lines.',
-    '- **Decided** — settled points, with dates or amounts when they matter.',
-    '- **Open** — what is still pending, who is waited on.',
-    '- **Facts** — names, numbers, addresses, ids worth having at hand.',
-    '- **How to work here** — the skills, connectors, files or conventions that apply.',
-    'Drop what is done or stale. Keep what a new chat would otherwise have to be told.',
-    '',
-    '## Save it',
-    '```bash',
-    `curl -s -X PATCH "${config.internalUrl}/internal/topics/${section.id}/context" \\`,
-    '  -H "X-Internal-Secret: $INTERNAL_SECRET" -H "Content-Type: application/json" \\',
-    "  -d \"$(python3 -c 'import json,sys;print(json.dumps({\"context\": open(sys.argv[1]).read()}))' brief.md)\"",
-    '```',
-    '',
-    'Then reply in three or four lines with what changed in the brief. Nothing else.',
-  ].join('\n')
 }

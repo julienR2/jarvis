@@ -142,13 +142,13 @@ test.describe('tabs beside a chat', () => {
     })
     expect(res.ok).toBe(true)
     await expect(pane.getByRole('tab', { name: /report\.md/ })).toHaveAttribute('aria-selected', 'true')
-    await page.getByTitle('Pin to the topic — a tab in each of its chats').click()
+    await page.getByTitle('Pin to the category — a tab in each of its chats').click()
     await expect(pane.getByRole('tab', { name: /report\.md/ })).toHaveAttribute('title', /Pinned to/)
 
     await page.goto(`t/${(await (await fetch(`${API}/internal/conversations/${BRIEF_CHAT}`, { headers })).json()).topic.id}`)
     const docs = page.getByTestId('topic-docs')
     await expect(docs.getByTestId('topic-doc')).toHaveCount(2)
-    await docs.getByRole('button', { name: 'Remove report.md from the topic' }).click()
+    await docs.getByRole('button', { name: 'Remove report.md from the category' }).click()
     await expect(docs.getByTestId('topic-doc')).toHaveCount(1)
   })
 

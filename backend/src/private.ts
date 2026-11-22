@@ -9,8 +9,8 @@
  *   - its turns only ever run on a local model: never Anthropic, never the
  *     gateway, titles included (processMessage, titles.ts);
  *   - the agent can't see it: it is missing from the agent's conversation
- *     list, search and read-back API (routes/internal.ts), from topic
- *     consolidation, and from the thread/chat activity digests other chats'
+ *     list, search and read-back API (routes/internal.ts), from the dossier
+ *     tidy-up, and from the thread/chat activity digests other chats'
  *     prompts carry (threads.ts);
  *   - its uploads live outside the agent's workspace (uploads.ts);
  *   - a thread opened from it runs on the local model too;

@@ -259,9 +259,6 @@ export const api = {
   /** Rewrite a topic's brief (and/or rename it). */
   updateSection: (id: string, data: { name?: string; context?: string; brief_hidden?: boolean }) =>
     request<Section>('PATCH', `/sections/${id}`, data),
-  /** Ask Jarvis to rewrite the brief from the topic's chats; answers with the chat it runs in. */
-  consolidateSection: (id: string) =>
-    request<{ conversation_id: string }>('POST', `/sections/${id}/consolidate`),
   reorderSections: (ids: string[]) =>
     request<Section[]>('PUT', '/sections/order', { ids }),
   deleteSection: (id: string) => request<{ ok: boolean }>('DELETE', `/sections/${id}`),

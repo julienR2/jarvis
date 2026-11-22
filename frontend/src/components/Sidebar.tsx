@@ -205,11 +205,11 @@ export default function Sidebar({
           className='w-full flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-text-secondary hover:bg-surface2 transition-colors'
         >
           <FolderPlus size={16} />
-          <span>New topic</span>
+          <span>New category</span>
         </button>
         {creatingSection && (
           <NameModal
-            title='New topic'
+            title='New category'
             placeholder='Work, Home, a project…'
             confirmLabel='Create'
             onSubmit={(name) => createSection(name)}
@@ -381,7 +381,7 @@ function SectionGroup({
         </button>
         <button
           onClick={section ? () => onNav(`/t/${section.id}`) : onToggle}
-          title={section ? 'Open the topic' : undefined}
+          title={section ? 'Open the category' : undefined}
           className={`flex-1 self-stretch flex items-center pl-1.5 pr-3 min-w-0 text-[11px] font-semibold uppercase tracking-wider transition-colors ${section && activePath === `/t/${section.id}` ? 'text-text-primary' : 'text-text-muted hover:text-text-secondary'}`}
         >
           <span className='truncate'>{section ? section.name : 'Chats'}</span>
@@ -411,7 +411,7 @@ function SectionGroup({
             onDelete={() => {
               if (
                 confirm(
-                  `Delete the topic "${section.name}"? Its chats move back to Chats; its brief is lost.`,
+                  `Delete the category "${section.name}"? Its chats move back to Chats; its brief is lost.`,
                 )
               )
                 deleteSection(section.id)
@@ -421,7 +421,7 @@ function SectionGroup({
       </div>
       {renaming && section && (
         <NameModal
-          title='Rename topic'
+          title='Rename category'
           initialValue={section.name}
           onSubmit={(name) => renameSection(section.id, name)}
           onClose={() => setRenaming(false)}
@@ -480,7 +480,7 @@ function SectionMenu({
       <button
         ref={btnRef}
         onClick={() => setOpen((o) => !o)}
-        title='Topic options'
+        title='Category options'
         className={`p-1 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface2 transition-colors ${
           open
             ? 'bg-surface2 text-text-primary'

@@ -362,7 +362,7 @@ export function ShareSheetSettings() {
           className='w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-sm text-text-secondary hover:bg-surface2 transition-colors'
         >
           <Pin size={14} />
-          <span className='flex-1 text-left'>{adding ? 'Done' : 'Pin a chat, topic or webhook'}</span>
+          <span className='flex-1 text-left'>{adding ? 'Done' : 'Pin a chat, category or webhook'}</span>
           <ChevronRight size={12} className={`transition-transform ${adding ? 'rotate-90' : ''}`} />
         </button>
         {adding && (

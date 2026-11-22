@@ -166,7 +166,7 @@ export default function SidePanel({ conversationId, tabs, active, onActivate, ap
         </div>
         <div className='flex items-center gap-0.5 shrink-0'>
           {activeTab && !activeTab.topic && !activeTab.dossier && topicId && (
-            <button onClick={() => shareWithTopic(activeTab)} title='Pin to the topic — a tab in each of its chats' className={ACTION}>
+            <button onClick={() => shareWithTopic(activeTab)} title='Pin to the category — a tab in each of its chats' className={ACTION}>
               <FolderInput size={14} />
             </button>
           )}

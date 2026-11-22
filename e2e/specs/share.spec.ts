@@ -12,7 +12,7 @@ test.describe('share sheet', () => {
 
   test('a webhook pinned in Settings comes first, and runs on what was shared', async ({ page }) => {
     await page.goto('settings')
-    await page.getByRole('button', { name: 'Pin a chat, topic or webhook' }).click()
+    await page.getByRole('button', { name: 'Pin a chat, category or webhook' }).click()
     await page.getByTestId('share-pin-tree').getByRole('button', { name: 'Pin fixture-hook' }).click()
     const pins = page.getByTestId('share-pins')
     await expect(pins.getByText('fixture-hook', { exact: true })).toBeVisible()

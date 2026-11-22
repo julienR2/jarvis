@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { badgeCount } from '../lib/badge'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
-  AppWindow, Check, Clock, FileText, Globe, Link2, Loader2, MessageSquare, MoreHorizontal, Pencil, Plus, Repeat, Settings2, Sparkles, Trash2, X, Zap, ChevronDown, EyeOff, FolderOpen
+  AppWindow, Check, Clock, FileText, Globe, Link2, Loader2, MessageSquare, MoreHorizontal, Pencil, Plus, Repeat, Settings2, Trash2, X, Zap, ChevronDown, EyeOff, FolderOpen
 } from 'lucide-react'
 import { useShallow } from 'zustand/react/shallow'
 import { SidebarToggle } from '../components/ContentLayout'
@@ -87,7 +87,7 @@ export default function TopicPage() {
     return (
       <div className='flex h-full items-center justify-center text-sm text-text-muted'>
         {sectionsLoaded ? (
-          <span>This topic no longer exists. <button onClick={() => navigate('/')} className='underline hover:text-text-primary'>Back to Today</button></span>
+          <span>This category no longer exists. <button onClick={() => navigate('/')} className='underline hover:text-text-primary'>Back to Today</button></span>
         ) : (
           <Loader2 size={16} className='animate-spin' />
         )}
@@ -101,7 +101,7 @@ export default function TopicPage() {
         <div className='flex items-center gap-2 h-12 px-3 md:px-6'>
           <SidebarToggle />
           <h1 className='min-w-0 flex-1 truncate text-sm font-medium text-text-primary'>
-            <span className='text-text-muted font-normal'>Topics / </span>{section.name}
+            <span className='text-text-muted font-normal'>Categories / </span>{section.name}
           </h1>
           <button
             onClick={newChatHere}
@@ -111,18 +111,18 @@ export default function TopicPage() {
             <Plus size={13} /> New chat here
           </button>
           <div className='relative'>
-            <button ref={menuRef} onClick={() => setMenu((m) => !m)} title='Topic options' className={`rounded-lg p-1.5 text-text-muted hover:bg-surface2 hover:text-text-primary ${menu ? 'bg-surface2 text-text-primary' : ''}`}>
+            <button ref={menuRef} onClick={() => setMenu((m) => !m)} title='Category options' className={`rounded-lg p-1.5 text-text-muted hover:bg-surface2 hover:text-text-primary ${menu ? 'bg-surface2 text-text-primary' : ''}`}>
               <MoreHorizontal size={15} />
             </button>
             <Popover anchor={menuRef} open={menu} onClose={() => setMenu(false)} className='min-w-[160px] rounded-xl border border-border bg-surface p-1 shadow-md/5'>
                 <MenuItem icon={<Pencil size={14} />} label='Rename' onClick={() => { setMenu(false); setRenaming(true) }} />
                 <MenuItem
                   icon={<Trash2 size={14} />}
-                  label='Delete topic'
+                  label='Delete category'
                   danger
                   onClick={() => {
                     setMenu(false)
-                    if (confirm(`Delete the topic "${section.name}"? Its chats move back to Chats; the brief is lost.`)) {
+                    if (confirm(`Delete the category "${section.name}"? Its chats move back to Chats; the brief is lost.`)) {
                       useChatStore.getState().deleteSection(section.id).then(() => navigate('/'))
                     }
                   }}
@@ -133,7 +133,7 @@ export default function TopicPage() {
       </div>
       {renaming && (
         <NameModal
-          title='Rename topic'
+          title='Rename category'
           initialValue={section.name}
           onSubmit={(name) => useChatStore.getState().renameSection(section.id, name)}
           onClose={() => setRenaming(false)}
@@ -170,7 +170,7 @@ export default function TopicPage() {
             {routines === null ? (
               <div className='flex items-center gap-2 py-3 text-xs text-text-muted'><Loader2 size={12} className='animate-spin' /> Loading…</div>
             ) : routines.length === 0 ? (
-              <p className='py-2 text-[12.5px] text-text-muted'>Nothing runs on its own here yet. A routine posts into one of this topic's chats, on a schedule or when called, and works with the brief.</p>
+              <p className='py-2 text-[12.5px] text-text-muted'>Nothing runs on its own here yet. A routine posts into one of this category's chats, on a schedule or when called, and works with the brief.</p>
             ) : (
               <div className='divide-y divide-border'>
                 {routines.map((r) => {
@@ -240,20 +240,18 @@ export default function TopicPage() {
 }
 
 /**
- * The brief: read it, edit it in place, or hand it to Jarvis to rewrite from
- * the topic's chats. The consolidation runs as an ordinary turn in the topic's
- * dossier chat, so it streams and can be stopped like anything else.
+ * The category's brief — optional, and the person's own: what every chat filed
+ * here starts from. Read it, edit it in place, or hide it. Jarvis no longer
+ * rewrites it: a subject that needs a memory kept for it is a dossier.
  */
 // Past this height the brief folds behind "Show more": a long brief is normal,
 // but it must not push what waits and the chats off the first screen.
 const BRIEF_FOLD_PX = 220
 
 function Brief({ section }: { section: { id: string; name: string; context: string; context_updated_at: number | null; brief_hidden: number } }) {
-  const navigate = useNavigate()
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(section.context)
   const [saving, setSaving] = useState(false)
-  const [consolidating, setConsolidating] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const [overflows, setOverflows] = useState(false)
   const bodyRef = useRef<HTMLDivElement>(null)
@@ -276,7 +274,7 @@ function Brief({ section }: { section: { id: string; name: string; context: stri
     try {
       await updateSection(section.id, { brief_hidden: hidden })
     } catch {
-      window.__jarvisToast?.error("Couldn't update the topic — try again.")
+      window.__jarvisToast?.error("Couldn't update the category — try again.")
     }
   }
 
@@ -289,27 +287,15 @@ function Brief({ section }: { section: { id: string; name: string; context: stri
       setSaving(false)
     }
   }
-  async function consolidate() {
-    setConsolidating(true)
-    try {
-      const { conversation_id } = await api.consolidateSection(section.id)
-      await useChatStore.getState().loadConversations()
-      navigate(`/c/${conversation_id}`)
-    } catch {
-      window.__jarvisToast?.error("Couldn't start the rewrite — try again.")
-    } finally {
-      setConsolidating(false)
-    }
-  }
 
   const empty = !section.context.trim()
 
-  // A folder, not a topic: one quiet line, and the way back.
+  // Hidden: one quiet line, and the way back.
   if (section.brief_hidden) {
     return (
       <section data-testid='topic-brief' className='flex items-center justify-between gap-3 rounded-xl border border-dashed border-border px-4 py-2.5 text-[12.5px] text-text-muted'>
         <span className='inline-flex items-center gap-2'><FolderOpen size={13} /> A group without a brief — its chats start from nothing shared.</span>
-        <button onClick={() => setHidden(false)} className='shrink-0 text-[11.5px] text-text-muted underline-offset-2 hover:text-text-primary hover:underline transition-colors' title='Make it a topic again: the brief shows here and goes to its chats'>
+        <button onClick={() => setHidden(false)} className='shrink-0 text-[11.5px] text-text-muted underline-offset-2 hover:text-text-primary hover:underline transition-colors' title='Give it a brief again: it shows here and goes to its chats'>
           Use a brief
         </button>
       </section>
@@ -328,10 +314,7 @@ function Brief({ section }: { section: { id: string; name: string; context: stri
             <button onClick={() => setEditing(true)} className='inline-flex items-center gap-1 text-[11.5px] text-text-muted hover:text-text-primary transition-colors' title='Edit the brief by hand'>
               <Pencil size={11} /> {empty ? 'Write' : 'Edit'}
             </button>
-            <button onClick={consolidate} disabled={consolidating} className='inline-flex items-center gap-1 text-[11.5px] text-text-muted hover:text-text-primary transition-colors disabled:opacity-50' title="Jarvis rewrites the brief from this topic's chats">
-              {consolidating ? <Loader2 size={11} className='animate-spin' /> : <Sparkles size={11} />} Generate
-            </button>
-            <button onClick={() => setHidden(true)} className='inline-flex items-center gap-1 text-[11.5px] text-text-muted hover:text-text-primary transition-colors' title='Just a group, not a topic: hide the brief and stop giving it to chats. Reversible.'>
+            <button onClick={() => setHidden(true)} className='inline-flex items-center gap-1 text-[11.5px] text-text-muted hover:text-text-primary transition-colors' title='Hide the brief and stop giving it to chats. Reversible.'>
               <EyeOff size={11} /> Hide
             </button>
           </div>
@@ -356,7 +339,7 @@ function Brief({ section }: { section: { id: string; name: string; context: stri
         </div>
       ) : empty ? (
         <div className='rounded-xl border border-dashed border-border px-4 py-5 text-center text-[13px] text-text-muted'>
-          No brief yet. Write what this topic is about — every chat filed here will start from it — or let Jarvis draft one from the chats already here.
+          No brief. Write one if every chat filed here should start from the same context — what this is about, how to work here.
         </div>
       ) : (
         <div className='relative'>
@@ -414,8 +397,8 @@ function TopicDocs({ sectionId, version }: { sectionId: string; version: number 
             </a>
             <button
               onClick={() => api.removeTopicDoc(sectionId, d.id).then(({ docs }) => setDocs(docs)).catch(() => {})}
-              title='Remove from the topic'
-              aria-label={`Remove ${d.title} from the topic`}
+              title='Remove from the category'
+              aria-label={`Remove ${d.title} from the category`}
               className='rounded-md p-1 text-text-muted/60 hover:bg-surface2 hover:text-text-primary'
             >
               <X size={13} />

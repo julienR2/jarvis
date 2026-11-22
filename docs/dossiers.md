@@ -60,18 +60,46 @@ History and can be undone.
   dossier off. Turning it off keeps the folder on disk.
 - **The sidebar** marks dossiers with a brain icon.
 - **The Memory tab** in the side pane is always there and can't be closed. It shows
-  the purpose, the rendered memory, *Edit* and *History* (the lines each change
-  added and removed, its source, and *Undo*). Threads opened full screen show the
+  the purpose, the rendered memory, *Edit*, *Tidy* and *History* (the lines each
+  change added and removed, its source, and *Undo*). Threads opened full screen show the
   same tab.
 
-## Next
+## Nightly tidy-up
 
-1. **Nightly tidy-up.** After a day with activity, a separate session with no tools
-   rewrites the memory. It merges duplicates, retires stale or contradicted lines,
-   and moves detail into topic files. It never rewords a line, removes at most a
-   fifth of the lines and adds at most 6. If its result breaks these limits, nothing
-   is written. Lines tagged `from:` stay only if the person confirmed them. The
-   result is posted in the chat as a card, and the whole run can be undone.
-2. **Topics become categories.** A category groups the sidebar and can keep an
-   optional brief written by the person, without consolidation. Existing topic
-   subjects that last become dossiers.
+During the day the memory only grows. Every night at 03:30 (the instance's time
+zone), `dossier-tidy.ts` goes over each dossier that had activity since its last
+tidy-up and has no turn running. The **Tidy** button in the Memory tab runs it on
+demand.
+
+It makes one call with no tools. The call gets the memory with a ref on each bullet
+line (`L12`) and what the person and Jarvis said in the dossier since the last
+tidy-up. Routine runs and private threads are left out. It answers with operations,
+never a rewritten file:
+
+| Op | Does |
+|---|---|
+| `retire` | Moves a line that is done, stale or wrong to `archive.md` |
+| `merge` | Removes lines that say the same as the one kept |
+| `confirm` | Drops the `· from: <routine>` tag from a line the person has since confirmed |
+| `add` | Adds a dated fact, decision or correction the person stated, at the top of its section |
+
+The backend applies these operations under limits:
+
+- At most a fifth of the lines are removed, though a short memory can always lose two.
+- At most six lines are added. Each must be dated, and none may carry a `from:` tag.
+- Undated lines and lines with "always", "never" or "from now on" (the person's
+  own rules) are never removed.
+- If the memory changes while the call runs, nothing is written.
+
+If a limit would be broken, nothing is written. Otherwise the result is a single
+change in the history and a quiet card in the chat (no badge, no push). The card
+lists what was retired, merged, confirmed and added, and has one **Undo** for all
+of it.
+
+## Categories
+
+Topics are now **categories**. A category groups chats in the sidebar and can carry
+an optional brief written by the person, which every chat filed under it starts
+from. Jarvis changes the brief only when asked: the "Generate" consolidation is
+gone. A subject that needs a memory kept for it is a dossier. Pinned documents
+stay on categories. The API and the database still call them topics and sections.

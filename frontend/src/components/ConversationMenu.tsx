@@ -221,7 +221,7 @@ const ConversationMenu = forwardRef<ConversationMenuHandle, Props>(
                 className='w-full flex items-center gap-2.5 px-2 py-1.5 text-sm text-text-secondary hover:bg-surface2 transition-colors rounded-lg whitespace-nowrap'
               >
                 <FolderInput size={14} />
-                Move to topic
+                Move to category
               </button>
             )}
 

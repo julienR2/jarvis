@@ -15,7 +15,7 @@ test.describe('topic', () => {
   })
 
   test('the topic name in the sidebar opens its page: brief, what waits, routines, chats', async ({ page }) => {
-    await page.getByTitle('Open the topic').filter({ hasText: 'Projects' }).click()
+    await page.getByTitle('Open the category').filter({ hasText: 'Projects' }).click()
     await expect(page).toHaveURL(/\/t\/[0-9a-f-]{36}$/)
     const brief = page.getByTestId('topic-brief')
     await expect(brief.getByRole('heading', { name: /Brief/ })).toBeVisible()
@@ -48,7 +48,7 @@ test.describe('topic', () => {
   })
 
   test('the brief is edited in place and saved', async ({ page }) => {
-    await page.getByTitle('Open the topic').filter({ hasText: 'Projects' }).click()
+    await page.getByTitle('Open the category').filter({ hasText: 'Projects' }).click()
     const brief = page.getByTestId('topic-brief')
     await brief.getByRole('button', { name: 'Edit' }).click()
     const box = brief.getByLabel('Brief')
@@ -63,18 +63,18 @@ test.describe('topic', () => {
     await expect(page.getByTestId('topic-brief').getByText('e2e rewrote this.')).toBeVisible()
   })
 
-  test('a topic without a brief offers to write one or have Jarvis draft it', async ({ page }) => {
-    await page.getByTitle('Open the topic').filter({ hasText: 'Daily' }).click()
+  test('a category without a brief offers to write one — Jarvis no longer drafts it', async ({ page }) => {
+    await page.getByTitle('Open the category').filter({ hasText: 'Daily' }).click()
     const brief = page.getByTestId('topic-brief')
-    await expect(brief.getByText('No brief yet.')).toBeVisible()
+    await expect(brief.getByText('No brief.')).toBeVisible()
     await expect(brief.getByRole('button', { name: 'Write' })).toBeVisible()
-    await expect(brief.getByRole('button', { name: 'Generate' })).toBeVisible()
+    await expect(brief.getByRole('button', { name: 'Generate' })).toHaveCount(0)
   })
 
   test('a long brief folds past a max height; Show more unfolds it', async ({ page }) => {
     // Fixtures carries the long brief — its own topic, so the edit test on
     // Projects cannot shorten it from under this one (workers run in parallel).
-    await page.getByTitle('Open the topic').filter({ hasText: 'Fixtures' }).click()
+    await page.getByTitle('Open the category').filter({ hasText: 'Fixtures' }).click()
     const brief = page.getByTestId('topic-brief')
     const body = brief.getByTestId('topic-brief-body')
     const more = brief.getByRole('button', { name: 'Show more' })
@@ -91,15 +91,15 @@ test.describe('topic', () => {
     await expect(more).toBeVisible()
   })
 
-  test('a group that is not a topic hides its brief, and can take it back', async ({ page }) => {
+  test('a category hides its brief, and can take it back', async ({ page }) => {
     // Its own throwaway topic: the no-brief test reads Daily at the same time.
     const name = `e2e folder ${Date.now().toString(36)}`
-    await page.getByText('New topic').click()
+    await page.getByText('New category').click()
     await page.getByPlaceholder('Work, Home, a project…').fill(name)
     await page.getByRole('button', { name: 'Create' }).click()
-    await page.getByTitle('Open the topic').filter({ hasText: name }).click()
+    await page.getByTitle('Open the category').filter({ hasText: name }).click()
     const brief = page.getByTestId('topic-brief')
-    await expect(brief.getByText('No brief yet.')).toBeVisible()
+    await expect(brief.getByText('No brief.')).toBeVisible()
     await brief.getByRole('button', { name: 'Hide' }).click()
     await expect(brief.getByText('A group without a brief')).toBeVisible()
     await expect(brief.getByRole('button', { name: 'Write' })).toHaveCount(0)
@@ -108,16 +108,16 @@ test.describe('topic', () => {
     const again = page.getByTestId('topic-brief')
     await expect(again.getByText('A group without a brief')).toBeVisible()
     await again.getByRole('button', { name: 'Use a brief' }).click()
-    await expect(again.getByText('No brief yet.')).toBeVisible()
+    await expect(again.getByText('No brief.')).toBeVisible()
     // Leave the instance as found.
     page.once('dialog', (d) => d.accept())
-    await page.getByRole('main').getByTitle('Topic options').click()
-    await page.getByRole('button', { name: 'Delete topic' }).click()
+    await page.getByRole('main').getByTitle('Category options').click()
+    await page.getByRole('button', { name: 'Delete category' }).click()
     await expect(page).toHaveURL(HOME)
   })
 
   test('new chat here lands in the topic', async ({ page }) => {
-    await page.getByTitle('Open the topic').filter({ hasText: 'Projects' }).click()
+    await page.getByTitle('Open the category').filter({ hasText: 'Projects' }).click()
     await page.getByRole('button', { name: 'New chat here' }).click()
     await expect(page).toHaveURL(/\/c\/[0-9a-f-]{36}$/)
     const id = page.url().match(/\/c\/([0-9a-f-]{36})$/)![1]

@@ -1,7 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import { getDb, uuid } from '../db.js'
-import { processMessage } from './conversations.js'
-import { consolidationPrompt, ensureDossierConversation, getSection, MAX_CONTEXT_CHARS, setSectionContext } from '../topics.js'
+import { getSection, MAX_CONTEXT_CHARS, setSectionContext } from '../topics.js'
 import { emitGlobalEvent } from '../sse.js'
 import { createReadStream } from 'fs'
 import { addTopicDoc, docContentType, listTopicDocs, removeTopicDoc, resolveDocPath, type TopicDocRow } from '../tabs.js'
@@ -115,22 +114,6 @@ export async function sectionRoutes(app: FastifyInstance) {
       emitGlobalEvent({ type: 'sections' })
     }
     return getSection(req.params.id) as SectionRow
-  })
-
-  /**
-   * Ask Jarvis to rewrite the topic's brief from its recent chats. Runs as an
-   * ordinary turn in the topic's dossier chat, so it streams, can be stopped,
-   * and leaves a record; the caller gets the chat to watch it in.
-   */
-  app.post<{ Params: { id: string } }>('/:id/consolidate', auth, async (req, reply) => {
-    const section = getSection(req.params.id)
-    if (!section) return reply.code(404).send({ error: 'Not found' })
-    const conv = ensureDossierConversation(section)
-    processMessage(conv.id, conv, consolidationPrompt(section, conv.id), [], {
-      userMessageOverride: `Consolidate the brief of ${section.name}.`,
-    })
-    emitGlobalEvent({ type: 'sections' })
-    return { conversation_id: conv.id }
   })
 
   // Full ordered list of ids rather than one position at a time — idempotent, and
