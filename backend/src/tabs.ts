@@ -17,6 +17,7 @@ import { basename, isAbsolute, join, resolve, sep } from 'path'
 import { getDb, uuid } from './db.js'
 import { config } from './config.js'
 import { emitConversationEvent, emitGlobalEvent } from './sse.js'
+import { dossierOf, memoryPath } from './dossiers.js'
 
 export interface TabRow {
   id: string
@@ -28,6 +29,8 @@ export interface TabRow {
   created_at: number
   /** Set on a document pinned to the chat's topic rather than to the chat. */
   topic?: { id: string; name: string }
+  /** Set on the memory of the dossier the chat works for (id `memory`). */
+  dossier?: { id: string }
 }
 
 export interface TopicDocRow {
@@ -96,18 +99,30 @@ const asTab = (doc: TopicDocRow, conversationId: string, topic: { id: string; na
   pinned: 1, created_at: doc.created_at, topic,
 })
 
-/** The chat's tabs: its topic's documents first, then its own, oldest first. */
+/** The memory of the dossier the chat works for, as a tab: always there, never closed. */
+function memoryTab(conversationId: string): TabRow | undefined {
+  const dossier = dossierOf(conversationId)
+  if (!dossier) return undefined
+  return {
+    id: 'memory', conversation_id: conversationId, kind: 'doc', target: memoryPath(dossier.conversation_id),
+    title: 'Memory', pinned: 1, created_at: dossier.created_at, dossier: { id: dossier.conversation_id },
+  }
+}
+
+/** The chat's tabs: its dossier's memory, its topic's documents, then its own, oldest first. */
 export function listTabs(conversationId: string): TabRow[] {
+  const memory = memoryTab(conversationId)
   const topic = topicOf(conversationId)
   const shared = topic ? listTopicDocs(topic.id).map((d) => asTab(d, conversationId, topic)) : []
   const own = getDb()
     .prepare('SELECT * FROM conversation_tabs WHERE conversation_id = ? ORDER BY created_at ASC, rowid ASC')
     .all(conversationId) as TabRow[]
-  return [...shared, ...own]
+  return [...(memory ? [memory] : []), ...shared, ...own]
 }
 
-/** One of the chat's tabs — its own, or one of its topic's documents (`topic` set). */
+/** One of the chat's tabs — its own, its dossier's memory (`dossier` set), or one of its topic's documents (`topic` set). */
 export function getTab(conversationId: string, tabId: string): TabRow | undefined {
+  if (tabId === 'memory') return memoryTab(conversationId)
   const own = getDb()
     .prepare('SELECT * FROM conversation_tabs WHERE id = ? AND conversation_id = ?')
     .get(tabId, conversationId) as TabRow | undefined

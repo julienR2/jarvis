@@ -17,6 +17,7 @@ import { randomBytes } from 'crypto'
 import bcrypt from 'bcrypt'
 import { getDb, uuid } from './db.js'
 import { config } from './config.js'
+import { enableDossier, memoryPath, reconcileMemory } from './dossiers.js'
 import { generateApiKey, hashApiKey, keyHint } from './api-keys.js'
 
 const MARKER_SECTION = '🧪 Fixtures'
@@ -78,6 +79,10 @@ export function seedFixtures(): void {
     review: '00000000-0000-4000-8000-00000000001d',
     // An answer that called the notify tool, on Silent: its lines stay under it.
     notified: '00000000-0000-4000-8000-00000000001e',
+    // Dossiers: one with a purpose, a memory and a history; a plain chat the
+    // dossier spec turns into one.
+    dossier: '00000000-0000-4000-8000-00000000001f',
+    dossierNew: '00000000-0000-4000-8000-000000000020',
   }
 
   const now = Math.floor(Date.now() / 1000)
@@ -252,6 +257,30 @@ export function seedFixtures(): void {
     insConv.run(ID.scratch, 'Scratch', t(520), t(519), fixtures.id, null, null)
     insMsg.run(uuid(), ID.scratch, 'user', 'Remind me what a torque wrench is for.', null, null, null, t(520))
     insMsg.run(uuid(), ID.scratch, 'assistant', '[chunk:1] Tightening bolts to a set force.', null, null, 'Tightening bolts to a set force.', t(519))
+
+    // 2c''. Dossiers. The memory file lives in this stack's own workspace.
+    insConv.run(ID.dossier, '🏡 House sale', t(900), t(30), fixtures.id, null, null)
+    insMsg.run(uuid(), ID.dossier, 'user', 'The buyer signed the offer at 412k. Deed planned for March.', null, null, null, t(31))
+    insMsg.run(uuid(), ID.dossier, 'assistant', '[chunk:1] Noted in the memory: offer signed, deed in March.', null, null, 'Noted in the memory: offer signed, deed in March.', t(30))
+    enableDossier(ID.dossier, 'Sell the house on Elm Street: offers, the notary, the move-out.')
+    writeFileSync(memoryPath(ID.dossier), [
+      '# Memory', '',
+      '## Open',
+      '- 2026-11-20 — Notary to send the draft deed',
+      '- 2026-11-18 — Diagnostics report still missing the asbestos section', '',
+      '## Decided',
+      '- 2026-11-21 — Offer accepted at 412,000 €',
+      '- 2026-11-10 — Keep the garden furniture out of the sale', '',
+      '## Facts',
+      '- Notary: Maître Durand, office on Main Street',
+      '- Buyer: the Martins, bank loan approved in principle', '',
+      '## How to work here',
+      '- Offers and the notary write by email: file their mails in this dossier\'s threads', '',
+    ].join('\n'))
+    reconcileMemory(ID.dossier, { conversationId: ID.dossier })
+    insConv.run(ID.dossierNew, 'Garden shed', t(950), t(940), fixtures.id, null, null)
+    insMsg.run(uuid(), ID.dossierNew, 'user', 'Which wood for a garden shed?', null, null, null, t(950))
+    insMsg.run(uuid(), ID.dossierNew, 'assistant', '[chunk:1] Larch or treated pine.', null, null, 'Larch or treated pine.', t(940))
 
     // 2d. Today's inbox, one chat per reason. Read states are set at the end.
     const answer = (conv: string, user: string, text: string, at: number) => {

@@ -1,7 +1,8 @@
 import { useState, useRef, forwardRef, useImperativeHandle } from 'react'
-import { MoreHorizontal, Archive, Bell, BellOff, CircleDot, Sparkles, Pencil, FolderInput, RefreshCw, ExternalLink, Copy, KeyRound, Share2, Smartphone } from 'lucide-react'
+import { MoreHorizontal, Archive, Bell, BellOff, CircleDot, Sparkles, Pencil, FolderInput, RefreshCw, ExternalLink, Copy, KeyRound, Share2, Smartphone, Brain } from 'lucide-react'
 import Popover from './Popover'
 import ShareDialog from './ShareDialog'
+import DossierDialog from './DossierDialog'
 import { useChatStore } from '../stores/chatStore'
 
 type NotifyMode = 'subscribe' | 'unsubscribe' | 'auto' | 'silent'
@@ -52,6 +53,13 @@ const ConversationMenu = forwardRef<ConversationMenuHandle, Props>(
     const [sharing, setSharing] = useState(false)
     const btnRef = useRef<HTMLButtonElement>(null)
     const isShortcut = useChatStore((s) => !!(conversationId && s.conversations[conversationId]?.shortcut_at))
+    // A dossier is a top-level chat's; a private one can't be (its memory is a file the agent reads).
+    const dossierState = useChatStore((s) => {
+      const c = conversationId ? s.conversations[conversationId] : undefined
+      if (!c || c.parent_id || c.is_private) return null
+      return c.is_dossier ? 'on' : 'off'
+    })
+    const [dossierOpen, setDossierOpen] = useState(false)
 
     useImperativeHandle(ref, () => ({
       open() { setOpen(true) },
@@ -197,6 +205,16 @@ const ConversationMenu = forwardRef<ConversationMenuHandle, Props>(
               </button>
             )}
 
+            {conversationId && !compact && dossierState && (
+              <button
+                onClick={() => { setOpen(false); setDossierOpen(true) }}
+                className='w-full flex items-center gap-2.5 px-2 py-1.5 text-sm text-text-secondary hover:bg-surface2 transition-colors rounded-lg whitespace-nowrap'
+              >
+                <Brain size={14} />
+                {dossierState === 'on' ? 'Dossier…' : 'Make it a dossier'}
+              </button>
+            )}
+
             {onMove && (
               <button
                 onClick={() => { setOpen(false); onMove() }}
@@ -224,6 +242,10 @@ const ConversationMenu = forwardRef<ConversationMenuHandle, Props>(
             </button>
           </div>
         </Popover>
+
+        {dossierOpen && conversationId && (
+          <DossierDialog conversationId={conversationId} onClose={() => setDossierOpen(false)} />
+        )}
 
         {sharing && conversationId && (
           <ShareDialog

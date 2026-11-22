@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ArrowLeft, ExternalLink, FileText, FolderInput, FolderMinus, FolderOpen, Globe, Hash, LayoutGrid, Maximize2, Pin, RefreshCw, X, Clock, Link2 } from 'lucide-react'
+import { ArrowLeft, Brain, ExternalLink, FileText, FolderInput, FolderMinus, FolderOpen, Globe, Hash, LayoutGrid, Maximize2, Pin, RefreshCw, X, Clock, Link2 } from 'lucide-react'
 import { api, tabContentUrl, type ChatTab } from '../api'
 import { useChatStore } from '../stores/chatStore'
 import { useTabsStore } from '../stores/tabsStore'
 import { Markdown } from './MessageBubble'
 import ConversationMenu from './ConversationMenu'
 import NameModal from './NameModal'
+import DossierMemory from './DossierMemory'
 
 /** What the side pane shows: the chat's app, one of its tabs, or a thread (`thread:<id>`, `thread:new`). */
 export type PanelKey = 'app' | string
@@ -139,13 +140,14 @@ export default function SidePanel({ conversationId, tabs, active, onActivate, ap
               selected={active === tab.id}
               onSelect={() => onActivate(tab.id)}
               onDoubleClick={() => !tab.pinned && pin(tab)}
-              icon={tab.topic ? <FolderOpen size={13} /> : tab.kind === 'doc' ? <FileText size={13} /> : <Globe size={13} />}
+              icon={tab.dossier ? <Brain size={13} className='text-accent' /> : tab.topic ? <FolderOpen size={13} /> : tab.kind === 'doc' ? <FileText size={13} /> : <Globe size={13} />}
               title={tab.title}
-              hint={tab.topic ? `Pinned to ${tab.topic.name} — ${tab.target}` : tab.target}
+              hint={tab.dossier ? "The dossier's memory — what Jarvis keeps current here" : tab.topic ? `Pinned to ${tab.topic.name} — ${tab.target}` : tab.target}
               temporary={!tab.pinned}
               onPin={!tab.pinned ? () => pin(tab) : undefined}
               // A topic's document is the topic's: removed there, not closed here.
-              onClose={tab.topic ? undefined : () => close(tab)}
+              // …and the dossier's memory stays as long as the dossier does.
+              onClose={tab.topic || tab.dossier ? undefined : () => close(tab)}
             />
           ))}
           {threads.map((t) => (
@@ -163,7 +165,7 @@ export default function SidePanel({ conversationId, tabs, active, onActivate, ap
           ))}
         </div>
         <div className='flex items-center gap-0.5 shrink-0'>
-          {activeTab && !activeTab.topic && topicId && (
+          {activeTab && !activeTab.topic && !activeTab.dossier && topicId && (
             <button onClick={() => shareWithTopic(activeTab)} title='Pin to the topic — a tab in each of its chats' className={ACTION}>
               <FolderInput size={14} />
             </button>
@@ -213,7 +215,8 @@ export default function SidePanel({ conversationId, tabs, active, onActivate, ap
 
       <div className='flex-1 min-h-0 flex flex-col'>
         {app && <div className={`${active === 'app' ? 'flex' : 'hidden'} flex-1 min-h-0 flex-col`}>{app.node}</div>}
-        {activeTab?.kind === 'doc' && <DocView key={activeTab.id} tab={activeTab} />}
+        {activeTab?.dossier && <DossierMemory conversationId={conversationId} dossierId={activeTab.dossier.id} />}
+        {activeTab?.kind === 'doc' && !activeTab.dossier && <DocView key={activeTab.id} tab={activeTab} />}
         {activeTab?.kind === 'link' && <LinkView key={activeTab.id} tab={activeTab} />}
         {activeThread && renderThread?.(activeThread.key)}
       </div>

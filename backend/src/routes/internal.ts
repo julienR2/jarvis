@@ -23,6 +23,7 @@ import type { CronRow, WebhookRow, ConvRow } from '../types.js'
 import { afterRoutineWrite, checkRoutineRefs, routineOfThread, setParent } from '../threads.js'
 import { addTopicDoc, closeTab, emitTabs, getTab, listTabs, listTopicDocs, openTab, removeTopicDoc } from '../tabs.js'
 import { isPrivateConversation, privateSql } from '../private.js'
+import { dossierOf, enableDossier, getDossier, memoryPath, treeOf } from '../dossiers.js'
 import { setAppBadge } from '../app-badge.js'
 import { handleNotifyCall } from '../notify.js'
 
@@ -239,7 +240,34 @@ export async function internalRoutes(app: FastifyInstance) {
       ...conv,
       routine: routine ? { kind: routine.table === 'crons' ? 'cron' : 'webhook', ...routine.row } : null,
       topic: section ? { id: section.id, name: section.name, context: section.context, context_updated_at: section.context_updated_at } : null,
+      dossier: dossierView(conv.id),
     }
+  })
+
+  // The dossier a conversation works for (its own, or its chat's), as the
+  // agent sees it: the memory is a file it edits with its own tools.
+  const dossierView = (conversationId: string) => {
+    const d = dossierOf(conversationId)
+    return d
+      ? { id: d.conversation_id, purpose: d.purpose, memory_path: memoryPath(d.conversation_id).replace(config.workspaceDir, '/jarvis/agent/workspace') }
+      : null
+  }
+
+  // Make a top-level chat a dossier, or change its purpose — when the person
+  // asks for it. The memory starts from a template; fill it in the same turn.
+  app.put<{ Params: { id: string } }>('/conversations/:id/dossier', async (req, reply) => {
+    if (!checkSecret(req, reply)) return
+    const conv = getDb().prepare('SELECT id, parent_id FROM conversations WHERE id = ?').get(req.params.id) as
+      | { id: string; parent_id: string | null }
+      | undefined
+    if (!conv || isPrivateConversation(conv.id)) return reply.code(404).send({ error: 'Conversation not found' })
+    if (conv.parent_id) return reply.code(400).send({ error: 'A thread works for the dossier of its chat: make the chat a dossier' })
+    const { purpose } = (req.body ?? {}) as { purpose?: string }
+    if (purpose !== undefined && typeof purpose !== 'string') return reply.code(400).send({ error: 'purpose must be a string' })
+    const was = !!getDossier(conv.id)
+    enableDossier(conv.id, purpose ?? getDossier(conv.id)?.purpose ?? '')
+    if (!was) for (const c of treeOf(conv.id)) emitTabs(c)
+    return dossierView(conv.id)
   })
 
   // Open a new chat — filed under a topic, or as a thread under another

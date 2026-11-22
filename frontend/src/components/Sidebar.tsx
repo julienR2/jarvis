@@ -25,6 +25,7 @@ import {
   Blocks,
   Globe,
   Hash,
+  Brain,
 } from 'lucide-react'
 import { useTheme } from '../hooks/useTheme'
 import { hasDraft, useDrafts } from '../lib/drafts'
@@ -662,6 +663,11 @@ function ConvItem({
           {drafted && (
             <span title='Draft' data-testid='draft-marker'>
               <Pencil size={11} className='text-accent' />
+            </span>
+          )}
+          {!!conv.is_dossier && (
+            <span title='Dossier — keeps a memory of its own' data-testid='dossier-mark'>
+              <Brain size={11} className='text-accent' />
             </span>
           )}
           {!!conv.app_path && (

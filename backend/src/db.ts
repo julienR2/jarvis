@@ -644,6 +644,40 @@ export function initDb(): void {
     db.exec('ALTER TABLE sections ADD COLUMN docs_updated_at INTEGER DEFAULT NULL')
   } catch { /* already exists */ }
 
+  // Dossiers (dossiers.ts): a chat with a memory of its own. The memory is a
+  // file in the workspace, which the agent edits; this is what it cannot
+  // reach — the purpose, the last version seen (`memory_snapshot`, what a
+  // change is measured against), the history of changes with their source,
+  // and what each conversation's session was last shown.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS dossiers (
+      conversation_id TEXT PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE,
+      purpose TEXT NOT NULL DEFAULT '',
+      memory_snapshot TEXT NOT NULL DEFAULT '',
+      created_at INTEGER NOT NULL DEFAULT (unixepoch())
+    )
+  `)
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS dossier_history (
+      id TEXT PRIMARY KEY,
+      dossier_id TEXT NOT NULL REFERENCES dossiers(conversation_id) ON DELETE CASCADE,
+      conversation_id TEXT,
+      source TEXT NOT NULL,
+      before TEXT NOT NULL,
+      after TEXT NOT NULL,
+      undone_at INTEGER DEFAULT NULL,
+      created_at INTEGER NOT NULL DEFAULT (unixepoch())
+    )
+  `)
+  db.exec('CREATE INDEX IF NOT EXISTS idx_dossier_history_dossier ON dossier_history(dossier_id, created_at)')
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS dossier_seen (
+      conversation_id TEXT PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE,
+      purpose TEXT NOT NULL,
+      memory TEXT NOT NULL
+    )
+  `)
+
   // Connectors — one row per connector holding its definition AND its values.
   // Unified from the former three-way split (hardcoded catalog + custom_connectors
   // definitions + connectors secrets). See connectors.ts.

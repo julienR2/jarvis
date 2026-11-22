@@ -25,6 +25,8 @@ import { runRoutes } from './routes/runs.js'
 import { runByKey, reconcileStaleRuns, markQuietMessages } from './runs.js'
 import { seedFixtures } from './fixtures.js'
 import { tabRoutes } from './routes/tabs.js'
+import { dossierRoutes } from './routes/dossiers.js'
+import { watchDossiers } from './dossiers.js'
 import { appBridgeRoutes } from './routes/app-bridge.js'
 import { watchOpenDocs } from './tabs.js'
 import { webhookRoutes, webhookTriggerRoute } from './routes/webhooks.js'
@@ -232,12 +234,14 @@ if (process.env.SEED_FIXTURES === '1') seedFixtures()
 markQuietMessages()
 // Documents open in a tab re-render as they change.
 watchOpenDocs()
+watchDossiers()
 
 // ── Routes ───────────────────────────────────────────────────────────────────
 
 await app.register(authRoutes, { prefix: '/api/auth' })
 await app.register(conversationRoutes, { prefix: '/api/conversations' })
 await app.register(tabRoutes, { prefix: '/api/conversations' })
+await app.register(dossierRoutes, { prefix: '/api/conversations' })
 await app.register(appBridgeRoutes, { prefix: '/api/conversations' })
 await app.register(sectionRoutes, { prefix: '/api/sections' })
 await app.register(cronRoutes, { prefix: '/api/crons' })

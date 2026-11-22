@@ -31,11 +31,13 @@ export async function tabRoutes(app: FastifyInstance) {
 
   // A topic's document is changed on the topic, not from one of its chats.
   const TOPIC_DOC = { error: "This document is pinned to the topic: remove it there" }
+  const MEMORY_TAB = { error: "The dossier's memory stays open: turn the dossier off to remove it" }
 
   app.patch<{ Params: { id: string; tabId: string } }>('/:id/tabs/:tabId', auth, async (req, reply) => {
     const tab = getTab(req.params.id, req.params.tabId)
     if (!tab) return reply.code(404).send({ error: 'Not found' })
     if (tab.topic) return reply.code(409).send(TOPIC_DOC)
+    if (tab.dossier) return reply.code(409).send(MEMORY_TAB)
     const { pinned, title } = (req.body ?? {}) as { pinned?: boolean; title?: string }
     updateTab(tab, { pinned, title })
     emitTabs(req.params.id)
@@ -46,6 +48,7 @@ export async function tabRoutes(app: FastifyInstance) {
     const tab = getTab(req.params.id, req.params.tabId)
     if (!tab) return reply.code(404).send({ error: 'Not found' })
     if (tab.topic) return reply.code(409).send(TOPIC_DOC)
+    if (tab.dossier) return reply.code(409).send(MEMORY_TAB)
     closeTab(tab)
     emitTabs(req.params.id)
     return { tabs: listTabs(req.params.id) }
@@ -56,7 +59,7 @@ export async function tabRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string; tabId: string } }>('/:id/tabs/:tabId/topic', auth, async (req, reply) => {
     const tab = getTab(req.params.id, req.params.tabId)
     if (!tab) return reply.code(404).send({ error: 'Not found' })
-    if (tab.topic) return { tabs: listTabs(req.params.id) }
+    if (tab.topic || tab.dossier) return { tabs: listTabs(req.params.id) }
     const conv = getDb()
       .prepare(`SELECT COALESCE(c.section_id, p.section_id) AS section_id FROM conversations c LEFT JOIN conversations p ON p.id = c.parent_id WHERE c.id = ?`)
       .get(req.params.id) as { section_id: string | null } | undefined

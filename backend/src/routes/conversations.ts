@@ -39,6 +39,7 @@ import { config } from '../config.js'
 import { DICTATION_ID_RE, dropDictation, finishDictation, transcribeFile } from '../stt.js'
 import { getConnectorValues } from '../connectors.js'
 import { topicContextFor } from '../topics.js'
+import { dossierContextFor, dossierOf, forgetSeen, reconcileMemory } from '../dossiers.js'
 import { MAX_SHORTCUTS } from '../shortcuts.js'
 import { archiveConversation, purgeConversation, unarchiveConversation } from '../archive.js'
 import { parentActivityPrompt, routineRunPrompt, setParent, threadActivityPrompt, threadContextPrompt } from '../threads.js'
@@ -388,6 +389,10 @@ export function processMessage(
     const briefConv = { ...conv, section_id: topicSectionId(conv) }
     const brief = topicContextFor(briefConv, { freshSession: !!options?.runKey })
     if (brief) claudePrompt = brief + '\n' + claudePrompt
+    // The dossier it works for (dossiers.ts): its memory in full on a fresh
+    // session, the lines that changed since on a warm one.
+    const dossier = dossierContextFor(conv, { freshSession: !!options?.runKey })
+    if (dossier) claudePrompt = dossier + '\n' + claudePrompt
   }
 
   if (options?.routine && !isCommand) {
@@ -1406,6 +1411,14 @@ export function attachConversationStream(
       }
 
       if (ev.type === 'usage') {
+        // A session that just compacted lost what was put in front of its
+        // first turn: the next one gets the topic brief and the dossier's
+        // memory in full again. Seen as the context falling by more than half.
+        const before = (getDb().prepare('SELECT context_tokens FROM conversations WHERE id = ?').get(conversationId) as { context_tokens: number | null } | undefined)?.context_tokens
+        if (before && before > 40_000 && ev.contextTokens < before / 2) {
+          forgetSeen(conversationId)
+          getDb().prepare('UPDATE conversations SET topic_context_at = NULL WHERE id = ?').run(conversationId)
+        }
         // The window is stored as sent, nulls included. Carrying the previous
         // value over would be wrong, not merely stale: the engine only reports
         // null for a model it doesn't recognise, and what we hold was learned
@@ -1511,6 +1524,12 @@ export function attachConversationStream(
         cancelledConversations.delete(conversationId)
         closeQuestions()
         const wasRoutine = !!options?.routine
+        // The routine this turn ran for, if any: what it writes in a dossier's
+        // memory is tagged with its name. Read before closeRuns clears the ids.
+        const lastRun = [...attached.runIds].pop()
+        const routineName = lastRun
+          ? (getDb().prepare('SELECT source_name FROM runs WHERE id = ?').get(lastRun) as { source_name: string } | undefined)?.source_name ?? null
+          : null
         if (attached.runIds.size > 0) {
           quietTurn = !ev.pending && closeRuns('done', { result: resultText, notified: !!ask })
         } else if (mode === 'silent' && !ev.pending) {
@@ -1523,6 +1542,15 @@ export function attachConversationStream(
           quietTurn = true
         } else {
           quietTurn = false
+        }
+        // What this turn wrote in the dossier's memory, recorded as its own.
+        const dossier = dossierOf(conversationId)
+        if (dossier) {
+          try {
+            reconcileMemory(dossier.conversation_id, { conversationId, routine: routineName })
+          } catch (err) {
+            console.error('[dossier] reconcile failed:', err)
+          }
         }
         for (const cb of attached.onDoneQueue.splice(0)) cb(resultText)
         // Reset the per-turn state: the stream stays attached and the next
@@ -1918,7 +1946,8 @@ export async function conversationRoutes(app: FastifyInstance) {
         ${UNREAD_SQL},
         ${THREAD_OF_SQL},
         ${privateSql('c')} AS is_private,
-        (SELECT COUNT(*) > 0 FROM runs WHERE conversation_id = c.id) AS has_runs
+        (SELECT COUNT(*) > 0 FROM runs WHERE conversation_id = c.id) AS has_runs,
+        EXISTS (SELECT 1 FROM dossiers d WHERE d.conversation_id = c.id) AS is_dossier
        FROM conversations c
        ORDER BY c.updated_at DESC`,
       )
@@ -2024,7 +2053,8 @@ export async function conversationRoutes(app: FastifyInstance) {
           ${UNREAD_SQL},
           ${THREAD_OF_SQL},
         ${privateSql('c')} AS is_private,
-          (SELECT COUNT(*) > 0 FROM runs WHERE conversation_id = c.id) AS has_runs
+          (SELECT COUNT(*) > 0 FROM runs WHERE conversation_id = c.id) AS has_runs,
+          EXISTS (SELECT 1 FROM dossiers d WHERE d.conversation_id = c.id) AS is_dossier
          FROM conversations c WHERE c.id = ?`,
         )
         .get(req.params.id)

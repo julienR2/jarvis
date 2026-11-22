@@ -302,6 +302,18 @@ export const api = {
     request<{ docs: TopicDoc[] }>('GET', `/sections/${sectionId}/docs`),
   removeTopicDoc: (sectionId: string, docId: string) =>
     request<{ docs: TopicDoc[] }>('DELETE', `/sections/${sectionId}/docs/${docId}`),
+  // Dossiers: a chat with a memory of its own.
+  getDossier: (conversationId: string) =>
+    request<{ dossier: Dossier; changes: DossierChange[] }>('GET', `/conversations/${conversationId}/dossier`),
+  /** Turn a chat into a dossier, or change its purpose. */
+  setDossier: (conversationId: string, purpose: string) =>
+    request<{ dossier: Dossier }>('PUT', `/conversations/${conversationId}/dossier`, { purpose }),
+  removeDossier: (conversationId: string) =>
+    request<{ ok: boolean }>('DELETE', `/conversations/${conversationId}/dossier`),
+  setDossierMemory: (conversationId: string, memory: string) =>
+    request<{ dossier: Dossier }>('PUT', `/conversations/${conversationId}/dossier/memory`, { memory }),
+  undoDossierChange: (conversationId: string, changeId: string) =>
+    request<{ dossier: Dossier }>('POST', `/conversations/${conversationId}/dossier/changes/${changeId}/undo`),
   /** `window.jarvis.ask` from the chat's app: a one-off answer that stays out of the chat. */
   askFromApp: (conversationId: string, prompt: string) =>
     request<{ answer: string }>('POST', `/conversations/${conversationId}/ask`, { prompt }),
@@ -718,6 +730,8 @@ export interface Conversation {
   archived_at?: number | null
   /** Offered as a launcher shortcut of the installed app since then; null = not. */
   shortcut_at?: number | null
+  /** A dossier: a chat with a purpose and a memory of its own. */
+  is_dossier?: number
   created_at: number
   updated_at: number
 }
@@ -1147,6 +1161,29 @@ export interface ChatTab {
   created_at: number
   /** Set on a document pinned to the chat's topic: shown in every chat of it, changed on the topic. */
   topic?: { id: string; name: string }
+  /** Set on the memory of the dossier the chat works for (id `memory`): always there, edited from its own view. */
+  dossier?: { id: string }
+}
+
+/** A chat with a memory of its own (backend/src/dossiers.ts). */
+export interface Dossier {
+  id: string
+  purpose: string
+  path: string
+  memory: string
+  created_at: number
+}
+
+/** A change to a dossier's memory: who made it, the file before and after. */
+export interface DossierChange {
+  id: string
+  /** `person`, `chat` (a turn), `routine:<name>`, `undo`, `unknown`. */
+  source: string
+  conversation_id: string | null
+  before: string
+  after: string
+  undone_at: number | null
+  created_at: number
 }
 
 /** A document (or link) pinned to a topic. */

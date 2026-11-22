@@ -5,7 +5,7 @@ import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import ReactMarkdown from 'react-markdown'
 import rehypeRaw from 'rehype-raw'
 import remarkGfm from 'remark-gfm'
-import { Earth, Loader2, ArrowDown, EyeOff, FileText, Hash, Clock, Link2, Archive, AppWindow, Columns2, MessageSquare } from 'lucide-react'
+import { Earth, Loader2, ArrowDown, EyeOff, FileText, Hash, Clock, Link2, Archive, AppWindow, Columns2, MessageSquare, Brain } from 'lucide-react'
 import {
   api,
   pendingQuestionOf,
@@ -265,7 +265,7 @@ export default function ChatView({
   // threads. A topic's documents alone don't open it — they wait behind the
   // toggle.
   const hasPanel = hasApp || tabs.length > 0 || threadTabs.length > 0
-  const ownsPanel = hasApp || tabs.some((t) => !t.topic) || threadTabs.length > 0
+  const ownsPanel = hasApp || tabs.some((t) => !t.topic && !t.dossier) || threadTabs.length > 0
   const isDesktop = useIsDesktop()
   // What this chat opens on: what it was last left showing on this device
   // (unset, the default) — unless something was just shared into its
@@ -443,7 +443,7 @@ export default function ChatView({
   const docKey: PanelKey =
     pickedKey && (pickedKey === 'app' ? hasApp : tabs.some((t) => t.id === pickedKey)) ? pickedKey
     : hasApp ? 'app'
-    : [...tabs].reverse().find((t) => !t.topic)?.id ?? tabs[tabs.length - 1]?.id ?? threadTabs[threadTabs.length - 1]?.key ?? 'app'
+    : [...tabs].reverse().find((t) => !t.topic && !t.dossier)?.id ?? tabs[tabs.length - 1]?.id ?? threadTabs[threadTabs.length - 1]?.key ?? 'app'
   const panelKey: PanelKey = threadKey ?? docKey
   // The app alone on desktop, and a thread opened: the thread takes a column
   // of its own on the right rather than the app's place — what is in the main
@@ -869,11 +869,13 @@ export default function ChatView({
   }
 
   // What the panel holds, as the switch names it.
-  const panelLabel = hasApp ? 'App' : tabs.length ? 'Docs' : 'Threads'
+  // A dossier with nothing else beside it: its memory.
+  const memoryOnly = tabs.length > 0 && tabs.every((t) => t.dossier)
+  const panelLabel = hasApp ? 'App' : memoryOnly ? 'Memory' : tabs.length ? 'Docs' : 'Threads'
   // Desktop: one of three layouts, exactly one selected — the chat, both side
   // by side, or the panel alone. A phone has room for one pane: Chat | App.
   const current: PaneView = chatShown && appShown ? 'both' : chatShown ? 'chat' : 'app'
-  const PanelIcon = hasApp ? AppWindow : tabs.length ? FileText : Hash
+  const PanelIcon = hasApp ? AppWindow : memoryOnly ? Brain : tabs.length ? FileText : Hash
   const paneOptions: { view: PaneView; label: string; hint: string; icon: React.ReactNode }[] = [
     { view: 'chat', label: 'Chat', hint: 'The chat alone', icon: <MessageSquare size={14} /> },
     ...(isDesktop ? [{ view: 'both' as const, label: 'Both', hint: `The chat and the ${panelLabel.toLowerCase()} side by side`, icon: <Columns2 size={14} /> }] : []),

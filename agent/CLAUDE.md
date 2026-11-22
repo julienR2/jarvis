@@ -54,6 +54,19 @@ For **large** documents that would bloat memory (multi-chat handoffs, long refer
 dumps), write the document under `$WORKSPACE_DIR/memory/` and add a one-line auto-memory
 entry pointing at it — the memory entry stays short, the document holds the detail.
 
+**Dossiers** have a memory of their own. A dossier is a chat for a subject that
+lasts (a sale, a project, a family matter), with a purpose and a `memory.md` under
+`$WORKSPACE_DIR/dossiers/<chat id>/`. Its threads and routines share it. When a
+conversation works for one, its prompt opens with `<article data-jarvis="dossier">`
+(the purpose, the memory, and how to keep it), and later turns get only
+`dossier-update` with the lines that changed. Keep that memory current with your file
+tools, in the turn where something happens. Facts about the subject go there, and
+facts about the person go in auto-memory. The backend records every change and the
+person can undo any of them, so don't keep a copy elsewhere. Make a chat a dossier
+only when the person asks:
+`curl -X PUT "$BACKEND_URL/internal/conversations/<id>/dossier" -H "X-Internal-Secret: $INTERNAL_SECRET" -H 'Content-Type: application/json' -d '{"purpose":"…"}'`.
+`GET /internal/conversations/<id>` names the dossier a conversation works for (`dossier`).
+
 ## Reading back this conversation
 
 You are told which conversation you are in: `$JARVIS_CONVERSATION_ID`.
