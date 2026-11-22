@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { History, Pencil, Undo2 } from 'lucide-react'
+import { History, Loader2, Pencil, Sparkles, Undo2 } from 'lucide-react'
 import { api, type Dossier, type DossierChange } from '../api'
 import { useTabsStore } from '../stores/tabsStore'
 import { useChatStore } from '../stores/chatStore'
@@ -42,6 +42,22 @@ export default function DossierMemory({ conversationId, dossierId }: { conversat
     }
   }
 
+  const [tidying, setTidying] = useState(false)
+  async function tidy() {
+    setTidying(true)
+    try {
+      const r = await api.tidyDossier(dossierId)
+      if (r.status === 'done') window.__jarvisToast?.success('Memory tidied — the card in the chat says what changed.')
+      else if (r.status === 'nothing') window.__jarvisToast?.success('Nothing to tidy.')
+      else window.__jarvisToast?.error(`Tidy-up ${r.status}: ${r.reason ?? ''}`)
+      load()
+    } catch (e) {
+      window.__jarvisToast?.error((e as Error).message)
+    } finally {
+      setTidying(false)
+    }
+  }
+
   async function undo(change: DossierChange) {
     try {
       await api.undoDossierChange(dossierId, change.id)
@@ -75,6 +91,15 @@ export default function DossierMemory({ conversationId, dossierId }: { conversat
           className={TOGGLE(mode === 'edit')}
         >
           <Pencil size={12} /> Edit
+        </button>
+        <button
+          type='button'
+          onClick={tidy}
+          disabled={tidying}
+          title='Merge duplicates, retire what is done or stale — what the nightly tidy-up does, now'
+          className={TOGGLE(false)}
+        >
+          {tidying ? <Loader2 size={12} className='animate-spin' /> : <Sparkles size={12} />} Tidy
         </button>
         <button type='button' onClick={() => setMode(mode === 'history' ? 'view' : 'history')} className={TOGGLE(mode === 'history')}>
           <History size={12} /> History
@@ -126,6 +151,7 @@ export default function DossierMemory({ conversationId, dossierId }: { conversat
 function sourceLabel(source: string, threadTitle: string | undefined): string {
   if (source === 'person') return 'You, here'
   if (source === 'undo') return 'Undo'
+  if (source === 'tidy') return 'Tidy-up'
   if (source.startsWith('routine:')) return `Routine · ${source.slice('routine:'.length)}`
   if (source === 'chat') return threadTitle ? `Jarvis · ${threadTitle}` : 'Jarvis'
   return 'Edited outside a turn'

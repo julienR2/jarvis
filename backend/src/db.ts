@@ -670,6 +670,10 @@ export function initDb(): void {
     )
   `)
   db.exec('CREATE INDEX IF NOT EXISTS idx_dossier_history_dossier ON dossier_history(dossier_id, created_at)')
+  // When the nightly tidy-up (dossier-tidy.ts) last went over the memory.
+  try {
+    db.exec('ALTER TABLE dossiers ADD COLUMN tidied_at INTEGER DEFAULT NULL')
+  } catch { /* already exists */ }
   db.exec(`
     CREATE TABLE IF NOT EXISTS dossier_seen (
       conversation_id TEXT PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE,

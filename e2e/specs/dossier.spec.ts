@@ -6,6 +6,8 @@ import { test, expect, signIn, openConversation } from '../helpers'
  * change listed under History and each one undoable.
  */
 test.describe('dossiers', () => {
+  // Two of these change the House sale's memory and put it back.
+  test.describe.configure({ mode: 'serial' })
   test.beforeEach(async ({ page }) => signIn(page))
 
   test('a chat becomes a dossier from its menu: marked in the sidebar, its memory beside it', async ({ page }) => {
@@ -49,5 +51,25 @@ test.describe('dossiers', () => {
     await memory.getByRole('button', { name: 'History' }).click()
     await expect(memory.getByText('Keys handed over at the deed')).toHaveCount(0)
     await expect(memory.getByText('Offer accepted at 412,000 €')).toBeVisible()
+  })
+
+  test('Tidy runs the tidy-up: its card in the chat says what changed, and one Undo takes it all back', async ({ page }) => {
+    await openConversation(page, 'House sale')
+    await page.getByRole('radio', { name: 'Both' }).click()
+    const memory = page.getByTestId('dossier-memory')
+    await expect(memory.getByText('Notary to send the draft deed')).toBeVisible()
+
+    await memory.getByRole('button', { name: 'Tidy' }).click()
+    const card = page.getByTestId('tidy-card')
+    await expect(card).toBeVisible()
+    await expect(card).toContainText('Notary to send the draft deed')
+    await expect(card).toContainText("Deed to be signed at the notary's office")
+    await expect(memory.getByText("Deed to be signed at the notary's office")).toBeVisible()
+    await expect(memory.getByText('Notary to send the draft deed')).toHaveCount(0)
+
+    await card.getByRole('button', { name: 'Undo' }).click()
+    await expect(card).toContainText('undone')
+    await expect(memory.getByText('Notary to send the draft deed')).toBeVisible()
+    await expect(memory.getByText("Deed to be signed at the notary's office")).toHaveCount(0)
   })
 })

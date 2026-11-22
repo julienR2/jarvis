@@ -113,3 +113,62 @@ test('turning it off keeps the file, and on again finds it', () => {
   d.enableDossier(c.id, 'x')
   assert.equal(read(c.id), '# Memory\n- kept\n')
 })
+
+// ── Tidy-up ──────────────────────────────────────────────────────────────────
+
+const tidy = await import('./dossier-tidy.js')
+
+const MEM = [
+  '# Memory', '',
+  '## Open',
+  '- 2026-11-20 — Notary to send the draft deed',
+  '- 2026-11-19 — Buyer to confirm the loan', '',
+  '## Decided',
+  '- 2026-11-21 — Offer accepted at 412k',
+  '- 2026-11-21 — Offer of 412k accepted',
+  '- 2026-11-02 — Garden furniture stays', '',
+  '## Facts',
+  '- Always copy the notary on emails',
+  '- 2026-11-22 — Buyer moves in in April · from: Email triage', '',
+].join('\n')
+
+test('the tidy-up retires, merges, confirms and adds — by ref, without rewording', () => {
+  const { refs } = tidy.numbered(MEM)
+  const ref = (needle: string) => [...refs].find(([, i]) => MEM.split('\n')[i].includes(needle))![0]
+  const r = tidy.applyOps(MEM, [
+    { op: 'retire', line: ref('draft deed'), why: 'done' },
+    { op: 'merge', keep: ref('Offer accepted'), drop: [ref('Offer of 412k')] },
+    { op: 'confirm', line: ref('moves in') },
+    { op: 'add', section: 'Decided', text: '- 2026-11-23 — Deed signed on March 3' },
+  ])
+  assert.ok(!('error' in r))
+  assert.doesNotMatch(r.memory, /draft deed|Offer of 412k|· from:/)
+  assert.match(r.memory, /## Decided\n- 2026-11-23 — Deed signed on March 3\n- 2026-11-21 — Offer accepted at 412k/)
+  assert.match(r.memory, /- 2026-11-22 — Buyer moves in in April\n/)
+  assert.deepEqual(r.summary.retired, [{ line: '- 2026-11-20 — Notary to send the draft deed', why: 'done' }])
+  assert.equal(r.summary.merged[0].dropped[0], '- 2026-11-21 — Offer of 412k accepted')
+})
+
+test('the tidy-up never removes the person\'s rules, nor more than a fifth, nor adds undated or tagged lines', () => {
+  const { refs } = tidy.numbered(MEM)
+  const all = [...refs.keys()]
+  // Seven bullets: two may go. The rule ("Always…") is skipped, not counted.
+  const rule = all.find((r) => MEM.split('\n')[refs.get(r)!].includes('Always'))!
+  const one = tidy.applyOps(MEM, [{ op: 'retire', line: rule }])
+  assert.ok(!('error' in one) && one.memory === MEM)
+  const many = tidy.applyOps(MEM, all.slice(0, 3).map((line) => ({ op: 'retire' as const, line })))
+  assert.ok('error' in many)
+  const adds = tidy.applyOps(MEM, [
+    { op: 'add', section: 'Facts', text: 'No date here' },
+    { op: 'add', section: 'Facts', text: '- 2026-11-23 — From an email · from: Email triage' },
+  ])
+  assert.ok(!('error' in adds) && adds.memory === MEM)
+  const tooMany = tidy.applyOps(MEM, Array.from({ length: 7 }, (_, i) => ({ op: 'add' as const, section: 'Facts', text: `- 2026-11-2${i} — fact ${i}` })))
+  assert.ok('error' in tooMany)
+})
+
+test('the answer\'s operations are read from plain or fenced JSON', () => {
+  assert.deepEqual(tidy.parseOps('{"ops":[{"op":"retire","line":"L3"}]}'), [{ op: 'retire', line: 'L3' }])
+  assert.deepEqual(tidy.parseOps('Here:\n```json\n{"ops":[]}\n```'), [])
+  assert.equal(tidy.parseOps('I could not.'), null)
+})

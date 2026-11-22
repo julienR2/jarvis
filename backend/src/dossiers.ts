@@ -32,13 +32,15 @@ export interface DossierRow {
   purpose: string
   memory_snapshot: string
   created_at: number
+  /** When the nightly tidy-up last went over it (dossier-tidy.ts). */
+  tidied_at: number | null
 }
 
 export interface DossierChange {
   id: string
   dossier_id: string
   conversation_id: string | null
-  /** `person` (edited on screen), `chat` (a turn), `routine:<name>`, `undo`. */
+  /** `person` (edited on screen), `chat` (a turn), `routine:<name>`, `tidy` (the nightly tidy-up), `undo`, `unknown`. */
   source: string
   before: string
   after: string
@@ -173,10 +175,12 @@ export function lineDiff(before: string, after: string): { added: string[]; remo
 
 // ── History ──────────────────────────────────────────────────────────────────
 
-function record(dossierId: string, before: string, after: string, source: string, conversationId: string | null) {
+/** Record a change to the memory (the file already holds `after`). Returns its id. */
+export function recordChange(dossierId: string, before: string, after: string, source: string, conversationId: string | null): string {
+  const id = uuid()
   getDb()
     .prepare('INSERT INTO dossier_history (id, dossier_id, conversation_id, source, before, after) VALUES (?, ?, ?, ?, ?, ?)')
-    .run(uuid(), dossierId, conversationId, source, before, after)
+    .run(id, dossierId, conversationId, source, before, after)
   getDb().prepare('UPDATE dossiers SET memory_snapshot = ? WHERE conversation_id = ?').run(after, dossierId)
   // Kept for 90 days, and never more than 500 changes.
   getDb()
@@ -186,6 +190,7 @@ function record(dossierId: string, before: string, after: string, source: string
     )
     .run(dossierId, dossierId)
   changed(dossierId)
+  return id
 }
 
 /**
@@ -207,7 +212,7 @@ export function reconcileMemory(dossierId: string, by: { conversationId: string 
       writeFileSync(memoryPath(dossierId), current)
     }
   }
-  record(dossierId, dossier.memory_snapshot, current, by.routine ? `routine:${by.routine}` : by.conversationId ? 'chat' : 'unknown', by.conversationId)
+  recordChange(dossierId, dossier.memory_snapshot, current, by.routine ? `routine:${by.routine}` : by.conversationId ? 'chat' : 'unknown', by.conversationId)
 }
 
 /** The person's own edit, on screen. Pending changes by Jarvis are recorded first, as theirs. */
@@ -217,7 +222,7 @@ export function writeMemoryByPerson(dossierId: string, text: string): void {
   const next = text.replace(/\r\n/g, '\n')
   if (next === dossier.memory_snapshot) return
   writeFileSync(memoryPath(dossierId), next)
-  record(dossierId, dossier.memory_snapshot, next, 'person', null)
+  recordChange(dossierId, dossier.memory_snapshot, next, 'person', null)
 }
 
 export function listChanges(dossierId: string, limit = 50): DossierChange[] {
@@ -264,7 +269,7 @@ export function undoChange(dossierId: string, changeId: string): { ok: true } | 
   getDb().prepare('UPDATE dossier_history SET undone_at = unixepoch() WHERE id = ?').run(changeId)
   if (next !== current) {
     writeFileSync(memoryPath(dossierId), next)
-    record(dossierId, current, next, 'undo', null)
+    recordChange(dossierId, current, next, 'undo', null)
   } else {
     changed(dossierId)
   }

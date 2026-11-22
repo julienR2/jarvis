@@ -1,4 +1,5 @@
 import { memo, useLayoutEffect, useMemo, useState, useRef } from 'react'
+import TidyCard, { parseTidy } from './TidyCard'
 import { API_BASE } from '../base'
 import ReactMarkdown from 'react-markdown'
 import { openablePath, usePanelOpener } from '../lib/panelOpener'
@@ -384,6 +385,9 @@ function MessageBubble({ msg, live, modelLabel, onMarkUnread, onThread }: Props)
     [msg.metadata],
   )
   const replyTo = useMemo(() => parseReplyTo(msg.metadata), [msg.metadata])
+  const tidy = useMemo(() => (isUser ? null : parseTidy(msg.metadata)), [isUser, msg.metadata])
+  // A dossier's tidy-up posts its card as a message of the chat.
+  if (tidy) return <TidyCard conversationId={msg.conversation_id} summary={tidy} />
   // An answer whose text only made it into `result` (no streamed chunks)
   // still shows it, rather than an empty bubble with a time under it.
   const text = !isUser && !msg.content && msg.result ? msg.result : msg.content

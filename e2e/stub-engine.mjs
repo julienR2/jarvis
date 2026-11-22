@@ -163,6 +163,21 @@ createServer((req, res) => {
     res.end(`data: ${JSON.stringify({ type: 'done', result: ASK_ANSWER })}\n\ndata: {"type":"end"}\n\n`)
     return
   }
+  // A dossier's tidy-up (backend dossier-tidy.ts): read the refs out of the
+  // prompt it was sent, retire the open point about the draft deed as done
+  // and add one dated decision.
+  if (path.startsWith('/stream/tidy-')) {
+    const prompt = prompts.get(decodeURIComponent(path.slice('/stream/'.length))) ?? ''
+    const ref = prompt.split('\n').find((l) => l.includes('draft deed'))?.match(/^(L\d+)/)?.[1]
+    const today = prompt.match(/^Today: (\S+)/m)?.[1] ?? '2026-01-01'
+    const ops = [
+      ...(ref ? [{ op: 'retire', line: ref, why: 'done' }] : []),
+      { op: 'add', section: 'Decided', text: `- ${today} — Deed to be signed at the notary's office` },
+    ]
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+    res.end(`data: ${JSON.stringify({ type: 'done', result: JSON.stringify({ ops }) })}\n\ndata: {"type":"end"}\n\n`)
+    return
+  }
   // The last prompt sent for each conversation, for specs that check what
   // the backend put around the person's message.
   if (req.method === 'POST' && path === '/message') {

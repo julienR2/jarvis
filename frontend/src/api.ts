@@ -312,6 +312,9 @@ export const api = {
     request<{ ok: boolean }>('DELETE', `/conversations/${conversationId}/dossier`),
   setDossierMemory: (conversationId: string, memory: string) =>
     request<{ dossier: Dossier }>('PUT', `/conversations/${conversationId}/dossier/memory`, { memory }),
+  /** The nightly tidy-up, now. Resolves once it is done (its card is in the chat). */
+  tidyDossier: (conversationId: string) =>
+    request<{ status: 'done' | 'nothing' | 'skipped' | 'rejected' | 'failed'; reason?: string }>('POST', `/conversations/${conversationId}/dossier/tidy`),
   undoDossierChange: (conversationId: string, changeId: string) =>
     request<{ dossier: Dossier }>('POST', `/conversations/${conversationId}/dossier/changes/${changeId}/undo`),
   /** `window.jarvis.ask` from the chat's app: a one-off answer that stays out of the chat. */
@@ -1177,7 +1180,7 @@ export interface Dossier {
 /** A change to a dossier's memory: who made it, the file before and after. */
 export interface DossierChange {
   id: string
-  /** `person`, `chat` (a turn), `routine:<name>`, `undo`, `unknown`. */
+  /** `person`, `chat` (a turn), `routine:<name>`, `tidy`, `undo`, `unknown`. */
   source: string
   conversation_id: string | null
   before: string

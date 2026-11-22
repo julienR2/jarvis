@@ -27,6 +27,7 @@ import { seedFixtures } from './fixtures.js'
 import { tabRoutes } from './routes/tabs.js'
 import { dossierRoutes } from './routes/dossiers.js'
 import { watchDossiers } from './dossiers.js'
+import { scheduleTidyUps } from './dossier-tidy.js'
 import { appBridgeRoutes } from './routes/app-bridge.js'
 import { watchOpenDocs } from './tabs.js'
 import { webhookRoutes, webhookTriggerRoute } from './routes/webhooks.js'
@@ -235,6 +236,7 @@ markQuietMessages()
 // Documents open in a tab re-render as they change.
 watchOpenDocs()
 watchDossiers()
+scheduleTidyUps()
 
 // ── Routes ───────────────────────────────────────────────────────────────────
 

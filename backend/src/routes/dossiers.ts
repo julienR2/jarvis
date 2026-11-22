@@ -5,6 +5,7 @@ import {
   readMemory, treeOf, undoChange, writeMemoryByPerson, type DossierRow,
 } from '../dossiers.js'
 import { emitTabs } from '../tabs.js'
+import { markCardUndone, tidyDossier } from '../dossier-tidy.js'
 import { isPrivateConversation } from '../private.js'
 
 /**
@@ -71,10 +72,19 @@ export async function dossierRoutes(app: FastifyInstance) {
     return { dossier: view(getDossier(req.params.id)!) }
   })
 
+  // "Tidy now": the nightly tidy-up, on demand. Waits for it (a minute or so);
+  // its card lands in the chat either way.
+  app.post<{ Params: { id: string } }>('/:id/dossier/tidy', auth, async (req, reply) => {
+    if (!getDossier(req.params.id)) return reply.code(404).send({ error: 'Not a dossier' })
+    const result = await tidyDossier(req.params.id, { force: true })
+    return result
+  })
+
   app.post<{ Params: { id: string; changeId: string } }>('/:id/dossier/changes/:changeId/undo', auth, async (req, reply) => {
     if (!getDossier(req.params.id)) return reply.code(404).send({ error: 'Not a dossier' })
     const result = undoChange(req.params.id, req.params.changeId)
     if ('error' in result) return reply.code(result.error === 'Not found' ? 404 : 409).send(result)
+    markCardUndone(req.params.id, req.params.changeId)
     return { dossier: view(getDossier(req.params.id)!) }
   })
 }
