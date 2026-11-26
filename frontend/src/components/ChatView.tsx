@@ -37,7 +37,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { createRoutine, routineOf, ROUTINE_CHANGED_EVENT, type Routine } from '../lib/routines'
 import { archiveDeadline, isActiveThread, isForeignRun, readThreadTabs, routineKindOf, saveThreadTabs } from '../lib/threads'
 import SelectionReply from './SelectionReply'
-import { dropQuietRuns, groupMessagesByDay, isFinishedReply } from '../lib/transcript'
+import { chatTranscript, groupMessagesByDay, isFinishedReply } from '../lib/transcript'
 import { answerFromComposer } from './AnswerCard'
 import ReviewCard from './ReviewCard'
 import { useOutbox, type Outgoing } from '../lib/outbox'
@@ -1081,8 +1081,9 @@ export default function ChatView({
                     )}
                     {/* A routine's conversation keeps every run of its own, the
                         silent ones included: it is the routine's record. Another
-                        routine's silent runs (from before each had its own) go. */}
-                    {dropQuietRuns(groupMessagesByDay(messages, unreadAnchor), runsById, (runId) => !isForeignRun(conv, runsById.get(runId)?.source_id)).map((item) =>
+                        routine's silent runs (from before each had its own) go,
+                        unless that would leave the chat empty. */}
+                    {chatTranscript(groupMessagesByDay(messages, unreadAnchor), runsById, (runId) => !isForeignRun(conv, runsById.get(runId)?.source_id)).map((item) =>
                       item.type === 'separator' ? (
                         <DateSeparator key={item.key} label={item.label} />
                       ) : item.type === 'unread' ? (

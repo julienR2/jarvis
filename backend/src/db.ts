@@ -423,6 +423,14 @@ export function initDb(): void {
     console.log('[db] runs.quiet column added')
   }
 
+  // Migration: a run that waited on the person. Such a run is never quiet,
+  // whatever it does after the answer: the person took part in it, and what
+  // they approved (an email sent) must not vanish with the run.
+  if (!runCols.includes('asked')) {
+    db.exec(`ALTER TABLE runs ADD COLUMN asked INTEGER NOT NULL DEFAULT 0`)
+    console.log('[db] runs.asked column added')
+  }
+
   // Migration: what a conversation is waiting on (see PendingQuestion).
   try {
     db.exec(`ALTER TABLE conversations ADD COLUMN pending_question TEXT DEFAULT NULL`)

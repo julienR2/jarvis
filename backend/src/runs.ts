@@ -16,6 +16,7 @@ import { getDb, uuid } from './db.js'
 import { emitConversationEvent , emitGlobalEvent } from './sse.js'
 import { interruptConversation } from './engine.js'
 import { reportRun } from './threads.js'
+import { archiveConversation } from './archive.js'
 import { ACTIVE_RUN_STATUSES, type ConvRow, type RunRow, type RunKind, type RunStatus } from './types.js'
 
 const ACTIVE_SQL = `(${ACTIVE_RUN_STATUSES.map((s) => `'${s}'`).join(', ')})`
@@ -91,7 +92,9 @@ export function finishRun(
 ): boolean {
   const run = getRun(id)
   if (!run || !isActive(run.status)) return false
-  const quiet = status === 'done' && quietByMode(run.conversation_id, !!detail?.notified) ? 1 : 0
+  // A run that asked the person something has something to show, whatever its
+  // last turn said: the question, their answer, what came of it.
+  const quiet = status === 'done' && !run.asked && quietByMode(run.conversation_id, !!detail?.notified) ? 1 : 0
   getDb()
     .prepare(
       `UPDATE runs SET status = ?, ended_at = unixepoch(), result = ?, error = ?, quiet = ?
@@ -101,7 +104,42 @@ export function finishRun(
   if (quiet) markQuietMessages(id)
   emitRuns(run.conversation_id)
   reportRun(getRun(id)!, quiet === 1)
+  if (quiet) putAwayIfEmpty(getRun(id)!)
   return quiet === 1
+}
+
+/**
+ * A webhook that opens a thread per call (one per email) opened this one for a
+ * run that then had nothing to report: the thread is put away rather than left
+ * in the sidebar with nothing to show. It goes to the Archive, not the bin —
+ * the next email of the same exchange brings it back (webhooks.ts fireTarget),
+ * and otherwise it is deleted a week later. A thread that already said
+ * something, or holds anything else, stays.
+ */
+function putAwayIfEmpty(run: RunRow): void {
+  if (run.kind !== 'webhook' || !run.source_id) return
+  const db = getDb()
+  const hook = db.prepare('SELECT thread_per_fire, thread_id FROM webhooks WHERE id = ?').get(run.source_id) as
+    | { thread_per_fire: number; thread_id: string | null }
+    | undefined
+  if (!hook?.thread_per_fire || hook.thread_id === run.conversation_id) return
+  const conv = db.prepare('SELECT parent_id, archived_at FROM conversations WHERE id = ?').get(run.conversation_id) as
+    | Pick<ConvRow, 'parent_id' | 'archived_at'>
+    | undefined
+  if (!conv?.parent_id || conv.archived_at) return
+  const busy = db
+    .prepare(
+      `SELECT 1 FROM messages
+        WHERE conversation_id = ?
+          AND (created_at < ? OR (role = 'assistant' AND COALESCE(metadata, '') NOT LIKE '%"quiet":true%'))
+       UNION ALL SELECT 1 FROM conversations WHERE parent_id = ?
+       UNION ALL SELECT 1 FROM runs WHERE conversation_id = ? AND id != ? AND (quiet = 0 OR status IN ${ACTIVE_SQL})
+       LIMIT 1`,
+    )
+    .get(run.conversation_id, run.started_at, run.conversation_id, run.conversation_id, run.id)
+  if (busy) return
+  archiveConversation(run.conversation_id)
+  console.log(`[runs] put away the empty thread ${run.conversation_id} of "${run.source_name}"`)
 }
 
 /**
@@ -142,8 +180,8 @@ export function setRunWaiting(id: string, waiting: boolean): void {
   const status: RunStatus = waiting ? 'needs_you' : 'running'
   if (run.status === status) return
   getDb()
-    .prepare(`UPDATE runs SET status = ? WHERE id = ? AND status IN ${ACTIVE_SQL}`)
-    .run(status, id)
+    .prepare(`UPDATE runs SET status = ?, asked = MAX(asked, ?) WHERE id = ? AND status IN ${ACTIVE_SQL}`)
+    .run(status, waiting ? 1 : 0, id)
   emitRuns(run.conversation_id)
 }
 

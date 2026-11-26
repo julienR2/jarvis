@@ -7,7 +7,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { getDb, initDb, uuid } from './db.js'
 import { handleNotifyCall, stripNotifyMarkers, takeAsk, type NotifyMode } from './notify.js'
-import { startRun, finishRun } from './runs.js'
+import { startRun, finishRun, setRunWaiting } from './runs.js'
 import { initPush } from './push.js'
 
 initDb()
@@ -102,4 +102,51 @@ test('another chat gets a note, and its own mode decides', () => {
 
   const missing = handleNotifyCall({ sessionKey: routine, conversationId: routine, summary: 'x', push: false, chat: 'No such chat' })
   assert.equal(missing.ok, false)
+})
+
+test('a run that waited on the person is never quiet, nor are their words', () => {
+  const id = chat('auto')
+  const run = runIn(id)
+  setRunWaiting(run.id, true)
+  setRunWaiting(run.id, false)
+  getDb()
+    .prepare(`INSERT INTO messages (id, conversation_id, role, content, metadata) VALUES (?, ?, 'user', 'Approved', ?)`)
+    .run(uuid(), id, JSON.stringify({ run_id: run.id, isolated: true }))
+  assert.equal(finishRun(run.id, 'done', { result: 'Sent the email', notified: false }), false)
+  const stamped = getDb()
+    .prepare(`SELECT COUNT(*) AS n FROM messages WHERE conversation_id = ? AND metadata LIKE '%"quiet":true%'`)
+    .get(id) as { n: number }
+  assert.equal(stamped.n, 0)
+})
+
+test('a thread opened per email is put away when its run had nothing to say', () => {
+  const parent = chat('auto')
+  const hookId = uuid()
+  getDb()
+    .prepare(`INSERT INTO webhooks (id, name, token, prompt, conversation_id, thread_per_fire) VALUES (?, 'mail', ?, 'p', ?, 1)`)
+    .run(hookId, uuid(), parent)
+  const fire = () => {
+    const t = chat('auto')
+    getDb().prepare('UPDATE conversations SET parent_id = ? WHERE id = ?').run(parent, t)
+    const run = startRun({ kind: 'webhook', sourceId: hookId, sourceName: 'mail', conversationId: t, runKey: `k-${t}` })
+    getDb()
+      .prepare(`INSERT INTO messages (id, conversation_id, role, content, metadata) VALUES (?, ?, 'assistant', 'AR, nothing to do', ?)`)
+      .run(uuid(), t, JSON.stringify({ run_id: run.id, isolated: true }))
+    return { t, run }
+  }
+  const archived = (t: string) =>
+    (getDb().prepare('SELECT archived_at FROM conversations WHERE id = ?').get(t) as { archived_at: number | null }).archived_at
+
+  const quiet = fire()
+  finishRun(quiet.run.id, 'done', { result: 'AR, nothing to do', notified: false })
+  assert.ok(archived(quiet.t))
+
+  const told = fire()
+  finishRun(told.run.id, 'done', { result: 'Read this', notified: true })
+  assert.equal(archived(told.t), null)
+
+  const asked = fire()
+  setRunWaiting(asked.run.id, true)
+  finishRun(asked.run.id, 'done', { result: 'Sent', notified: false })
+  assert.equal(archived(asked.t), null)
 })

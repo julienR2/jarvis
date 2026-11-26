@@ -140,3 +140,19 @@ export function formatDayLabel(date: Date): string {
   if (diffDays < 7) return date.toLocaleDateString([], { weekday: 'long' })
   return date.toLocaleDateString([], { month: 'short', day: 'numeric', year: date.getFullYear() !== today.getFullYear() ? 'numeric' : undefined })
 }
+
+/**
+ * The chat's own transcript: quiet runs dropped, but never down to an empty
+ * page over messages that exist. A thread opened for one run (a webhook's
+ * thread per email) holds nothing else, and hiding that run left a blank chat
+ * that read as lost work. Today's cards keep dropQuietRuns as is.
+ */
+export function chatTranscript(
+  items: MessageItem[],
+  runsById: Map<string, Run>,
+  keep?: (runId: string) => boolean,
+): MessageItem[] {
+  const kept = dropQuietRuns(items, runsById, keep)
+  const isContent = (n: MessageItem) => n.type !== 'separator' && n.type !== 'unread'
+  return kept.some(isContent) ? kept : items
+}

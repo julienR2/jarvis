@@ -175,6 +175,8 @@ export interface RunRow {
   error: string | null
   /** 1 = it ran and had nothing to report; the chat folds these away. */
   quiet: number
+  /** 1 = it waited on the person at some point (a question, a draft to approve). */
+  asked: number
   /** 1 = read and put away on Today. */
   dismissed: number
 }
