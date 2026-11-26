@@ -203,7 +203,7 @@ export default function InboxCard({
                       <div key={item.key} className='my-2 text-center text-[10.5px] uppercase tracking-wide text-text-muted/70'>{item.label}</div>
                     )
                   ) : item.type === 'unread' ? null : item.type === 'runBlock' ? (
-                    <RunBlock key={item.key} run={runsById.get(item.runId)} msgs={item.msgs} live={false} foreign={isForeignRun(conversation, runsById.get(item.runId)?.source_id)} />
+                    <RunBlock key={item.key} runId={item.runId} run={runsById.get(item.runId)} msgs={item.msgs} live={false} foreign={isForeignRun(conversation, runsById.get(item.runId)?.source_id)} />
                   ) : (
                     <MessageBubble key={item.msg.id} msg={item.msg} />
                   ),

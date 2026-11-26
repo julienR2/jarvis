@@ -431,6 +431,14 @@ export function initDb(): void {
     console.log('[db] runs.asked column added')
   }
 
+  // What started a run: the routine's prompt, with the payload a webhook was
+  // called with. Kept apart from the runs list, which every page fetches, and
+  // read only when someone unfolds it on the run's card.
+  db.exec(`CREATE TABLE IF NOT EXISTS run_triggers (
+    run_id TEXT PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE,
+    prompt TEXT NOT NULL
+  )`)
+
   // Migration: what a conversation is waiting on (see PendingQuestion).
   try {
     db.exec(`ALTER TABLE conversations ADD COLUMN pending_question TEXT DEFAULT NULL`)

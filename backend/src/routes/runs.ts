@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import { getDb } from '../db.js'
-import { dismissRun, listRuns, stopRun } from '../runs.js'
+import { dismissRun, listRuns, runTrigger, stopRun } from '../runs.js'
 import { fireCron } from '../crons.js'
 import type { CronRow, RunRow, RunStatus } from '../types.js'
 
@@ -54,6 +54,13 @@ export async function runRoutes(app: FastifyInstance) {
       .get(req.params.id) as RunRow | undefined
     if (!run) return reply.code(404).send({ error: 'Run not found' })
     return run
+  })
+
+  /** What started the run — the routine's prompt and its payload — for its card's "trigger" fold. */
+  app.get<{ Params: { id: string } }>('/:id/trigger', auth, async (req, reply) => {
+    const prompt = runTrigger(req.params.id)
+    if (prompt === null) return reply.code(404).send({ error: 'No trigger recorded for this run' })
+    return { prompt }
   })
 
   /**

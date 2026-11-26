@@ -350,6 +350,8 @@ export const api = {
   // endpoint without the parameter.
   listRuns: (conversationId: string, limit = 50) =>
     request<Run[]>('GET', `/runs?conversation_id=${conversationId}&limit=${limit}`),
+  /** What started a run: the routine's prompt, with the payload it was called with. */
+  runTrigger: (runId: string) => request<{ prompt: string }>('GET', `/runs/${runId}/trigger`),
   stopRun: (runId: string) =>
     request<{ stopped: boolean }>('POST', `/runs/${runId}/stop`),
   /** The Activity log: every conversation, filtered and paged by `seq`. */
@@ -902,10 +904,14 @@ export interface Run {
   ended_at: number | null
   result: string | null
   error: string | null
-  /** 1 = it ran and had nothing to report; the chat folds these away. */
+  /** 1 = it ran and had nothing to report: no badge, and the chat folds it to one line. */
   quiet: number
+  /** 1 = it waited on the person at some point; such a run is never quiet. */
+  asked?: number
   /** 1 = read and put away on Today. */
   dismissed: number
+  /** 1 = what started it can be read (runTrigger). */
+  has_trigger?: number
 }
 
 export type RunStatus = 'running' | 'needs_you' | 'done' | 'error' | 'stopped' | 'interrupted'

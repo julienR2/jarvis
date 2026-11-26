@@ -7,7 +7,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { getDb, initDb, uuid } from './db.js'
 import { handleNotifyCall, stripNotifyMarkers, takeAsk, type NotifyMode } from './notify.js'
-import { startRun, finishRun, setRunWaiting } from './runs.js'
+import { startRun, finishRun, setRunWaiting, runTrigger, listRuns } from './runs.js'
 import { initPush } from './push.js'
 
 initDb()
@@ -149,4 +149,13 @@ test('a thread opened per email is put away when its run had nothing to say', ()
   setRunWaiting(asked.run.id, true)
   finishRun(asked.run.id, 'done', { result: 'Sent', notified: false })
   assert.equal(archived(asked.t), null)
+})
+
+test('a run keeps what started it, read on demand, flagged in the lists', () => {
+  const id = chat('auto')
+  const run = startRun({ kind: 'webhook', sourceId: 'h', sourceName: 'mail', conversationId: id, runKey: `k-${id}`, trigger: 'Triage this.\n\nWebhook payload:\n{}' })
+  assert.equal(runTrigger(run.id), 'Triage this.\n\nWebhook payload:\n{}')
+  assert.equal(listRuns({ conversationId: id })[0].has_trigger, 1)
+  const bare = runIn(id)
+  assert.equal(runTrigger(bare.id), null)
 })

@@ -37,7 +37,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { createRoutine, routineOf, ROUTINE_CHANGED_EVENT, type Routine } from '../lib/routines'
 import { archiveDeadline, isActiveThread, isForeignRun, readThreadTabs, routineKindOf, saveThreadTabs } from '../lib/threads'
 import SelectionReply from './SelectionReply'
-import { chatTranscript, groupMessagesByDay, isFinishedReply } from '../lib/transcript'
+import { groupMessagesByDay, isFinishedReply, isQuietMessage } from '../lib/transcript'
 import { answerFromComposer } from './AnswerCard'
 import ReviewCard from './ReviewCard'
 import { useOutbox, type Outgoing } from '../lib/outbox'
@@ -1079,11 +1079,9 @@ export default function ChatView({
                         <Loader2 size={16} className='animate-spin text-text-muted' />
                       </div>
                     )}
-                    {/* A routine's conversation keeps every run of its own, the
-                        silent ones included: it is the routine's record. Another
-                        routine's silent runs (from before each had its own) go,
-                        unless that would leave the chat empty. */}
-                    {chatTranscript(groupMessagesByDay(messages, unreadAnchor), runsById, (runId) => !isForeignRun(conv, runsById.get(runId)?.source_id)).map((item) =>
+                    {/* Every run shows: one with nothing to report folds to a
+                        line (RunBlock), it is never hidden. */}
+                    {groupMessagesByDay(messages, unreadAnchor).map((item) =>
                       item.type === 'separator' ? (
                         <DateSeparator key={item.key} label={item.label} />
                       ) : item.type === 'unread' ? (
@@ -1099,7 +1097,9 @@ export default function ChatView({
                             : undefined}
                         >
                           <RunBlock
+                            runId={item.runId}
                             run={runsById.get(item.runId)}
+                            quiet={item.msgs.every((m) => isQuietMessage(m, runsById))}
                             msgs={item.msgs}
                             live={isProcessing && item.msgs.some((m) => m.id === lastMessageId)}
                             lastMessageId={lastMessageId}

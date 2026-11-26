@@ -83,15 +83,21 @@ test.describe('chat rendering', () => {
     await expect(page.getByText('Court booking opens')).toBeVisible()
   })
 
-  test('background runs with nothing to report print nothing at all', async ({ page }) => {
+  test('background runs with nothing to report fold to one line each, and unfold', async ({ page }) => {
     await openConversation(page, 'Activity steps')
     // The one that had something to say is a normal block…
     await expect(page.getByTestId('run-card').getByText('Filed under Projects.')).toBeVisible()
     await expect(page.getByTestId('run-card')).toHaveCount(1)
-    // …the three silent fires leave no card, no line, no trace.
-    await expect(page.getByTestId('quiet-runs')).toHaveCount(0)
-    await expect(page.getByText(/nothing to report/)).toHaveCount(0)
-    await expect(page.getByText(/JavaScript Weekly/)).toHaveCount(0)
+    // …the three silent fires are one line each, never hidden: what they did is a click away.
+    const lines = page.getByTestId('quiet-run')
+    await expect(lines).toHaveCount(3)
+    await expect(lines.first()).toContainText('nothing to report')
+    await expect(lines.first()).toContainText('JavaScript Weekly')
+    await lines.first().click()
+    await expect(page.getByTestId('quiet-run')).toHaveCount(2)
+    await expect(page.getByTestId('run-card')).toHaveCount(2)
+    await page.getByTestId('run-card').getByRole('button', { name: 'nothing to report' }).click()
+    await expect(page.getByTestId('quiet-run')).toHaveCount(3)
   })
 
   test('the model picker lives in the input, not the ⋯ menu', async ({ page }) => {

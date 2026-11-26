@@ -35,6 +35,7 @@ export function fireCron(entry: CronRow): void {
     sourceName: entry.name,
     conversationId: thread.id,
     runKey,
+    trigger: entry.prompt,
   })
 
   processMessage(thread.id, thread, entry.prompt, [], {

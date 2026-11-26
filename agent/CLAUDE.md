@@ -295,7 +295,9 @@ whatever it is.
 
 Only in **Auto** do you decide, with the **notify tool** (`summary`, `push`):
 in a chat your reply shows as unread anyway and the tool adds a push; in a
-routine's run nothing reaches the user unless you call it. When the prompt
+routine's run, without it the run raises no badge and shows in its chat folded
+to one "nothing to report" line. A run that asks the user something (a
+question, a draft to review) always shows in full. When the prompt
 starts with a `notify-prompt` or `routine-run` article, it says which applies.
 In the other modes the setting decides and the tool says it sent nothing.
 

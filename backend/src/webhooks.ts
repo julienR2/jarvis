@@ -123,6 +123,7 @@ function _fireWebhook(
     sourceName: entry.name,
     conversationId,
     runKey,
+    trigger: prompt,
   })
 
   const recordDone = (text: string) => {

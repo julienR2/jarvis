@@ -24,6 +24,9 @@ const isActive = (status: RunStatus) => ACTIVE_RUN_STATUSES.includes(status)
 
 const RUNS_PAGE_SIZE = 50
 
+/** Whether the run's trigger was recorded: its card offers to unfold it. */
+const HAS_TRIGGER = 'EXISTS (SELECT 1 FROM run_triggers t WHERE t.run_id = r.id) AS has_trigger'
+
 /** The engine key a run answers to: its own, or the conversation's. */
 export function runSessionKey(run: RunRow): string {
   return run.run_key ?? run.conversation_id
@@ -58,6 +61,8 @@ export function startRun(opts: {
   conversationId: string
   /** Throwaway engine key for an isolated run; omit when inheriting. */
   runKey?: string
+  /** What started it — the prompt as sent, payload included — shown on its card on demand. */
+  trigger?: string
 }): RunRow {
   const id = uuid()
   getDb()
@@ -74,9 +79,18 @@ export function startRun(opts: {
       opts.runKey ?? null,
       opts.runKey ? 0 : 1,
     )
+  if (opts.trigger) {
+    getDb().prepare('INSERT INTO run_triggers (run_id, prompt) VALUES (?, ?)').run(id, opts.trigger)
+  }
   const run = getRun(id)!
   emitRuns(opts.conversationId)
   return run
+}
+
+/** What started a run, if it was recorded (runs since run_triggers existed). */
+export function runTrigger(id: string): string | null {
+  const row = getDb().prepare('SELECT prompt FROM run_triggers WHERE run_id = ?').get(id) as { prompt: string } | undefined
+  return row?.prompt ?? null
 }
 
 /**
@@ -154,9 +168,9 @@ function quietByMode(conversationId: string, notified: boolean): boolean {
 }
 
 /**
- * A quiet run prints nothing, so its messages say so themselves: the chat
- * hides them and the unread count skips them without needing the run row,
- * which is gone from the client's list once the run is old.
+ * A quiet run's messages say so themselves: the chat folds them to one line
+ * and the unread count skips them without needing the run row, which is gone
+ * from the client's list once the run is old.
  */
 export function markQuietMessages(runId?: string): void {
   getDb()
@@ -208,7 +222,7 @@ export function anyActiveRun(): RunRow | undefined {
 export function activeRuns(conversationId: string): RunRow[] {
   return getDb()
     .prepare(
-      `SELECT * FROM runs
+      `SELECT r.*, ${HAS_TRIGGER} FROM runs r
         WHERE conversation_id = ? AND status IN ${ACTIVE_SQL}
         ORDER BY started_at ASC`,
     )
@@ -277,7 +291,7 @@ export function listRuns(opts: {
   params.push(limit)
   return getDb()
     .prepare(
-      `SELECT r.*, r.rowid AS seq, c.title AS conversation_title,
+      `SELECT r.*, r.rowid AS seq, ${HAS_TRIGGER}, c.title AS conversation_title,
               COALESCE(c.section_id, p.section_id) AS section_id, c.parent_id AS parent_id
          FROM runs r
          LEFT JOIN conversations c ON c.id = r.conversation_id

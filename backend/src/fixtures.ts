@@ -432,7 +432,7 @@ export function seedFixtures(): void {
     insMsg.run(uuid(), act, 'assistant', '[note:1] An invoice from the school, so it goes under Projects.\n\n[tool:1] Bash: curl copyparty/projects/', hookStamp, 'activity',
       '**Filed under Projects.** One attachment — the school invoice, 48 € — saved to the drive.', t(179))
     // Three more fires since that had nothing to report — the newsletter case.
-    // Quiet runs still write their messages, stamped quiet; the chat shows none of it.
+    // Quiet runs still write their messages, stamped quiet; the chat folds each to one line.
     const skips: [number, string][] = [
       [50, '| Action | From | Subject |\n|---|---|---|\n| ⏭️ Skipped | JavaScript Weekly | Issue 703 |'],
       [35, '| Action | From | Subject |\n|---|---|---|\n| ⏭️ Skipped | GOG.com | Your order is complete |'],

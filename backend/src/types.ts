@@ -179,6 +179,8 @@ export interface RunRow {
   asked: number
   /** 1 = read and put away on Today. */
   dismissed: number
+  /** 1 = what started it can be read (GET /runs/:id/trigger). Set by the list queries only. */
+  has_trigger?: number
 }
 
 export interface UserRow {
