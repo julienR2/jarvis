@@ -16,7 +16,6 @@ import { getDb, uuid } from './db.js'
 import { emitConversationEvent , emitGlobalEvent } from './sse.js'
 import { interruptConversation } from './engine.js'
 import { reportRun } from './threads.js'
-import { archiveConversation } from './archive.js'
 import { ACTIVE_RUN_STATUSES, type ConvRow, type RunRow, type RunKind, type RunStatus } from './types.js'
 
 const ACTIVE_SQL = `(${ACTIVE_RUN_STATUSES.map((s) => `'${s}'`).join(', ')})`
@@ -152,8 +151,14 @@ function putAwayIfEmpty(run: RunRow): void {
     )
     .get(run.conversation_id, run.started_at, run.conversation_id, run.conversation_id, run.id)
   if (busy) return
-  archiveConversation(run.conversation_id)
-  console.log(`[runs] put away the empty thread ${run.conversation_id} of "${run.source_name}"`)
+  // Loaded when needed: a static import closes a cycle (archive → crons →
+  // conversations → runs) that changes the order modules start in.
+  import('./archive.js')
+    .then(({ archiveConversation }) => {
+      archiveConversation(run.conversation_id)
+      console.log(`[runs] put away the empty thread ${run.conversation_id} of "${run.source_name}"`)
+    })
+    .catch((err) => console.error('[runs] could not put the thread away:', err))
 }
 
 /**

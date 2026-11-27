@@ -119,7 +119,7 @@ test('a run that waited on the person is never quiet, nor are their words', () =
   assert.equal(stamped.n, 0)
 })
 
-test('a thread opened per email is put away when its run had nothing to say', () => {
+test('a thread opened per email is put away when its run had nothing to say', async () => {
   const parent = chat('auto')
   const hookId = uuid()
   getDb()
@@ -139,6 +139,7 @@ test('a thread opened per email is put away when its run had nothing to say', ()
 
   const quiet = fire()
   finishRun(quiet.run.id, 'done', { result: 'AR, nothing to do', notified: false })
+  await new Promise((r) => setTimeout(r, 50))
   assert.ok(archived(quiet.t))
 
   const told = fire()
@@ -148,6 +149,8 @@ test('a thread opened per email is put away when its run had nothing to say', ()
   const asked = fire()
   setRunWaiting(asked.run.id, true)
   finishRun(asked.run.id, 'done', { result: 'Sent', notified: false })
+  await new Promise((r) => setTimeout(r, 50))
+  assert.equal(archived(told.t), null)
   assert.equal(archived(asked.t), null)
 })
 
