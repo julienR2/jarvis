@@ -17,7 +17,8 @@ the ⟳ control in a chat's title bar lists those reporting into that chat.
    earlier runs or of the chat where it was set up. So the prompt must be
    self-contained: what to check, where the context lives (a memory file, a
    CopyParty path), what counts as worth saying.
-2. **It can hang under a chat** (`conversation_id`): its conversation shows
+2. **It can hang under a chat** (`conversation_id`, a chat — never a thread:
+   a thread's id is taken as its chat's): its conversation shows
    nested under that chat, which hears what the runs said before the user's
    next turn there — nothing is posted into it.
 3. **Unattached**, its conversation is a chat of its own in the sidebar.
@@ -73,7 +74,7 @@ changes; what you leave out is kept. The response is `{created|updated, cron|web
 | `prompt` | create | the run's instructions (see fact 1) |
 | `schedule` | cron, create | 5-field cron expression, in `$TZ` |
 | `once` | cron | `true` = fires once then deletes itself — reminders, one-offs |
-| `conversation_id` | | the conversation to hang under (any, a thread too); `null` detaches. Its own conversation, or one under it, is refused |
+| `conversation_id` | | the chat to hang under (a thread's id means its chat: routines belong to chats, and reach their threads from there); `null` detaches. Its own conversation is refused |
 | `thread_id` | | an existing conversation to become its home (used by `routine-setup`); else one is created |
 | `notify` | | `auto` \| `subscribe` \| `unsubscribe` \| `silent` (fact 3) |
 | `enabled` | | `false` pauses without deleting |

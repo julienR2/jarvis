@@ -79,8 +79,8 @@ test.describe('sidebar', () => {
     await expect(sidebar.getByText('Quiet thread', { exact: true })).toHaveCount(0)
     await row.hover()
     await row.getByRole('button', { name: 'Show its threads' }).click()
-    // Both, one level under the chat — the thread of a thread included — and
-    // the older one without the emoji it was given.
+    // Both, one level under the chat — the one hung under a thread went up
+    // to the chat — and the older one without the emoji it was given.
     await expect(sidebar.getByText('Quiet thread', { exact: true })).toBeVisible()
     await expect(sidebar.getByText('Deep thread', { exact: true })).toBeVisible()
     await row.getByRole('button', { name: 'Hide its threads' }).click()

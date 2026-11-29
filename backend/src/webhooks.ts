@@ -1,7 +1,7 @@
 import { getDb, uuid } from './db.js'
 import { processMessage, type Attachment } from './routes/conversations.js'
 import { startRun } from './runs.js'
-import { ensureThread, threadNotifyOf } from './threads.js'
+import { chatOf, ensureThread, threadNotifyOf } from './threads.js'
 import { unarchiveConversation } from './archive.js'
 import { emitGlobalEvent } from './sse.js'
 import { UNTITLED } from './titles.js'
@@ -36,9 +36,7 @@ function fireTarget(entry: WebhookRow, payload: unknown): { conv: ConvRow; resum
       return { conv: { ...existing, archived_at: null }, resume: !!existing.claude_session_id }
     }
   }
-  const parentId = (entry.conversation_id && db.prepare('SELECT 1 FROM conversations WHERE id = ?').get(entry.conversation_id))
-    ? entry.conversation_id
-    : home.id
+  const parentId = chatOf(entry.conversation_id) ?? home.id
   const id = uuid()
   db.prepare(
     `INSERT INTO conversations (id, title, model, effort, last_read_at, notify, parent_id, fire_key)

@@ -51,15 +51,77 @@ export function wouldCycle(id: string, parentId: string | null): boolean {
 }
 
 /**
+ * The chat a conversation belongs to: itself when it sits at the top, else
+ * its topmost ancestor. Threads go one level deep — a chat, its threads, and
+ * nothing under a thread — so anything asked to hang under a thread hangs
+ * under that thread's chat instead.
+ */
+export function chatOf(id: string | null | undefined): string | null {
+  if (!id) return null
+  let cursor: string = id
+  const seen = new Set<string>()
+  for (;;) {
+    seen.add(cursor)
+    const row = getDb().prepare('SELECT parent_id FROM conversations WHERE id = ?').get(cursor) as { parent_id: string | null } | undefined
+    if (!row) return cursor === id ? null : cursor
+    if (!row.parent_id || seen.has(row.parent_id)) return cursor
+    cursor = row.parent_id
+  }
+}
+
+/**
+ * Bring the tree back to two levels: every thread under a thread goes up to
+ * its chat, and every routine attached to a thread is attached to that
+ * thread's chat. Run at start-up; what writes the tree keeps it so after.
+ */
+export function flattenThreads(): void {
+  const db = getDb()
+  const nested = db
+    .prepare(
+      `SELECT c.id FROM conversations c JOIN conversations p ON p.id = c.parent_id
+        WHERE p.parent_id IS NOT NULL`,
+    )
+    .all() as { id: string }[]
+  for (const { id } of nested) {
+    const parent = (db.prepare('SELECT parent_id FROM conversations WHERE id = ?').get(id) as { parent_id: string }).parent_id
+    db.prepare('UPDATE conversations SET parent_id = ? WHERE id = ?').run(chatOf(parent), id)
+  }
+  let moved = 0
+  for (const table of ['crons', 'webhooks']) {
+    const rows = db
+      .prepare(
+        `SELECT r.id, r.conversation_id FROM ${table} r JOIN conversations c ON c.id = r.conversation_id
+          WHERE c.parent_id IS NOT NULL`,
+      )
+      .all() as { id: string; conversation_id: string }[]
+    for (const r of rows) {
+      db.prepare(`UPDATE ${table} SET conversation_id = ? WHERE id = ?`).run(chatOf(r.conversation_id), r.id)
+      moved++
+    }
+  }
+  if (nested.length || moved) console.log(`[threads] flattened: ${nested.length} thread(s) up to their chat, ${moved} routine(s) attached to a chat`)
+}
+
+/**
  * Hang a conversation under another, or at the top (null). The routine that
  * runs in it, if any, follows — its `conversation_id` is the same fact — so
  * its next fire does not put it back. False when the parent is unknown or
  * would close a loop.
  */
-export function setParent(id: string, parentId: string | null): boolean {
+export function setParent(id: string, requested: string | null): boolean {
   const db = getDb()
-  if (parentId && !getConv(parentId)) return false
-  if (wouldCycle(id, parentId)) return false
+  if (requested && !getConv(requested)) return false
+  // Under a thread means under its chat: threads go one level deep.
+  const parentId = chatOf(requested)
+  if (parentId === id || wouldCycle(id, parentId)) return false
+  // A chat that becomes a thread brings its threads along, beside it under
+  // the new chat, and the routines attached to it are attached there too.
+  if (parentId) {
+    db.prepare('UPDATE conversations SET parent_id = ? WHERE parent_id = ?').run(parentId, id)
+    for (const table of ['crons', 'webhooks']) {
+      db.prepare(`UPDATE ${table} SET conversation_id = ? WHERE conversation_id = ?`).run(parentId, id)
+    }
+  }
   // Hung under a chat, it is no longer filed on its own: it sits where its parent is.
   db.prepare(`UPDATE conversations SET parent_id = ?${parentId ? ', section_id = NULL' : ''} WHERE id = ?`).run(parentId, id)
   for (const table of ['crons', 'webhooks']) {
@@ -80,10 +142,12 @@ export function ensureThread(
   entry: RoutineRef,
   notify: ConvRow['notify'] = 'auto',
 ): ConvRow {
-  const parentId = getConv(entry.conversation_id)?.id ?? null
+  // A routine belongs to a chat: attached to a thread, it runs under that thread's chat.
+  const parentId = chatOf(entry.conversation_id)
   const existing = getConv(entry.thread_id)
   if (existing) {
     if (existing.parent_id !== parentId && !wouldCycle(existing.id, parentId)) {
+      if (parentId) getDb().prepare('UPDATE conversations SET parent_id = ? WHERE parent_id = ?').run(parentId, existing.id)
       getDb().prepare('UPDATE conversations SET parent_id = ? WHERE id = ?').run(parentId, existing.id)
       return getConv(existing.id)!
     }
@@ -110,6 +174,9 @@ export function syncThreadParent(threadId: string | null, parentId: string | nul
   if (!threadId) return
   const conv = getConv(threadId)
   if (!conv || conv.parent_id === parentId || wouldCycle(threadId, parentId)) return
+  // Its own threads (one per call, while it was under no chat) come along,
+  // beside it under the chat: nothing hangs under a thread.
+  if (parentId) getDb().prepare('UPDATE conversations SET parent_id = ? WHERE parent_id = ?').run(parentId, threadId)
   getDb().prepare('UPDATE conversations SET parent_id = ? WHERE id = ?').run(parentId, threadId)
   emitGlobalEvent({ type: 'conversation_changed', conversation_id: threadId })
 }

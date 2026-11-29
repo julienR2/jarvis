@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import { getDb, uuid, normalizeEffort } from '../db.js'
 import { fireWebhook, fireWebhookShare, fireWebhookSync, type SharedContent } from '../webhooks.js'
 import { stopRunsFor } from '../runs.js'
-import { afterRoutineWrite, checkRoutineRefs, ensureThread, setThreadNotify, syncThreadParent, renameThread, threadNotifyOf } from '../threads.js'
+import { afterRoutineWrite, chatOf, checkRoutineRefs, ensureThread, setThreadNotify, syncThreadParent, renameThread, threadNotifyOf } from '../threads.js'
 import type { WebhookRow } from '../types.js'
 
 function conversationExists(id: string): boolean {
@@ -52,7 +52,7 @@ export async function webhookRoutes(app: FastifyInstance) {
 
     getDb()
       .prepare('INSERT INTO webhooks (id, name, token, prompt, enabled, model, effort, notify, user_message_key, conversation_id, thread_per_fire) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(id, body.name, token, body.prompt, enabled, model, effort, notify, user_message_key, body.conversation_id || null, body.thread_per_fire ? 1 : 0)
+      .run(id, body.name, token, body.prompt, enabled, model, effort, notify, user_message_key, chatOf(body.conversation_id), body.thread_per_fire ? 1 : 0)
 
     const row = getDb().prepare('SELECT * FROM webhooks WHERE id = ?').get(id) as WebhookRow
     const fresh = afterRoutineWrite('webhooks', row.id, null, { thread_id: body.thread_id, notify: threadNotifyOf(notify) })
@@ -90,7 +90,7 @@ export async function webhookRoutes(app: FastifyInstance) {
       effort: body.effort !== undefined ? normalizeEffort(body.effort) : existing.effort,
       notify: body.notify ?? existing.notify ?? 'auto',
       user_message_key: body.user_message_key !== undefined ? (body.user_message_key || null) : existing.user_message_key,
-      conversation_id: 'conversation_id' in body ? (body.conversation_id || null) : existing.conversation_id,
+      conversation_id: 'conversation_id' in body ? chatOf(body.conversation_id) : existing.conversation_id,
     }
 
     const problem = checkRoutineRefs({ conversation_id: updated.conversation_id, thread_id: existing.thread_id ?? undefined })

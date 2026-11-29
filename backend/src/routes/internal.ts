@@ -20,7 +20,7 @@ import { config } from '../config.js'
 import { transcribeFile } from '../stt.js'
 import { hasInternalSecret } from '../security.js'
 import type { CronRow, WebhookRow, ConvRow } from '../types.js'
-import { afterRoutineWrite, checkRoutineRefs, routineOfThread, setParent } from '../threads.js'
+import { afterRoutineWrite, chatOf, checkRoutineRefs, routineOfThread, setParent } from '../threads.js'
 import { addTopicDoc, closeTab, emitTabs, getTab, listTabs, listTopicDocs, openTab, removeTopicDoc } from '../tabs.js'
 import { isPrivateConversation, privateSql } from '../private.js'
 import { dossierOf, enableDossier, getDossier, memoryPath, treeOf } from '../dossiers.js'
@@ -134,7 +134,7 @@ export async function internalRoutes(app: FastifyInstance) {
           body.once === undefined ? existing.once : body.once ? 1 : 0,
           body.model === undefined ? existing.model : body.model,
           body.effort === undefined ? existing.effort : normalizeEffort(body.effort),
-          body.conversation_id === undefined ? existing.conversation_id : body.conversation_id,
+          body.conversation_id === undefined ? existing.conversation_id : chatOf(body.conversation_id),
           existing.id,
         )
       const row = afterRoutineWrite('crons', existing.id, existing.name, body) as unknown as CronRow
@@ -150,7 +150,7 @@ export async function internalRoutes(app: FastifyInstance) {
       // model = null → "use the global default" (resolved at fire time); never
       // rely on the column default, which may be a stale value on older DBs.
       .prepare('INSERT INTO crons (id, name, schedule, prompt, enabled, once, conversation_id, model, effort) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(id, body.name, body.schedule, body.prompt, body.enabled !== false ? 1 : 0, body.once ? 1 : 0, body.conversation_id || null, body.model ?? null, normalizeEffort(body.effort))
+      .run(id, body.name, body.schedule, body.prompt, body.enabled !== false ? 1 : 0, body.once ? 1 : 0, chatOf(body.conversation_id), body.model ?? null, normalizeEffort(body.effort))
     const row = afterRoutineWrite('crons', id, null, body) as unknown as CronRow
     schedule(row)
     return { created: true, cron: row }
@@ -296,7 +296,8 @@ export async function internalRoutes(app: FastifyInstance) {
          VALUES (?, ?, NULL, 'default', unixepoch(), 'auto', ?, ?)`,
       )
       // Left as the placeholder, the title is generated from the first message.
-      .run(id, title?.trim() || 'New conversation', section?.id ?? null, parent_id ?? null)
+      // Under a thread means under its chat: threads go one level deep.
+      .run(id, title?.trim() || 'New conversation', section?.id ?? null, chatOf(parent_id))
     const conv = getDb().prepare('SELECT * FROM conversations WHERE id = ?').get(id) as ConvRow
 
     const messageId = content?.trim() ? processMessage(id, conv, content.trim(), [], {}) : null
@@ -610,7 +611,7 @@ export async function internalRoutes(app: FastifyInstance) {
           body.model === undefined ? existing.model : body.model,
           body.effort === undefined ? existing.effort : normalizeEffort(body.effort),
           body.user_message_key === undefined ? existing.user_message_key : body.user_message_key,
-          body.conversation_id === undefined ? existing.conversation_id : body.conversation_id,
+          body.conversation_id === undefined ? existing.conversation_id : chatOf(body.conversation_id),
           existing.id,
         )
       const row = afterRoutineWrite('webhooks', existing.id, existing.name, body)
@@ -625,7 +626,7 @@ export async function internalRoutes(app: FastifyInstance) {
     getDb()
       // model = null → "use the global default" (resolved at fire time)
       .prepare('INSERT INTO webhooks (id, name, token, prompt, enabled, conversation_id, model, effort, user_message_key, thread_per_fire) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(id, body.name, token, body.prompt, body.enabled !== false ? 1 : 0, body.conversation_id || null, body.model ?? null, normalizeEffort(body.effort), body.user_message_key ?? null, body.thread_per_fire ? 1 : 0)
+      .run(id, body.name, token, body.prompt, body.enabled !== false ? 1 : 0, chatOf(body.conversation_id), body.model ?? null, normalizeEffort(body.effort), body.user_message_key ?? null, body.thread_per_fire ? 1 : 0)
     const row = afterRoutineWrite('webhooks', id, null, body)
     return { created: true, webhook: row }
   })

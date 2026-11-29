@@ -42,7 +42,7 @@ import { topicContextFor } from '../topics.js'
 import { dossierContextFor, dossierOf, forgetSeen, reconcileMemory } from '../dossiers.js'
 import { MAX_SHORTCUTS } from '../shortcuts.js'
 import { archiveConversation, purgeConversation, unarchiveConversation } from '../archive.js'
-import { parentActivityPrompt, routineRunPrompt, setParent, threadActivityPrompt, threadContextPrompt } from '../threads.js'
+import { chatOf, parentActivityPrompt, routineRunPrompt, setParent, threadActivityPrompt, threadContextPrompt } from '../threads.js'
 import { chatNotifyPrompt, forgetTurn, isNotifyMode, NOTIFY_MODES, stripNotifyMarkers, takeAsk, takeNotes } from '../notify.js'
 import type { ConvRow, MessageRow, EffortLevel, PendingQuestion } from '../types.js'
 import { userForApiKey } from '../api-keys.js'
@@ -2007,7 +2007,9 @@ export async function conversationRoutes(app: FastifyInstance) {
         `INSERT INTO conversations (id, title, model, effort, last_read_at, notify, parent_id, parent_message_id, claude_session_id)
          VALUES (?, ?, ?, ?, unixepoch(), 'auto', ?, ?, ?)`,
       )
-      .run(id, title, model ?? null, effort ?? 'default', parent.id, anchor, forked)
+      // Started from a thread, it opens beside it under the chat — threads go
+      // one level deep — while knowing what the thread it came from knew.
+      .run(id, title, model ?? null, effort ?? 'default', chatOf(parent.id) ?? parent.id, anchor, forked)
     const conv = getDb().prepare('SELECT * FROM conversations WHERE id = ?').get(id) as ConvRow
     processMessage(id, conv, content, body.attachments ?? [], {
       ...(quote ? { replyTo: { message_id: quote.message_id, text: quote.text.slice(0, QUOTE_MAX) } } : {}),

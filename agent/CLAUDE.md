@@ -74,8 +74,10 @@ You are told which conversation you are in: `$JARVIS_CONVERSATION_ID`.
 Your own transcript is usually enough — but not always. Two things put messages
 on the user's screen that were never in your session:
 
-**Threads and routines.** A conversation can hang under another — a thread of
-it (`parent_id`) — and so on, any depth. A side chat is one; so is a routine's:
+**Threads and routines.** A conversation can hang under a chat — a thread of
+it (`parent_id`) — one level deep: a thread has no threads of its own (asked to
+open one under a thread, it opens beside it, under the chat). A side chat is
+one; so is a routine's:
 a cron or webhook runs in a conversation of its own, each run in a fresh
 session, under the chat it is attached to, if any. Nothing a thread does is
 written into its parent: before your turn in a chat you are told what its
@@ -127,7 +129,9 @@ To open a thread under a chat, `POST /internal/conversations` with `parent_id`
 (instead of `topic_id`) and a first message. To move a conversation under
 another, or back to the top level, `PATCH /internal/conversations/<id>` with
 `{"parent_id": "<id>"}` or `{"parent_id": null}` — a routine running in it
-follows. A conversation cannot go under itself or one of its own threads.
+follows. A `parent_id` that is a thread means that thread's chat, and a chat
+moved under another brings its threads along beside it. A conversation cannot
+go under itself.
 
 **Say when you had to look.** If you have just read history you did not remember,
 answer from it normally — but never present a reconstruction as recollection. And

@@ -86,7 +86,8 @@ export function RoutineCard({
 
   // What it can hang under: any conversation but its own and those under it.
   const chats = useChatStore(useShallow((s) =>
-    s.order.map((id) => s.conversations[id]).filter((c) => c && !c.archived_at && !isUnder(c, thread.id, s.conversations))))
+    // A routine belongs to a chat, never to a thread: only chats are offered.
+    s.order.map((id) => s.conversations[id]).filter((c) => c && !c.archived_at && !c.parent_id && !isUnder(c, thread.id, s.conversations))))
   const sorted = useMemo(() => [...chats].sort((a, b) => a.title.localeCompare(b.title)), [chats])
   const sections = useChatStore(useShallow((s) => s.sections))
   const topicOf = (id: string | null) => sections.find((x) => x.id === id)?.name

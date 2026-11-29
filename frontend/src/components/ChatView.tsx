@@ -902,8 +902,24 @@ export default function ChatView({
     </span>
   )
 
+  // In a thread, its place in the bar goes to closing it: threads go one
+  // level deep, so a thread has no threads of its own to list — and the
+  // gesture a thread needs is "done with this", back to its chat.
+  const isThread = !!conv?.parent_id
+  const archiveButton = !shared && !embedded && conversationId && isThread ? (
+    <button
+      type='button'
+      onClick={handleArchive}
+      title='Archive this thread (it can be brought back from the Archive)'
+      aria-label='Archive this thread'
+      className='inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[12px] text-text-muted transition-colors hover:bg-surface2 hover:text-text-primary'
+    >
+      <Archive size={13} />
+      <span className='hidden sm:inline'>Archive</span>
+    </button>
+  ) : null
   // The way back to this chat's threads, whatever was said since.
-  const threadsPill = !shared && !embedded && conversationId && (messages.length > 0 || threads.length > 0) ? (
+  const threadsPill = isThread ? archiveButton : !shared && !embedded && conversationId && (messages.length > 0 || threads.length > 0) ? (
     <ThreadsPill
       threads={threads}
       activeId={openThreadId}
@@ -942,7 +958,9 @@ export default function ChatView({
       key={key}
       parentId={conversationId}
       state={key === 'thread:new' ? { kind: 'new', quote: newThread?.quote ?? null } : { kind: 'open', id: key.slice('thread:'.length) }}
-      onOpened={(id) => openThread(id)}
+      // Started from a thread, the new one is its chat's (threads go one level
+      // deep): open it there.
+      onOpened={(id) => (conv?.parent_id ? navigate(`/c/${conv.parent_id}?thread=${id}`) : openThread(id))}
     />
   )
 

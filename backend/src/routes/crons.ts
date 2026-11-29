@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import cron from 'node-cron'
 import { getDb, uuid, normalizeEffort } from '../db.js'
 import { schedule, rescheduleAll, fireCron, nextRun } from '../crons.js'
-import { afterRoutineWrite, checkRoutineRefs, ensureThread, setThreadNotify, syncThreadParent, renameThread, validNotify } from '../threads.js'
+import { afterRoutineWrite, chatOf, checkRoutineRefs, ensureThread, setThreadNotify, syncThreadParent, renameThread, validNotify } from '../threads.js'
 import type { CronRow } from '../types.js'
 
 function conversationExists(id: string): boolean {
@@ -67,7 +67,7 @@ export async function cronRoutes(app: FastifyInstance) {
 
     getDb()
       .prepare('INSERT INTO crons (id, name, schedule, prompt, enabled, once, model, effort, conversation_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(id, body.name, body.schedule, body.prompt, enabled, once, model, effort, body.conversation_id || null)
+      .run(id, body.name, body.schedule, body.prompt, enabled, once, model, effort, chatOf(body.conversation_id))
 
     const row = getDb().prepare('SELECT * FROM crons WHERE id = ?').get(id) as CronRow
     // The thread is opened now rather than on the first fire, so the routine
@@ -115,7 +115,7 @@ export async function cronRoutes(app: FastifyInstance) {
       model: body.model ?? existing.model ?? null,
       effort: body.effort !== undefined ? normalizeEffort(body.effort) : existing.effort,
       // null detaches it: its conversation goes to the top level.
-      conversation_id: 'conversation_id' in body ? (body.conversation_id || null) : existing.conversation_id,
+      conversation_id: 'conversation_id' in body ? chatOf(body.conversation_id) : existing.conversation_id,
     }
 
     const problem = checkRoutineRefs({ conversation_id: updated.conversation_id, thread_id: existing.thread_id ?? undefined })

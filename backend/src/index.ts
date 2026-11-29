@@ -28,6 +28,7 @@ import { tabRoutes } from './routes/tabs.js'
 import { dossierRoutes } from './routes/dossiers.js'
 import { watchDossiers } from './dossiers.js'
 import { scheduleTidyUps } from './dossier-tidy.js'
+import { flattenThreads } from './threads.js'
 import { appBridgeRoutes } from './routes/app-bridge.js'
 import { watchOpenDocs } from './tabs.js'
 import { webhookRoutes, webhookTriggerRoute } from './routes/webhooks.js'
@@ -212,6 +213,7 @@ app.decorate('authenticateEmbed', async function (req: any, reply: any) {
 // ── DB init + seed admin user ─────────────────────────────────────────────────
 
 initDb()
+flattenThreads()
 initPush()
 
 if (config.adminEmail && config.adminPassword) {

@@ -64,6 +64,21 @@ test.describe('threads', () => {
     await expect(page.getByText('Dropped to')).toBeVisible()
   })
 
+  test('a thread\'s bar has Archive where its chat has #: one click puts it away, back to the chat', async ({ page }) => {
+    const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.E2E_TOKEN}` }
+    const chat = await (await page.request.post('api/conversations', { headers, data: { title: 'Archive home' } })).json() as { id: string }
+    const thread = await (await page.request.post('api/conversations', { headers, data: { title: 'Done with this' } })).json() as { id: string }
+    await page.request.patch(`api/conversations/${thread.id}`, { headers, data: { parent_id: chat.id } })
+    await page.goto(`c/${thread.id}`)
+    const bar = page.getByRole('main')
+    await expect(bar.getByRole('button', { name: 'Archive this thread' }).first()).toBeVisible()
+    await bar.getByRole('button', { name: 'Archive this thread' }).first().click()
+    await expect(page).toHaveURL(new RegExp(`/c/${chat.id}$`))
+    const after = await (await page.request.get(`api/conversations/${thread.id}`, { headers })).json() as { archived_at: number | null }
+    expect(after.archived_at).not.toBeNull()
+    await page.request.patch(`api/conversations/${chat.id}`, { headers, data: { archived: true } })
+  })
+
   test('a thread can be hung under another conversation, and not under itself', async ({ page }) => {
     const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.E2E_TOKEN}` }
     const patch = (id: string, body: object) => page.request.patch(`api/conversations/${id}`, { headers, data: body })
