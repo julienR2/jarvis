@@ -713,32 +713,52 @@ export const markdownComponents: Components = {
     </div>
   ),
   pre: CodeBlockWrapper,
-  img: ({ src, alt, node: _node, ...props }) => {
-    const translated = translateSrc(src)
-    // The media skill tells the agent to reference generated files with image
-    // markdown, so a clip arrives as ![desc](….mp4) and rendered as an <img>
-    // it was simply a broken image.
-    const playable = mediaKindFromSrc(translated)
-    if (playable) {
-      return <MediaPlayer src={translated} kind={playable} title={alt || undefined} />
-    }
-    return (
-      <a
-        href={translated}
-        target='_blank'
-        rel='noopener noreferrer'
-        className='block my-2'
-      >
-        <img
-          src={translated}
-          alt={alt || ''}
-          className='max-w-full max-h-[400px] rounded-lg border border-border'
-          {...props}
-        />
-      </a>
-    )
-  },
+  img: MarkdownImage,
   a: FileAwareLink,
+}
+
+function MarkdownImage({ src, alt, node: _node, ...props }: React.ComponentPropsWithoutRef<'img'> & ExtraProps) {
+  const translated = translateSrc(src)
+  const onClick = useOpenInPanel(src)
+  // The media skill tells the agent to reference generated files with image
+  // markdown, so a clip arrives as ![desc](….mp4) and rendered as an <img>
+  // it was simply a broken image.
+  const playable = mediaKindFromSrc(translated)
+  if (playable) {
+    return <MediaPlayer src={translated} kind={playable} title={alt || undefined} />
+  }
+  return (
+    <a
+      href={translated}
+      target='_blank'
+      rel='noopener noreferrer'
+      onClick={onClick}
+      className='block my-2'
+    >
+      <img
+        src={translated}
+        alt={alt || ''}
+        className='max-w-full max-h-[400px] rounded-lg border border-border'
+        {...props}
+      />
+    </a>
+  )
+}
+
+/**
+ * A plain click on a link to a file the side pane can show opens it there;
+ * undefined (the browser's own handling) for anything else, for a modified
+ * click, and where the chat has no side pane.
+ */
+function useOpenInPanel(href: string | undefined): React.MouseEventHandler | undefined {
+  const openInPanel = usePanelOpener()
+  const path = openInPanel ? openablePath(href) : null
+  if (!path) return undefined
+  return (e) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return
+    e.preventDefault()
+    openInPanel!(path)
+  }
 }
 
 /**
@@ -747,20 +767,15 @@ export const markdownComponents: Components = {
  * Everything else, and any modified click, opens a browser tab as before.
  */
 function FileAwareLink({ href, children, node: _node, ...props }: React.ComponentPropsWithoutRef<'a'> & ExtraProps) {
-  const openInPanel = usePanelOpener()
   const translated = translateSrc(href)
-  const path = openInPanel ? openablePath(href) : null
+  const onClick = useOpenInPanel(href)
   return (
     <a
       href={translated}
       target='_blank'
       rel='noopener noreferrer'
       {...props}
-      onClick={path ? (e) => {
-        if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return
-        e.preventDefault()
-        openInPanel!(path)
-      } : undefined}
+      onClick={onClick}
     >
       {children}
     </a>
@@ -854,8 +869,7 @@ function MediaPlayer({
 
 function AttachmentPreview({ attachment }: { attachment: Attachment }) {
   // A document attached to a message opens beside the chat, like a link to one.
-  const openInPanel = usePanelOpener()
-  const openPath = openInPanel ? openablePath(attachment.path) ?? openablePath(attachment.url) : null
+  const onClick = useOpenInPanel(openablePath(attachment.path) ? attachment.path : attachment.url)
   const isImage = attachment.mimetype.startsWith('image/')
 
   // mimetype is authoritative here; fall back to the extension for older rows
@@ -882,6 +896,7 @@ function AttachmentPreview({ attachment }: { attachment: Attachment }) {
         href={withMediaToken(attachment.url)}
         target='_blank'
         rel='noopener noreferrer'
+        onClick={onClick}
         className='block'
       >
         <img
@@ -898,11 +913,7 @@ function AttachmentPreview({ attachment }: { attachment: Attachment }) {
       href={withMediaToken(attachment.url)}
       target='_blank'
       rel='noopener noreferrer'
-      onClick={openPath ? (e) => {
-        if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return
-        e.preventDefault()
-        openInPanel!(openPath)
-      } : undefined}
+      onClick={onClick}
       className='flex items-center gap-2 px-3 py-2 rounded-lg border border-border bg-bg hover:bg-surface transition-colors'
     >
       <FileText size={16} className='text-text-muted shrink-0' />

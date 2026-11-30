@@ -8,13 +8,17 @@ import { createContext, useContext } from 'react'
 export const PanelOpenerContext = createContext<((path: string) => void) | null>(null)
 export const usePanelOpener = () => useContext(PanelOpenerContext)
 
-/** What a document tab can show — the backend's list, by extension. */
-const OPENABLE = /\.(md|markdown|txt|log|csv|json|ya?ml|html?|pdf)$/i
+/**
+ * What a document tab can show — the backend's list, by extension. Images
+ * too: on the installed Android app a link into the app's own origin is not
+ * handed to a browser tab, it replaces the app, and Back then closes it.
+ */
+const OPENABLE = /\.(md|markdown|txt|log|csv|json|ya?ml|html?|pdf|png|jpe?g|gif|webp|svg)$/i
 
 /**
  * The file a link points at, as an absolute path, when it is one the side pane
  * can show: a path under /jarvis (as the agent writes them), or an uploads URL
- * (as the chat serves them). Anything else — the web, an image — is not ours.
+ * (as the chat serves them). Anything else — the web, a video — is not ours.
  */
 export function openablePath(href: string | undefined): string | null {
   if (!href) return null

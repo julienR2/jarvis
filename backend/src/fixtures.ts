@@ -350,10 +350,11 @@ export function seedFixtures(): void {
     writeFileSync(join(specDir, 'spec.md'), FIXTURE_SPEC_MD)
     writeFileSync(join(specDir, 'report.md'), '# Weekly report\n\nThree things shipped, one slipped.\n')
     writeFileSync(join(specDir, 'mockup.html'), '<!doctype html><h1>Rendered mockup</h1>\n')
+    writeFileSync(join(specDir, 'sketch.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40"><rect width="80" height="40" fill="#c96"/></svg>\n')
     insConv.run(ID.spec, '📄 Spec draft', t(80), t(79), projects.id, null, null)
     insMsg.run(uuid(), ID.spec, 'user', 'Draft the spec, and the weekly report.', null, null, null, t(80))
     insMsg.run(uuid(), ID.spec, 'assistant',
-      `The spec is open beside the chat. The report is here: [report.md](/jarvis/agent/workspace/uploads/${ID.spec}/report.md).`,
+      `The spec is open beside the chat. The report is here: [report.md](/jarvis/agent/workspace/uploads/${ID.spec}/report.md), and the [cover sketch](/api/uploads/files/${ID.spec}/sketch.svg).`,
       null, null, null, t(79))
     const insTab = db.prepare('INSERT INTO conversation_tabs (id, conversation_id, kind, target, title, pinned) VALUES (?, ?, ?, ?, ?, ?)')
     insTab.run(uuid(), ID.spec, 'doc', join(specDir, 'spec.md'), 'spec.md', 1)

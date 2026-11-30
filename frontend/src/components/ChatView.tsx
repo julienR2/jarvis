@@ -482,6 +482,30 @@ export default function ChatView({
     if (isDesktop) revealPanel()
   }, [focusAsk?.nonce])
 
+  // On a phone a file opened from the chat takes the screen in its place, so
+  // it gets a history entry of its own: Back puts it away and shows the chat
+  // again. Without one, Back left the chat — and, in the installed app opened
+  // on this chat, closed the app.
+  const fileEntry = useRef(false)
+  useEffect(() => {
+    if (isDesktop) return
+    const onPop = () => {
+      if (!fileEntry.current || (window.history.state as { jarvisFile?: boolean } | null)?.jarvisFile) return
+      fileEntry.current = false
+      setPane({ id: conversationId, view: 'chat' })
+    }
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [isDesktop, conversationId])
+  useEffect(() => () => { fileEntry.current = false }, [conversationId])
+  // The chat shown again some other way (its toggle): the entry has nothing
+  // left to put away, so it goes too, or Back would seem to do nothing once.
+  useEffect(() => {
+    if (!fileEntry.current || !chatShown) return
+    fileEntry.current = false
+    if ((window.history.state as { jarvisFile?: boolean } | null)?.jarvisFile) window.history.back()
+  }, [chatShown])
+
   // A file link clicked in the chat opens as the temporary tab, shown at once.
   const openFile = useCallback((path: string) => {
     if (!conversationId) return
@@ -489,6 +513,10 @@ export default function ChatView({
       .then(({ tab, tabs }) => {
         useTabsStore.getState().setTabs(conversationId, tabs)
         setActiveTab({ id: conversationId, key: tab.id })
+        if (!isDesktop && !fileEntry.current && chatShownRef.current) {
+          window.history.pushState({ ...(window.history.state ?? {}), jarvisFile: true }, '')
+          fileEntry.current = true
+        }
         setPane((p) => {
           const shown = p.id === conversationId && (isDesktop ? p.view === 'both' || p.view === 'app' : p.view === 'app')
           return shown ? p : { id: conversationId, view: isDesktop ? 'both' : 'app' }

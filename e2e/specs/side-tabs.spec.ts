@@ -54,6 +54,22 @@ test.describe('tabs beside a chat', () => {
     await expect(page.getByTestId('doc-view').getByRole('heading', { name: 'Side pane tabs — spec' })).toBeVisible()
   })
 
+  test('on a phone an image link opens in the pane, not over the app, and Back brings the chat back', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto(`c/${SPEC_CHAT}`)
+    const composer = page.getByPlaceholder('How can I help you today?')
+    const at = page.url()
+    await page.getByRole('link', { name: 'cover sketch' }).click()
+    await expect(page.getByRole('tablist').getByRole('tab', { name: /sketch\.svg/ })).toHaveAttribute('aria-selected', 'true')
+    await expect(page.getByRole('img', { name: 'sketch.svg' })).toBeVisible()
+    await expect(composer).toBeHidden()
+    expect(page.url()).toBe(at)
+
+    await page.goBack()
+    await expect(composer).toBeVisible()
+    expect(page.url()).toBe(at)
+  })
+
   test('an HTML document opens in its tab, framed — signed in by the URL it is loaded from', async ({ page }) => {
     await openConversation(page, 'Spec draft')
     const headers = { 'X-Internal-Secret': internalSecret(), 'Content-Type': 'application/json' }
