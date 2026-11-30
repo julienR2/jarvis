@@ -141,6 +141,8 @@ export interface WebhookRow {
   thread_id: string | null
   /** 1 = each call opens a thread of its own (or goes back to its key's). */
   thread_per_fire: number
+  /** 1 = paused because its chat was archived (restoring the chat resumes it). */
+  archived_pause?: number
   last_run: number | null
   last_result: string | null
   created_at: number

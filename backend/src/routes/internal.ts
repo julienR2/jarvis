@@ -196,6 +196,14 @@ export async function internalRoutes(app: FastifyInstance) {
     if (!checkSecret(req, reply)) return
     const row = getDb().prepare('SELECT * FROM webhooks WHERE id = ? OR name = ?').get(req.params.id, req.params.id) as WebhookRow | undefined
     if (!row) return reply.code(404).send({ error: 'Webhook not found' })
+    // Paused means paused — by hand, or because its chat was archived. A
+    // routine handing work to another must not wake one the person put away:
+    // the caller is told, and routes the item elsewhere.
+    if (!row.enabled) {
+      return reply.code(409).send({
+        error: `The routine "${row.name}" is paused${row.archived_pause ? ' (its chat was archived)' : ''}: nothing was run. Send this to another routine, or tell the user.`,
+      })
+    }
     const payload = req.body && typeof req.body === 'object' && Object.keys(req.body as object).length > 0
       ? req.body
       : undefined

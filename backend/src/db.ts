@@ -431,6 +431,30 @@ export function initDb(): void {
     console.log('[db] runs.asked column added')
   }
 
+  // Runs from before `asked` existed where the person answered a question or
+  // approved a draft (their answer carries the run's id): they asked, so they
+  // are not quiet — their messages show in full. Idempotent; finds nothing
+  // once done.
+  const answered = db
+    .prepare(
+      `SELECT DISTINCT json_extract(m.metadata, '$.run_id') AS id FROM messages m
+        WHERE m.role = 'user' AND m.metadata LIKE '%"run_id"%' AND json_valid(m.metadata)
+          AND json_extract(m.metadata, '$.run_id') IN (SELECT id FROM runs WHERE asked = 0)`,
+    )
+    .all() as { id: string }[]
+  if (answered.length) {
+    const ids = answered.map((r) => r.id)
+    const marks = ids.map(() => '?').join(',')
+    db.transaction(() => {
+      db.prepare(`UPDATE runs SET asked = 1, quiet = 0 WHERE id IN (${marks})`).run(...ids)
+      db.prepare(
+        `UPDATE messages SET metadata = json_remove(metadata, '$.quiet')
+          WHERE metadata LIKE '%"quiet":true%' AND json_valid(metadata) AND json_extract(metadata, '$.run_id') IN (${marks})`,
+      ).run(...ids)
+    })()
+    console.log(`[db] ${ids.length} run(s) that asked the person no longer quiet`)
+  }
+
   // What started a run: the routine's prompt, with the payload a webhook was
   // called with. Kept apart from the runs list, which every page fetches, and
   // read only when someone unfolds it on the run's card.

@@ -162,3 +162,18 @@ test('a run keeps what started it, read on demand, flagged in the lists', () => 
   const bare = runIn(id)
   assert.equal(runTrigger(bare.id), null)
 })
+
+test('before `asked` existed: a run the person answered is shown in full again at start-up', () => {
+  const id = chat('auto')
+  const run = runIn(id)
+  finishRun(run.id, 'done', { result: 'Sent', notified: false })
+  getDb().prepare('UPDATE runs SET asked = 0, quiet = 1 WHERE id = ?').run(run.id)
+  const stamp = JSON.stringify({ run_id: run.id, isolated: true, quiet: true })
+  getDb().prepare(`INSERT INTO messages (id, conversation_id, role, content, metadata) VALUES (?, ?, 'user', 'Approved', ?)`).run(uuid(), id, stamp)
+  getDb().prepare(`INSERT INTO messages (id, conversation_id, role, content, metadata) VALUES (?, ?, 'assistant', 'Sent it', ?)`).run(uuid(), id, stamp)
+  initDb()
+  const row = getDb().prepare('SELECT asked, quiet FROM runs WHERE id = ?').get(run.id) as { asked: number; quiet: number }
+  assert.deepEqual(row, { asked: 1, quiet: 0 })
+  const quietLeft = getDb().prepare(`SELECT COUNT(*) AS n FROM messages WHERE conversation_id = ? AND metadata LIKE '%"quiet":true%'`).get(id) as { n: number }
+  assert.equal(quietLeft.n, 0)
+})
