@@ -258,6 +258,13 @@ export function seedFixtures(): void {
     insMsg.run(uuid(), ID.scratch, 'user', 'Remind me what a torque wrench is for.', null, null, null, t(520))
     insMsg.run(uuid(), ID.scratch, 'assistant', '[chunk:1] Tightening bolts to a set force.', null, null, 'Tightening bolts to a set force.', t(519))
 
+    // 2c'''. Side chats started from a side chat — its own chat, so the spec
+    // doesn't race the others over a shared one.
+    const sideHome = uuid()
+    insConv.run(sideHome, 'Side chat home', t(530), t(529), fixtures.id, null, null)
+    insMsg.run(uuid(), sideHome, 'user', 'What should I pack for the hut?', null, null, null, t(530))
+    insMsg.run(uuid(), sideHome, 'assistant', '[chunk:1] A sleeping bag liner, a headlamp and earplugs.', null, null, 'A sleeping bag liner, a headlamp and earplugs.', t(529))
+
     // 2c''. Dossiers. The memory file lives in this stack's own workspace.
     insConv.run(ID.dossier, '🏡 House sale', t(900), t(30), fixtures.id, null, null)
     insMsg.run(uuid(), ID.dossier, 'user', 'The buyer signed the offer at 412k. Deed planned for March.', null, null, null, t(31))
@@ -592,6 +599,11 @@ export function seedFixtures(): void {
       },
     }), null, null, t(7))
     insMsg.run(uuid(), ID.review, 'assistant', '[chunk:1] Sent.', null, null, null, t(6))
+    // A draft the person cancelled: Jarvis's, read only, not a message from them.
+    insMsg.run(uuid(), ID.review, 'assistant', "[chunk:1] And a thank-you to the agency?", null, null, null, t(5.6))
+    insMsg.run(uuid(), ID.review, 'assistant', '', JSON.stringify({
+      reviewed: { text: 'Thanks for your help with the lease!', edited: false, to: 'Agency <agency@example.com>', cancelled: true },
+    }), null, null, t(5.5))
     insMsg.run(uuid(), ID.review, 'user', "Tell Sam on WhatsApp I'll be 15 minutes late for lunch.", null, null, null, t(5))
     // A first draft, closed by a reply that asked for changes: it stays in the
     // reply's bubble, read only, as the person left it (edited here).

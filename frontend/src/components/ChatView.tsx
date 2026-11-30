@@ -1,4 +1,4 @@
-import { Fragment, useState, useEffect, useMemo, useRef, useCallback } from 'react'
+import { Fragment, useState, useEffect, useMemo, useRef, useCallback, useContext } from 'react'
 import { API_BASE, BASE_PATH } from '../base'
 import { createPortal } from 'react-dom'
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
@@ -35,7 +35,7 @@ import { RoutineChip } from './RoutineCard'
 import ThreadPanel, { type ThreadPanelState } from './ThreadPanel'
 import { useShallow } from 'zustand/react/shallow'
 import { createRoutine, routineOf, ROUTINE_CHANGED_EVENT, type Routine } from '../lib/routines'
-import { archiveDeadline, isActiveThread, isForeignRun, readThreadTabs, routineKindOf, saveThreadTabs } from '../lib/threads'
+import { archiveDeadline, isActiveThread, isForeignRun, readThreadTabs, routineKindOf, saveThreadTabs, ThreadOpenerContext } from '../lib/threads'
 import SelectionReply from './SelectionReply'
 import { groupMessagesByDay, isFinishedReply, isQuietMessage } from '../lib/transcript'
 import { answerFromComposer } from './AnswerCard'
@@ -228,15 +228,22 @@ export default function ChatView({
   const [searchParams, setSearchParams] = useSearchParams()
   // Threads of this chat: side chats opened from it, and the conversations of
   // routines running under it — one list.
+  // In a thread (threads go one level deep), its siblings: the side chats
+  // started from it hang under the chat, beside it, and open here as tabs.
+  const ownParent = useChatStore((s) => (conversationId ? s.conversations[conversationId]?.parent_id ?? null : null))
   const threads = useChatStore(useShallow((s) =>
-    embedded ? [] : s.order.map((id) => s.conversations[id]).filter((c): c is Conversation => !!c && c.parent_id === conversationId),
+    embedded ? [] : s.order.map((id) => s.conversations[id]).filter((c): c is Conversation =>
+      !!c && (ownParent ? c.parent_id === ownParent && c.id !== conversationId : c.parent_id === conversationId)),
   ))
+  const opener = useContext(ThreadOpenerContext)
 
   // Threads open beside the chat, as tabs of the side pane — kept per device
   // like the pane view. The one shown is in the address (`?thread=<id>`: it
   // survives a reload, and Back closes it); a new one, not until its first
   // message creates it.
-  const [newThread, setNewThread] = useState<{ convId: string; quote: ReplyTo | null } | null>(null)
+  // `sourceId`: where it is started from — this conversation, or a thread
+  // shown beside it (a passage of the thread, then).
+  const [newThread, setNewThread] = useState<{ convId: string; quote: ReplyTo | null; sourceId?: string } | null>(null)
   const openThreadId = embedded ? null : searchParams.get('thread')
   const pendingNew = !!newThread && newThread.convId === conversationId
   const [savedThreadTabs, setSavedThreadTabs] = useState(() => ({ id: conversationId, ids: conversationId && !embedded ? readThreadTabs(conversationId) : [] }))
@@ -714,9 +721,13 @@ export default function ChatView({
   }, [conversationId])
   const canMarkUnread = !shared && !embedded
   // A side chat from a passage: a selection's #, or the whole message's.
-  const startThread = embedded || shared || !conversationId
+  // Beside its chat, a thread asks the chat: the new one is the chat's, a tab
+  // of the same side pane.
+  const startThread = shared || !conversationId
     ? undefined
-    : (quote: ReplyTo) => setNewThread({ convId: conversationId, quote })
+    : embedded
+      ? opener ? (quote: ReplyTo) => opener.openNew(conversationId, quote) : undefined
+      : (quote: ReplyTo) => setNewThread({ convId: conversationId, quote })
 
   function dismissUnread() {
     if (!conversationId) return
@@ -929,7 +940,7 @@ export default function ChatView({
     />
   ) : null
   // A thread that answered while you were here: one tap away, above the composer.
-  const threadNews = threads
+  const threadNews = (isThread ? [] : threads)
     .filter((t) => t.unread_count > 0 && t.id !== openThreadId && isActiveThread(t))
     .sort((a, b) => b.updated_at - a.updated_at)
 
@@ -956,15 +967,20 @@ export default function ChatView({
   const renderThread = (key: string) => conversationId && (
     <ThreadPanel
       key={key}
-      parentId={conversationId}
+      parentId={(key === 'thread:new' && newThread?.sourceId) || conversationId}
       state={key === 'thread:new' ? { kind: 'new', quote: newThread?.quote ?? null } : { kind: 'open', id: key.slice('thread:'.length) }}
-      // Started from a thread, the new one is its chat's (threads go one level
-      // deep): open it there.
-      onOpened={(id) => (conv?.parent_id ? navigate(`/c/${conv.parent_id}?thread=${id}`) : openThread(id))}
+      onOpened={(id) => openThread(id)}
     />
   )
 
+  // What a thread beside this chat uses to open more side chats here.
+  const ownOpener = useMemo(() => (embedded || !conversationId ? opener : {
+    openNew: (sourceId: string, quote: ReplyTo | null) => setNewThread({ convId: conversationId, quote, sourceId }),
+    open: (id: string) => openThread(id),
+  }), [embedded, conversationId, opener, openThread])
+
   return (
+    <ThreadOpenerContext.Provider value={ownOpener}>
     <PanelOpenerContext.Provider value={withTabs && conversationId ? openFile : null}>
     {renaming && createPortal(
       <div
@@ -1092,6 +1108,9 @@ export default function ChatView({
                   <MessageSkeleton />
                 ) : (
                   <>
+                    {conv?.from_id && !hasMore && (
+                      <StartedFrom id={conv.from_id} onOpen={embedded ? opener?.open : openThread} />
+                    )}
                     {hasMore && (
                       <div ref={topSentinelRef} className='flex justify-center py-4'>
                         <Loader2 size={16} className='animate-spin text-text-muted' />
@@ -1118,6 +1137,8 @@ export default function ChatView({
                             runId={item.runId}
                             run={runsById.get(item.runId)}
                             quiet={item.msgs.every((m) => isQuietMessage(m, runsById))}
+                            onThread={startThread}
+                            modelLabels={modelLabels}
                             msgs={item.msgs}
                             live={isProcessing && item.msgs.some((m) => m.id === lastMessageId)}
                             lastMessageId={lastMessageId}
@@ -1326,6 +1347,7 @@ export default function ChatView({
       </div>
     </div>
     </PanelOpenerContext.Provider>
+    </ThreadOpenerContext.Provider>
   )
 }
 
@@ -1632,6 +1654,25 @@ function ThreadMarks({ threads, openId, onOpen }: { threads: Conversation[]; ope
           </button>
         )
       })}
+    </div>
+  )
+}
+
+/** A side chat started from another thread of its chat: the way back to it. */
+function StartedFrom({ id, onOpen }: { id: string; onOpen?: (id: string) => void }) {
+  const title = useChatStore((s) => s.conversations[id]?.title)
+  if (!title) return null
+  return (
+    <div className='mb-4 flex justify-center' data-testid='started-from'>
+      <button
+        type='button'
+        disabled={!onOpen}
+        onClick={() => onOpen?.(id)}
+        className='inline-flex max-w-full items-center gap-1 rounded-full bg-surface2 px-2.5 py-0.5 text-[11px] text-text-muted transition-colors hover:text-text-primary'
+      >
+        <Hash size={10} className='shrink-0' />
+        <span className='truncate'>Started from {title}</span>
+      </button>
     </div>
   )
 }

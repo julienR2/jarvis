@@ -183,6 +183,8 @@ export interface RunRow {
   dismissed: number
   /** 1 = what started it can be read (GET /runs/:id/trigger). Set by the list queries only. */
   has_trigger?: number
+  /** Its first 300 characters, for the folded bubble. Set by the list queries only. */
+  trigger_preview?: string | null
 }
 
 export interface UserRow {

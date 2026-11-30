@@ -35,6 +35,38 @@ test.describe('threads from a passage', () => {
     await expect(page.getByRole('tablist').getByRole('tab', { name: 'New thread' })).toHaveAttribute('aria-selected', 'true')
   })
 
+  test('# in a thread beside the chat opens another side chat beside it — the chat\'s, started from that thread', async ({ page }) => {
+    await openConversation(page, 'Side chat home')
+    const chatId = page.url().split('/c/')[1].split('?')[0]
+    const bubble = page.locator('[data-message-id]').filter({ hasText: 'A sleeping bag liner' }).first()
+    await bubble.hover()
+    await bubble.getByTestId('thread-message').click()
+    const panel = page.getByTestId('thread-panel')
+    await panel.getByPlaceholder('Write in the side chat…').fill('First side chat')
+    await panel.getByPlaceholder('Write in the side chat…').press('Enter')
+    await expect(page).toHaveURL(/\?thread=[0-9a-f-]+/)
+    const firstId = new URL(page.url()).searchParams.get('thread')!
+
+    // From the side chat's own message: a new tab of the same pane, not a page of its own.
+    const inThread = panel.locator('[data-message-id]').filter({ hasText: 'First side chat' }).first()
+    await inThread.hover()
+    await inThread.getByTestId('thread-message').click()
+    await expect(page.getByRole('tablist').getByRole('tab', { name: 'New thread' })).toHaveAttribute('aria-selected', 'true')
+    await panel.getByPlaceholder('Write in the side chat…').fill('Second, from the first')
+    await panel.getByPlaceholder('Write in the side chat…').press('Enter')
+    await expect.poll(() => new URL(page.url()).searchParams.get('thread')).not.toBe(firstId)
+    const secondId = new URL(page.url()).searchParams.get('thread')!
+    expect(page.url()).toContain(`/c/${chatId}`)
+
+    // One level deep: it hangs under the chat, and says where it came from.
+    const headers = { Authorization: `Bearer ${process.env.E2E_TOKEN}` }
+    const second = await (await page.request.get(`api/conversations/${secondId}`, { headers })).json() as { parent_id: string; from_id: string }
+    expect(second.parent_id).toBe(chatId)
+    expect(second.from_id).toBe(firstId)
+    await expect(page.getByTestId('thread-panel').getByTestId('started-from')).toBeVisible()
+    for (const id of [secondId, firstId]) await page.request.patch(`api/conversations/${id}`, { headers: { ...headers, 'Content-Type': 'application/json' }, data: { archived: true } })
+  })
+
   test('# opens a thread beside the chat; its first message creates it, marked under the message', async ({ page }) => {
     await openConversation(page, 'Markdown showcase')
     const chatUrl = page.url()

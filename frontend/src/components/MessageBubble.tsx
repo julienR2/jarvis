@@ -386,8 +386,23 @@ function MessageBubble({ msg, live, modelLabel, onMarkUnread, onThread }: Props)
   )
   const replyTo = useMemo(() => parseReplyTo(msg.metadata), [msg.metadata])
   const tidy = useMemo(() => (isUser ? null : parseTidy(msg.metadata)), [isUser, msg.metadata])
+  const cancelledDraft = useMemo(() => (isUser ? null : parseClosedDraft(msg.metadata)), [isUser, msg.metadata])
   // A dossier's tidy-up posts its card as a message of the chat.
   if (tidy) return <TidyCard conversationId={msg.conversation_id} summary={tidy} />
+  // A draft the person cancelled: still Jarvis's, read only, marked not sent.
+  if (cancelledDraft) {
+    return (
+      <div data-message-id={msg.id} className='mb-5 max-w-full animate-fade-in'>
+        <DraftRecord
+          testId='cancelled-draft'
+          icon={<PenLine size={14} className='text-text-muted' />}
+          label='Draft — not sent (cancelled)'
+          draft={cancelledDraft}
+          clamp={6}
+        />
+      </div>
+    )
+  }
   // An answer whose text only made it into `result` (no streamed chunks)
   // still shows it, rather than an empty bubble with a time under it.
   const text = !isUser && !msg.content && msg.result ? msg.result : msg.content

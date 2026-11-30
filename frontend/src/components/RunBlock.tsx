@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AlertCircle, ChevronRight, Loader2, MessageCircleQuestion, Repeat, Settings2, Square } from 'lucide-react'
-import { api, type Message, type Run } from '../api'
+import { api, type Message, type ReplyTo, type Run } from '../api'
 import MessageBubble from './MessageBubble'
 
 /**
@@ -30,6 +30,8 @@ export default function RunBlock({
   lastMessageId,
   foreign,
   onMarkUnread,
+  onThread,
+  modelLabels,
 }: {
   runId: string
   run?: Run
@@ -48,25 +50,19 @@ export default function RunBlock({
    */
   foreign?: boolean
   onMarkUnread?: (messageId: string) => void
+  /** The same # as any message: a side chat from the run's answer. */
+  onThread?: (quote: ReplyTo) => void
+  modelLabels?: Map<string, string>
 }) {
   const navigate = useNavigate()
-  const [showPrompt, setShowPrompt] = useState(false)
   const [open, setOpen] = useState(false)
-  // What started the run: a message stamped with it (a share, a payload shown
-  // as a message), else the trigger recorded with the run, fetched on unfold.
-  const promptMsg = msgs.find((m) => m.role === 'user')
-  const [trigger, setTrigger] = useState<string | null>(null)
+  // What started the run: the message it opened with (a share, a payload shown
+  // as a message), else the trigger recorded with the run. Not a later message
+  // of the person's — an answer to the run's question is theirs, shown as such.
+  const first = msgs[0]
+  const promptMsg = first?.role === 'user' && !(first.metadata ?? '').includes('"answer_to"') ? first : undefined
   const output = msgs.filter((m) => m !== promptMsg)
   const running = run?.status === 'running' || (live && !run)
-  const hasPrompt = !!promptMsg || !!run?.has_trigger
-  const promptText = promptMsg?.content ?? trigger
-
-  const togglePrompt = () => {
-    setShowPrompt((v) => !v)
-    if (!promptMsg && trigger === null && run?.has_trigger) {
-      api.runTrigger(runId).then((r) => setTrigger(r.prompt), () => setTrigger('(not available)'))
-    }
-  }
 
   if (quiet && !open && !running) {
     const gist = quietGist(run, output)
@@ -90,7 +86,7 @@ export default function RunBlock({
   }
 
   const newsworthy = running || (!!run && run.status !== 'done')
-  const header = foreign || newsworthy || hasPrompt || quiet
+  const header = foreign || newsworthy || quiet
   return (
     <div className='my-3 animate-fade-in' data-testid='run-card'>
       {header && (
@@ -112,16 +108,6 @@ export default function RunBlock({
           </button>
         )}
         <State run={run} running={running} />
-        {hasPrompt && (
-          <button
-            type='button'
-            onClick={togglePrompt}
-            className='inline-flex items-center gap-0.5 transition-colors hover:text-text-primary'
-          >
-            <ChevronRight size={9} className={`transition-transform ${showPrompt ? 'rotate-90' : ''}`} />
-            prompt
-          </button>
-        )}
         {run?.source_id && foreign && (
           <button
             type='button'
@@ -135,14 +121,26 @@ export default function RunBlock({
       </div>
       )}
 
-      {showPrompt && (
-        <div className='mb-3 max-h-96 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-border bg-bg-alt px-3 py-2 text-[12.5px] leading-relaxed text-text-secondary'>
-          {promptText ?? <Loader2 size={12} className='animate-spin' />}
-        </div>
+      {(promptMsg || run?.has_trigger) && (
+        <AutoPrompt
+          runId={runId}
+          // The chip above already names another routine's run.
+          source={foreign ? null : run?.source_name ?? null}
+          preview={promptMsg?.content ?? run?.trigger_preview ?? ''}
+          full={promptMsg ? promptMsg.content : null}
+          at={promptMsg?.created_at ?? run?.started_at}
+        />
       )}
 
       {output.map((m) => (
-        <MessageBubble key={m.id} msg={m} live={live && m.id === lastMessageId} onMarkUnread={onMarkUnread} />
+        <MessageBubble
+          key={m.id}
+          msg={m}
+          live={live && m.id === lastMessageId}
+          modelLabel={modelLabels?.get(m.id)}
+          onMarkUnread={onMarkUnread}
+          onThread={onThread}
+        />
       ))}
 
       {output.length === 0 && !running && !run?.error && (
@@ -199,4 +197,55 @@ function quietGist(run: Run | undefined, output: Message[]): string {
 
 function formatClock(at: number): string {
   return new Date(at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+}
+
+/**
+ * What the routine sent in the person's name to start the run, on their side
+ * of the chat — a bubble like theirs, quieter, marked as sent automatically,
+ * folded to its first lines. The whole of it (prompt and payload) is fetched
+ * when unfolded.
+ */
+function AutoPrompt({ runId, source, preview, full, at }: {
+  runId: string
+  source: string | null
+  preview: string
+  /** The whole text when it is already at hand (a message), else fetched. */
+  full: string | null
+  at?: number
+}) {
+  const [open, setOpen] = useState(false)
+  const [text, setText] = useState<string | null>(full)
+  const toggle = () => {
+    setOpen((v) => !v)
+    if (text === null) api.runTrigger(runId).then((r) => setText(r.prompt), () => setText(preview))
+  }
+  const shown = open ? text : preview
+  return (
+    <div className='mb-4 flex justify-end' data-testid='auto-prompt'>
+      <div className='max-w-[75%] min-w-0 rounded-2xl rounded-br-md bg-accent-subtle/60 px-3.5 py-2.5'>
+        <div className='mb-1 flex items-center gap-1 text-[11px] text-text-muted'>
+          <Repeat size={10} />
+          Sent automatically{source ? ` · ${source}` : ''}
+        </div>
+        {shown === null ? (
+          <Loader2 size={12} className='animate-spin text-text-muted' />
+        ) : (
+          <div className={`whitespace-pre-wrap break-words text-[13px] leading-relaxed text-text-secondary ${open ? 'max-h-[60vh] overflow-y-auto' : 'line-clamp-2'}`}>
+            {shown}
+          </div>
+        )}
+        <div className='mt-1 flex items-center justify-end gap-2 text-[10px] text-text-muted/60'>
+          <button
+            type='button'
+            onClick={toggle}
+            className='inline-flex items-center gap-0.5 transition-colors hover:text-text-primary'
+          >
+            <ChevronRight size={10} className={`transition-transform ${open ? 'rotate-90' : ''}`} />
+            {open ? 'Show less' : 'Show all'}
+          </button>
+          {at && <span>{formatClock(at)}</span>}
+        </div>
+      </div>
+    </div>
+  )
 }

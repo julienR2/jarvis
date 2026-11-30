@@ -24,7 +24,8 @@ const isActive = (status: RunStatus) => ACTIVE_RUN_STATUSES.includes(status)
 const RUNS_PAGE_SIZE = 50
 
 /** Whether the run's trigger was recorded: its card offers to unfold it. */
-const HAS_TRIGGER = 'EXISTS (SELECT 1 FROM run_triggers t WHERE t.run_id = r.id) AS has_trigger'
+const HAS_TRIGGER = `EXISTS (SELECT 1 FROM run_triggers t WHERE t.run_id = r.id) AS has_trigger,
+  (SELECT substr(t.prompt, 1, 300) FROM run_triggers t WHERE t.run_id = r.id) AS trigger_preview`
 
 /** The engine key a run answers to: its own, or the conversation's. */
 export function runSessionKey(run: RunRow): string {

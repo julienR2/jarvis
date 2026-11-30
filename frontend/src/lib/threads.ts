@@ -1,4 +1,5 @@
-import type { Conversation } from '../api'
+import { createContext } from 'react'
+import type { Conversation, ReplyTo } from '../api'
 
 /** The kind of routine that runs in a conversation, if one does. */
 export function routineKindOf(conv: Conversation | undefined): 'cron' | 'webhook' | null {
@@ -81,3 +82,17 @@ const LEADING_EMOJI = /^(?:\p{Extended_Pictographic}|\p{Regional_Indicator}|️|
 export function threadTitle(title: string): string {
   return title.replace(LEADING_EMOJI, '').trim() || title
 }
+
+/**
+ * How a thread shown beside its chat asks the chat for more side chats.
+ * Threads go one level deep, so a side chat started from a thread is its
+ * chat's: it opens as another tab of the same side pane, and a thread's
+ * "started from" link opens the thread it came from there too.
+ */
+export interface ThreadOpener {
+  /** A new side chat started from `sourceId` (a thread, or the chat itself), on a passage or blank. */
+  openNew: (sourceId: string, quote: ReplyTo | null) => void
+  /** Show an existing thread of the chat. */
+  open: (id: string) => void
+}
+export const ThreadOpenerContext = createContext<ThreadOpener | null>(null)

@@ -1750,7 +1750,7 @@ export async function answerQuestion(
       ...(r.attachments.length ? { attachments: r.attachments } : {}),
     }
   }
-  let reviewed: ReturnType<typeof closed> | null = null
+  let reviewed: (ReturnType<typeof closed> & { cancelled?: boolean }) | null = null
   if (questions.length) {
     const answers: Record<string, string> = { ...(body.answers ?? {}) }
     // A typed answer to a single question needs no key from the client.
@@ -1789,9 +1789,11 @@ export async function answerQuestion(
       ...(review.attachments.length ? { attachments: review.attachments } : {}),
     }
   } else if (review && body.behavior === 'deny' && !body.message?.trim() && !body.attachments?.length) {
-    answer = { behavior: 'deny', message: 'The user discarded this draft. Do not send it.' }
-    said = 'Discarded.'
-    reviewed = closed(review)
+    // Cancel, not a reply: nothing from the person goes in the transcript. The
+    // draft stays on Jarvis's side, read only, marked not sent.
+    answer = { behavior: 'deny', message: 'The user cancelled this draft: do not send it. Nothing more is needed — end your turn without replying.' }
+    said = ''
+    reviewed = { ...closed(review), cancelled: true }
   } else if (body.behavior === 'allow') {
     answer = { behavior: 'allow' }
     said = 'Approved.'
@@ -1839,9 +1841,12 @@ export async function answerQuestion(
     ...(reviewed ? { reviewed } : {}),
     ...(body.attachments?.length ? { attachments: body.attachments } : {}),
   })
+  // A cancelled draft is Jarvis's, left unsent: it stays on its side of the
+  // chat (no badge — it has no result), not as a message from the person.
+  const cancelled = reviewed?.cancelled === true
   getDb()
     .prepare('INSERT INTO messages (id, conversation_id, role, content, metadata) VALUES (?, ?, ?, ?, ?)')
-    .run(msgId, conversationId, 'user', said, stamp)
+    .run(msgId, conversationId, cancelled ? 'assistant' : 'user', said, stamp)
   emitConversationEvent(conversationId, { type: 'message', message: getMessageRow(msgId) })
   // What follows belongs below the answer, in a new assistant message.
   markSteerPending(q.session_key)
@@ -1921,7 +1926,11 @@ function messageModel(
 const THREAD_OF_SQL = `COALESCE(
           (SELECT 'cron:' || id FROM crons WHERE thread_id = c.id),
           (SELECT 'webhook:' || id FROM webhooks WHERE thread_id = c.id)
-        ) AS thread_of`
+        ) AS thread_of,
+        -- A side chat started from one of its chat's threads: that thread (it
+        -- hangs beside it, under the chat — threads go one level deep).
+        (SELECT m.conversation_id FROM messages m
+          WHERE m.id = c.parent_message_id AND m.conversation_id != c.parent_id) AS from_id`
 
 export async function conversationRoutes(app: FastifyInstance) {
   const auth = { onRequest: [app.authenticate] }

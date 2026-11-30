@@ -76,9 +76,14 @@ test.describe('chat rendering', () => {
     // The answer reads like any other; the routine's prompt is behind a click.
     await expect(block.getByText('Three todos due today')).toBeVisible()
     await expect(block.getByRole('button', { name: 'Mark unread from here' })).toHaveCount(1)
-    await expect(block.getByText('Write the morning brief.')).toBeHidden()
-    await block.getByRole('button', { name: 'prompt' }).click()
-    await expect(block.getByText('Write the morning brief.')).toBeVisible()
+    // What the routine sent in the person's name: on their side, marked automatic.
+    const prompt = block.getByTestId('auto-prompt')
+    await expect(prompt).toContainText('Sent automatically')
+    await expect(prompt).toContainText('Write the morning brief.')
+    // Its answer has the same # as any message.
+    const answer = block.locator('[data-message-id]').filter({ hasText: 'Three todos due today' }).first()
+    await answer.hover()
+    await expect(answer.getByTestId('thread-message')).toBeVisible()
     // The conversation's own messages stay outside the block.
     await expect(page.getByText('Court booking opens')).toBeVisible()
   })

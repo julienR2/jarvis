@@ -62,7 +62,16 @@ test.describe('review before sending', () => {
     await expect.poll(() => sent.body).toMatchObject({ behavior: 'allow', text: DRAFT })
   })
 
-  test('typing in the composer asks for changes; Discard declines without words', async ({ page }) => {
+  test('a cancelled draft stays on Jarvis\'s side, read only, marked not sent', async ({ page }) => {
+    await openConversation(page, 'Running late')
+    const record = page.getByTestId('cancelled-draft')
+    await expect(record).toContainText('not sent (cancelled)')
+    await expect(record).toContainText('Thanks for your help with the lease!')
+    // On Jarvis's side: not inside a bubble of the person's.
+    await expect(page.locator('.bg-accent-subtle').filter({ hasText: 'Thanks for your help with the lease!' })).toHaveCount(0)
+  })
+
+  test('typing in the composer asks for changes; Cancel declines without words', async ({ page }) => {
     await openConversation(page, 'Running late')
     const sent = await captureAnswer(page)
     const input = page.getByPlaceholder('Or tell Jarvis what to change…')
@@ -71,7 +80,7 @@ test.describe('review before sending', () => {
     await expect.poll(() => sent.body).toMatchObject({ behavior: 'deny', message: 'Make it shorter' })
 
     sent.body = null
-    await page.getByTestId('review-card').getByRole('button', { name: 'Discard' }).click()
+    await page.getByTestId('review-card').getByRole('button', { name: 'Cancel' }).click()
     await expect.poll(() => sent.body).toMatchObject({ behavior: 'deny' })
     expect(sent.body?.message ?? '').toBe('')
   })

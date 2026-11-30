@@ -298,10 +298,10 @@ function Footer({ busy, edited, canSend, send, polish, discard, undo, copy, hide
         type='button'
         disabled={busy}
         onClick={discard}
-        title="Don't send it"
+        title="Cancel: it isn't sent, and stays in the chat as Jarvis's draft"
         className='inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1.5 text-[13px] text-text-secondary transition-colors hover:border-danger/50 hover:text-danger disabled:opacity-40'
       >
-        <X size={13} /> Discard
+        <X size={13} /> Cancel
       </button>
       {!hideCopy && (
         <button
