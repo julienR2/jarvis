@@ -92,7 +92,10 @@ export async function signIn(page: Page): Promise<void> {
  * titles carry an emoji prefix ("🗞️ Morning brief"), like real ones do.
  */
 export async function openConversation(page: Page, title: string): Promise<void> {
-  await page.getByText(title).first().click()
+  // In the sidebar, and visible: on a chat's own page its title is also in
+  // the (hidden) phone title bar, which can come first in the page and would
+  // make the click wait for it to show — it never does on a desktop viewport.
+  await page.locator('aside').getByText(title).locator('visible=true').first().click()
   await expect(page).toHaveURL(/\/c\/[0-9a-f-]{36}$/)
   // The URL changes before the route swaps: Today stays mounted for a beat,
   // and its inbox cards draw the same message components as the chat (run
