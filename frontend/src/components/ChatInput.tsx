@@ -233,6 +233,11 @@ export default function ChatInput({ onSend, onSendNow, transcribing: transcribin
     }
   }
 
+  // When the last message went out: a Stop pressed within a second of it is
+  // the same gesture as the Send (a double click, a second tap), not a
+  // decision to stop — it would cut the turn off before a word is written.
+  const lastSentAt = useRef(0)
+
   function handleSend() {
     if (routine && !question) {
       if (!creating) createRoutine(routine)
@@ -250,6 +255,7 @@ export default function ChatInput({ onSend, onSendNow, transcribing: transcribin
       const sending = files.filter(f => !f.error)
       if (!input.trim() && sending.length === 0) return
       onSendNow(input, sending)
+      lastSentAt.current = Date.now()
       // The previews of what is sent are the caller's now.
       revoke(drafts.take(key).files.filter(f => f.error))
       return
@@ -257,6 +263,7 @@ export default function ChatInput({ onSend, onSendNow, transcribing: transcribin
       if (!input.trim() && attachments.length === 0) return
       onSend(input, attachments)
     }
+    lastSentAt.current = Date.now()
     revoke(drafts.take(key).files)
   }
 
@@ -556,16 +563,20 @@ export default function ChatInput({ onSend, onSendNow, transcribing: transcribin
                   stacking a message while Claude works lands on Stop instead. */}
               {showCancel && (
                 <button
-                  onClick={onCancel}
+                  onClick={() => { if (Date.now() - lastSentAt.current >= 1000) onCancel() }}
                   className="p-2 rounded-xl bg-danger text-white hover:opacity-90 transition-opacity"
                   title="Stop"
                 >
                   <Square size={16} fill="currentColor" />
                 </button>
               )}
-              {showSend && (
+              {/* While a turn runs, Send keeps its spot even with nothing to
+                  send (greyed out): otherwise Stop slides into it, and a
+                  double click on Send stops the answer it just asked for. */}
+              {(showSend || showCancel) && (
                 <button
                   onClick={handleSend}
+                  disabled={!showSend}
                   className={`p-2 rounded-xl text-white disabled:opacity-30 transition-colors ${question ? 'bg-warning hover:opacity-90' : 'bg-accent hover:bg-accent-hover'}`}
                   title={!lastStep ? 'Next' : asksQuestion ? 'Answer' : reviewing ? 'Ask for changes' : approval ? 'Reply instead' : 'Send'}
                 >

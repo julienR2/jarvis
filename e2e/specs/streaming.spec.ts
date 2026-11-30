@@ -187,4 +187,19 @@ test.describe('streaming', () => {
     }, before!.text)
     expect(Math.abs(after! - before!.top)).toBeLessThanOrEqual(1)
   })
+
+  test('while a turn runs, Send keeps its spot and Stop sits left of it: a double click on Send cannot stop the answer', async ({ page }) => {
+    await openConversation(page, 'Markdown showcase')
+    await emit(page, { type: 'thinking', thinking: true })
+    const main = page.getByRole('main')
+    const stop = main.getByTitle('Stop').locator('visible=true').first()
+    const send = main.getByTitle('Send').locator('visible=true').first()
+    await expect(stop).toBeVisible()
+    // Nothing typed: Send is there, greyed out, where it always is.
+    await expect(send).toBeVisible()
+    await expect(send).toBeDisabled()
+    const [s, t] = [await stop.boundingBox(), await send.boundingBox()]
+    expect(s!.x).toBeLessThan(t!.x)
+    await emit(page, { type: 'thinking', thinking: false })
+  })
 })
