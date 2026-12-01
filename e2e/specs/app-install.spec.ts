@@ -57,6 +57,32 @@ test.describe('installing a shared app', () => {
     expect(installabilityErrors.filter((e) => e.errorId !== 'in-incognito')).toEqual([])
   })
 
+  test('an Install button, when Chrome offers it: it prompts, and once dismissed stays gone', async ({ page }) => {
+    const token = await shareToken(page.request)
+    await page.goto(`${API}/api/apps/fixture/?token=${encodeURIComponent(token)}`)
+    // What Chrome fires when the page can be installed; headless never does.
+    const offer = () =>
+      page.evaluate(() => {
+        const e = new Event('beforeinstallprompt', { cancelable: true }) as Event & Record<string, unknown>
+        e.prompt = () => { (window as unknown as Record<string, number>).prompted = 1 }
+        e.userChoice = Promise.resolve({ outcome: 'dismissed' })
+        window.dispatchEvent(e)
+      })
+    const install = page.getByRole('button', { name: /Install app/ })
+    await expect(install).toHaveCount(0)
+    await offer()
+    await install.click()
+    expect(await page.evaluate(() => (window as unknown as Record<string, number>).prompted)).toBe(1)
+    await expect(install).toBeVisible() // declined in the prompt: still offered
+
+    await page.getByRole('button', { name: 'Dismiss' }).click()
+    await expect(install).toHaveCount(0)
+    await page.reload()
+    await offer()
+    await expect(page.getByTestId('fixture-app')).toBeVisible()
+    await expect(install).toHaveCount(0)
+  })
+
   test("the owner's session gets no manifest, and no way to one", async ({ page }) => {
     await page.goto(`${API}/api/apps/fixture/?token=${process.env.E2E_TOKEN}`)
     await expect(page.getByTestId('fixture-app')).toBeVisible()

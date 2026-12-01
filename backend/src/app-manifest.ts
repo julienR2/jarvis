@@ -30,19 +30,68 @@ export const RESERVED_DIR = '__jarvis'
 const MANIFEST = 'manifest.webmanifest'
 const APP_ICON = 'icon.png'
 
-/** The manifest <link>, for a page served at `urlPath` (relative to /api/apps/). */
+/**
+ * The manifest <link> and the install button, for a page served at `urlPath`
+ * (relative to /api/apps/). Both are for share-link pages only.
+ */
 export function withManifestLink(html: string, urlPath: string, token: string): string {
-  // An app that ships its own manifest knows better.
-  if (/<link[^>]+rel=["']?manifest/i.test(html)) return html
   // Relative to the page: /api/apps/<slug> (no slash) sits one level up from
   // the app's folder; every further slash in the path is one more level down.
   const slashes = urlPath.split('/').length - 1
   const base = slashes === 0 ? `${urlPath}/` : '../'.repeat(slashes - 1)
   const href = `${base}${RESERVED_DIR}/${MANIFEST}?token=${encodeURIComponent(token)}`
-  const tag = `<link rel="manifest" href="${href}">`
+  // An app that ships its own manifest knows better; the button works with it too.
+  const ownManifest = /<link[^>]+rel=["']?manifest/i.test(html)
+  const slug = urlPath.split('/')[0].replace(/[^\w.-]/g, '')
+  const tags = (ownManifest ? '' : `<link rel="manifest" href="${href}">`) + installButton(slug)
   const head = html.match(/<head[^>]*>/i)
-  if (head) return html.replace(head[0], head[0] + tag)
-  return tag + html
+  if (head) return html.replace(head[0], head[0] + tags)
+  return tags + html
+}
+
+/**
+ * A small "Install" pill, shown when Chrome says the page can be installed
+ * (`beforeinstallprompt`) — so whoever got the link needn't know the ⋮ menu.
+ * Never inside Jarvis's frame, never once installed (Chrome stops firing the
+ * event), and gone for good once dismissed. In a shadow root, so the app's
+ * CSS can't restyle it and its own can't leak into the app.
+ */
+function installButton(slug: string): string {
+  return `<script>(function () {
+  if (window.parent !== window) return
+  var key = 'jarvis-install-dismissed-${slug}'
+  try { if (localStorage.getItem(key)) return } catch (e) {}
+  var fr = /^fr\b/i.test(navigator.language || '')
+  var label = fr ? "Installer l'app" : 'Install app'
+  var host
+  window.addEventListener('beforeinstallprompt', function (e) {
+    e.preventDefault()
+    if (host) return
+    host = document.createElement('div')
+    host.setAttribute('data-jarvis-install', '')
+    var root = host.attachShadow({ mode: 'open' })
+    root.innerHTML = '<style>' +
+      ':host{all:initial;position:fixed;z-index:2147483647;left:50%;transform:translateX(-50%);' +
+      'bottom:calc(16px + env(safe-area-inset-bottom,0px))}' +
+      '.pill{display:flex;align-items:center;gap:2px;background:#211f1c;color:#fff;border-radius:999px;' +
+      'box-shadow:0 4px 16px rgba(0,0,0,.25);font:500 15px/1 system-ui,sans-serif}' +
+      'button{all:unset;cursor:pointer;padding:12px 8px 12px 18px}' +
+      'button.x{padding:12px 16px 12px 8px;opacity:.6;font-size:18px}' +
+      '</style><div class="pill"><button class="go"></button><button class="x" aria-label="' +
+      (fr ? 'Fermer' : 'Dismiss') + '">×</button></div>'
+    root.querySelector('.go').textContent = '⤓ ' + label
+    root.querySelector('.go').addEventListener('click', function () {
+      e.prompt()
+      e.userChoice.then(function (c) { if (c.outcome === 'accepted') host.remove() }, function () {})
+    })
+    root.querySelector('.x').addEventListener('click', function () {
+      try { localStorage.setItem(key, '1') } catch (err) {}
+      host.remove()
+    })
+    document.body.appendChild(host)
+  })
+  window.addEventListener('appinstalled', function () { if (host) host.remove() })
+})()</script>`
 }
 
 function decodeEntities(s: string): string {
