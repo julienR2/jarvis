@@ -6,6 +6,15 @@ import { config } from '../config.js'
 import { conversationForAppToken } from '../app-tokens.js'
 import { withSwipeBridge } from '../app-swipe-bridge.js'
 import { withJarvisBridge } from '../app-jarvis-bridge.js'
+import {
+  RESERVED_DIR,
+  appIconSize,
+  buildAppManifest,
+  generatedIcon,
+  generatedIconSize,
+  readAppMeta,
+  withManifestLink,
+} from '../app-manifest.js'
 
 const MIME: Record<string, string> = {
   '.html': 'text/html',
@@ -60,7 +69,8 @@ export async function appRoutes(app: FastifyInstance) {
     //     preview pane, where minting a share link would be pointless friction.
     // The share token is checked first so a shared link never depends on the
     // recipient happening to hold a session.
-    const viaShareToken = !!conversationForAppToken(slug, token)
+    const shared = conversationForAppToken(slug, token)
+    const viaShareToken = !!shared
     if (!viaShareToken) {
       try {
         await app.jwt.verify(token)
@@ -73,6 +83,31 @@ export async function appRoutes(app: FastifyInstance) {
       'Set-Cookie',
       `jarvis_app=${token}; HttpOnly; SameSite=Strict; Path=/api/apps; Max-Age=86400`,
     )
+
+    // The home-screen install of a shared app (app-manifest.ts): generated,
+    // and only ever for a share token — an icon must not carry a session.
+    if (filePath.startsWith(`${RESERVED_DIR}/`)) {
+      if (!shared) return reply.code(404).send('Not found')
+      const appDir = resolveInside(root, join(root, slug))
+      if (!appDir) return reply.code(404).send('Not found')
+      let html = ''
+      try {
+        const index = resolveInside(root, join(appDir, 'index.html'))
+        if (index) html = readFileSync(index, 'utf8')
+      } catch { /* no index.html: the chat's title will do */ }
+      const meta = readAppMeta(html)
+      const name = meta.title || shared.title?.trim() || 'App'
+      const file = filePath.slice(RESERVED_DIR.length + 1)
+      reply.header('Cache-Control', 'no-cache')
+      if (file === 'manifest.webmanifest') {
+        return reply.type('application/manifest+json').send(
+          buildAppManifest({ slug, token, name, themeColor: meta.themeColor, appIcon: appIconSize(appDir) }),
+        )
+      }
+      const size = generatedIconSize(file)
+      if (size) return reply.type('image/png').send(generatedIcon(name, slug, size))
+      return reply.code(404).send('Not found')
+    }
 
     const fullPath = join(root, slug, filePath || 'index.html')
 
@@ -97,7 +132,13 @@ export async function appRoutes(app: FastifyInstance) {
     reply.type(mime)
     // Pages carry the bridges: a swipe on the app opens the sidebar, and
     // `window.jarvis` talks to the chat through the page around the frame.
-    if (mime === 'text/html') return reply.send(withJarvisBridge(withSwipeBridge(readFileSync(realPath, 'utf8'))))
+    // Opened from a share link, a page also links its manifest, so the phone
+    // can install the app on its own (app-manifest.ts).
+    if (mime === 'text/html') {
+      let html = withJarvisBridge(withSwipeBridge(readFileSync(realPath, 'utf8')))
+      if (shared) html = withManifestLink(html, urlPath, token)
+      return reply.send(html)
+    }
     return reply.send(createReadStream(realPath))
   })
 }

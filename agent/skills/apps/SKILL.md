@@ -63,6 +63,14 @@ the folder to `apps-archive/` (recoverable) and turns the chat back into a plain
 - **Keep the folder light.** It is served whole, and archived whole on delete.
   Photos, videos and archives belong on the drive (CopyParty), loaded through the
   connector proxy below — not copied in by the hundred megabytes.
+- **Installable from its share link.** Opened from the share link, the app can
+  go on a phone's home screen as an app of its own: Jarvis builds the manifest
+  from what is in the folder. It takes its name from `<title>` (keep it short,
+  a launcher shows about 12 characters) and its colours from
+  `<meta name="theme-color">`. Its icon is `icon.png` (square PNG, 512px,
+  full-bleed, the motif inside the middle 80%), or the name's first letter on a
+  colour if there is none. Draw an icon for an app meant to be shared. Don't
+  write a manifest of your own: one in the page replaces Jarvis's.
 - `localStorage` is shared with the Jarvis UI: prefix every key with the app's
   name (`todos-filter`, never `filter`), and **never read `token`** — that is
   the user's whole account session.
