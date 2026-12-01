@@ -1,13 +1,13 @@
-import { memo, useLayoutEffect, useMemo, useState, useRef } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useState, useRef } from 'react'
 import TidyCard, { parseTidy } from './TidyCard'
 import { API_BASE } from '../base'
 import ReactMarkdown from 'react-markdown'
 import { openablePath, usePanelOpener } from '../lib/panelOpener'
 import rehypeRaw from 'rehype-raw'
 import remarkGfm from 'remark-gfm'
-import { FileText, ChevronRight, Copy, Check, CheckCheck, Mail, Hash, Sparkles, PenLine } from 'lucide-react'
+import { FileText, ChevronRight, Copy, Check, CheckCheck, Mail, Hash, Sparkles, PenLine, Repeat, Loader2 } from 'lucide-react'
 import DraftEnvelope, { type Envelope } from './DraftEnvelope'
-import { withMediaToken } from '../api'
+import { api, withMediaToken } from '../api'
 import type { Message, Attachment, ReplyTo } from '../api'
 import type { Components, ExtraProps } from 'react-markdown'
 
@@ -21,6 +21,11 @@ interface Props {
   onMarkUnread?: (messageId: string) => void
   /** A side chat from the whole message — the # a selection offers, without selecting. */
   onThread?: (quote: ReplyTo) => void
+  /**
+   * The message started a routine's run (a share, the watch's text): what the
+   * routine itself was told unfolds from its footer, inside the bubble.
+   */
+  runPrompt?: { runId: string; source?: string | null }
 }
 
 function formatTime(ts: number): string {
@@ -375,8 +380,9 @@ function ActivityBubble({ msg, live, modelLabel, onMarkUnread, onThread }: Omit<
  */
 export default memo(MessageBubble)
 
-function MessageBubble({ msg, live, modelLabel, onMarkUnread, onThread }: Props) {
+function MessageBubble({ msg, live, modelLabel, onMarkUnread, onThread, runPrompt }: Props) {
   const isUser = msg.role === 'user'
+  const [promptOpen, setPromptOpen] = useState(false)
   // Above the early return — a hook must not sit on one side of a conditional
   // return, or the first message whose content grows into activity lines takes
   // the whole list down with a hook-order error.
@@ -457,9 +463,22 @@ function MessageBubble({ msg, live, modelLabel, onMarkUnread, onThread }: Props)
           </div>
         )}
         {!isUser && <NotifyLines metadata={msg.metadata} />}
+        {runPrompt && promptOpen && <RunPromptText runId={runPrompt.runId} />}
         {/* An answer being written has no time yet — it gets one once the turn ends. */}
         {msg.created_at && (isUser || !live) && (
           <div className={`text-[10px] text-text-muted/50 mt-1 flex items-center gap-1.5 ${isUser ? 'justify-end' : 'justify-start'}`}>
+            {runPrompt && (
+              <button
+                type='button'
+                onClick={() => setPromptOpen((v) => !v)}
+                aria-expanded={promptOpen}
+                title={promptOpen ? 'Hide the routine’s prompt' : `What ${runPrompt.source ?? 'the routine'} was told`}
+                className='inline-flex items-center gap-0.5 transition-colors hover:text-text-primary'
+              >
+                <Repeat size={10} />
+                {runPrompt.source && <span>{runPrompt.source}</span>}
+              </button>
+            )}
             {formatTime(msg.created_at)}
             {!isUser && modelLabel && <span>· {modelLabel}</span>}
             <CopyButton getText={() => text} />
@@ -468,6 +487,23 @@ function MessageBubble({ msg, live, modelLabel, onMarkUnread, onThread }: Props)
           </div>
         )}
       </div>
+    </div>
+  )
+}
+
+/** What a routine was told for a run — its prompt, and what came with it — fetched when unfolded. */
+function RunPromptText({ runId }: { runId: string }) {
+  const [text, setText] = useState<string | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    api.runTrigger(runId).then((r) => { if (!cancelled) setText(r.prompt) }, () => { if (!cancelled) setText('') })
+    return () => { cancelled = true }
+  }, [runId])
+  return (
+    <div data-testid='run-prompt' className='mt-2 border-t border-text-muted/15 pt-2 text-[13px] leading-relaxed text-text-secondary'>
+      {text === null
+        ? <Loader2 size={12} className='animate-spin text-text-muted' />
+        : <div className='max-h-[60vh] overflow-y-auto whitespace-pre-wrap break-words'>{text || 'Not recorded.'}</div>}
     </div>
   )
 }

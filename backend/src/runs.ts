@@ -107,8 +107,10 @@ export function finishRun(
   const run = getRun(id)
   if (!run || !isActive(run.status)) return false
   // A run that asked the person something has something to show, whatever its
-  // last turn said: the question, their answer, what came of it.
-  const quiet = status === 'done' && !run.asked && quietByMode(run.conversation_id, !!detail?.notified) ? 1 : 0
+  // last turn said: the question, their answer, what came of it. So has one
+  // started by a message of theirs (a share, the watch): it answers them, the
+  // way any message is answered — "nothing to report" is for work nobody asked for.
+  const quiet = status === 'done' && !run.asked && !openedByPerson(id) && quietByMode(run.conversation_id, !!detail?.notified) ? 1 : 0
   getDb()
     .prepare(
       `UPDATE runs SET status = ?, ended_at = unixepoch(), result = ?, error = ?, quiet = ?
@@ -160,6 +162,18 @@ function putAwayIfEmpty(run: RunRow): void {
       console.log(`[runs] put away the empty thread ${run.conversation_id} of "${run.source_name}"`)
     })
     .catch((err) => console.error('[runs] could not put the thread away:', err))
+}
+
+/** The run opened with a message of the person's (stamped with it, see processMessage). */
+function openedByPerson(runId: string): boolean {
+  return !!getDb()
+    .prepare(
+      `SELECT 1 FROM messages
+        WHERE role = 'user' AND metadata LIKE '%"run_id"%' AND json_valid(metadata)
+          AND json_extract(metadata, '$.run_id') = ? AND json_extract(metadata, '$.answer_to') IS NULL
+        LIMIT 1`,
+    )
+    .get(runId)
 }
 
 /**

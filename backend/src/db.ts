@@ -438,7 +438,8 @@ export function initDb(): void {
   const answered = db
     .prepare(
       `SELECT DISTINCT json_extract(m.metadata, '$.run_id') AS id FROM messages m
-        WHERE m.role = 'user' AND m.metadata LIKE '%"run_id"%' AND json_valid(m.metadata)
+        WHERE m.role = 'user' AND m.metadata LIKE '%"answer_to"%' AND json_valid(m.metadata)
+          AND json_extract(m.metadata, '$.answer_to') IS NOT NULL
           AND json_extract(m.metadata, '$.run_id') IN (SELECT id FROM runs WHERE asked = 0)`,
     )
     .all() as { id: string }[]
@@ -462,6 +463,49 @@ export function initDb(): void {
     run_id TEXT PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE,
     prompt TEXT NOT NULL
   )`)
+
+  // Migration: the message a webhook's run opened with (a share, the watch's
+  // text) is stamped with the run since the run is drawn as one piece — that
+  // message on the person's side, the answer on Jarvis's. Older ones were
+  // saved without the stamp, in the same second the run started; and the run,
+  // asked for by a message of theirs, is not "nothing to report". Idempotent.
+  // One message per run at most — the first in that second — and none for a
+  // run that already has its own.
+  const unopened = db
+    .prepare(
+      `SELECT r.id, r.conversation_id, r.started_at, r.run_key FROM runs r
+        WHERE r.kind = 'webhook'
+          AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = r.conversation_id AND m.role = 'user'
+            AND m.metadata LIKE '%' || r.id || '%' AND m.metadata NOT LIKE '%"answer_to"%')`,
+    )
+    .all() as { id: string; conversation_id: string; started_at: number; run_key: string | null }[]
+  const openerOf = db.prepare(
+    `SELECT id, metadata FROM messages
+      WHERE conversation_id = ? AND role = 'user' AND created_at BETWEEN ? AND ? + 1
+        AND COALESCE(metadata, '') NOT LIKE '%"run_id"%'
+      ORDER BY created_at ASC, rowid ASC LIMIT 1`,
+  )
+  const opened = unopened
+    .map((r) => ({ run: r, msg: openerOf.get(r.conversation_id, r.started_at, r.started_at) as { id: string; metadata: string | null } | undefined }))
+    .filter((o): o is { run: typeof o.run; msg: { id: string; metadata: string | null } } => !!o.msg)
+  if (opened.length) {
+    const runIds = opened.map((o) => o.run.id)
+    const marks = runIds.map(() => '?').join(',')
+    db.transaction(() => {
+      const stamp = db.prepare('UPDATE messages SET metadata = ? WHERE id = ?')
+      for (const { run, msg } of opened) {
+        let meta: Record<string, unknown> = {}
+        try { meta = msg.metadata ? JSON.parse(msg.metadata) : {} } catch { /* not JSON: start over */ }
+        stamp.run(JSON.stringify({ ...meta, run_id: run.id, isolated: !!run.run_key }), msg.id)
+      }
+      db.prepare(`UPDATE runs SET quiet = 0 WHERE id IN (${marks})`).run(...runIds)
+      db.prepare(
+        `UPDATE messages SET metadata = json_remove(metadata, '$.quiet')
+          WHERE metadata LIKE '%"quiet":true%' AND json_valid(metadata) AND json_extract(metadata, '$.run_id') IN (${marks})`,
+      ).run(...runIds)
+    })()
+    console.log(`[db] ${opened.length} message(s) that opened a run stamped with it`)
+  }
 
   // Migration: what a conversation is waiting on (see PendingQuestion).
   try {

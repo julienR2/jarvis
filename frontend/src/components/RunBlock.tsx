@@ -121,16 +121,24 @@ export default function RunBlock({
       </div>
       )}
 
-      {(promptMsg || run?.has_trigger) && (
+      {/* What started it, on the person's side: their own message when there
+          is one (a share, the watch's text) — the routine's prompt unfolds
+          from it — else what the routine sent in their name, folded. */}
+      {promptMsg ? (
+        <MessageBubble
+          msg={promptMsg}
+          onThread={onThread}
+          runPrompt={run?.has_trigger ? { runId, source: foreign ? run.source_name : null } : undefined}
+        />
+      ) : run?.has_trigger ? (
         <AutoPrompt
           runId={runId}
           // The chip above already names another routine's run.
-          source={foreign ? null : run?.source_name ?? null}
-          preview={promptMsg?.content ?? run?.trigger_preview ?? ''}
-          full={promptMsg ? promptMsg.content : null}
-          at={promptMsg?.created_at ?? run?.started_at}
+          source={foreign ? null : run.source_name}
+          preview={run.trigger_preview ?? ''}
+          at={run.started_at}
         />
-      )}
+      ) : null}
 
       {output.map((m) => (
         <MessageBubble
@@ -200,21 +208,20 @@ function formatClock(at: number): string {
 }
 
 /**
- * What the routine sent in the person's name to start the run, on their side
- * of the chat — a bubble like theirs, quieter, marked as sent automatically,
- * folded to its first lines. The whole of it (prompt and payload) is fetched
- * when unfolded.
+ * What the routine sent in the person's name to start the run — a schedule, a
+ * call from outside, an app — on their side of the chat: a bubble like theirs,
+ * quieter, marked as sent automatically, folded to its first lines. The whole
+ * of it (prompt and payload) is fetched when unfolded. A run the person
+ * started with a message of their own shows that message instead.
  */
-function AutoPrompt({ runId, source, preview, full, at }: {
+function AutoPrompt({ runId, source, preview, at }: {
   runId: string
   source: string | null
   preview: string
-  /** The whole text when it is already at hand (a message), else fetched. */
-  full: string | null
   at?: number
 }) {
   const [open, setOpen] = useState(false)
-  const [text, setText] = useState<string | null>(full)
+  const [text, setText] = useState<string | null>(null)
   const toggle = () => {
     setOpen((v) => !v)
     if (text === null) api.runTrigger(runId).then((r) => setText(r.prompt), () => setText(preview))

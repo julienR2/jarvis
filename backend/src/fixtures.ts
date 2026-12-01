@@ -83,6 +83,9 @@ export function seedFixtures(): void {
     // dossier spec turns into one.
     dossier: '00000000-0000-4000-8000-00000000001f',
     dossierNew: '00000000-0000-4000-8000-000000000020',
+    // A webhook's own conversation, run from the share sheet: the shared file
+    // is the person's message, the answer Jarvis's.
+    reading: '00000000-0000-4000-8000-000000000021',
   }
 
   const now = Math.floor(Date.now() / 1000)
@@ -97,6 +100,7 @@ export function seedFixtures(): void {
   const surfCronId = '00000000-0000-4000-8000-0000000000c4'
   const priceCronId = '00000000-0000-4000-8000-0000000000c5'
   const backupCronId = '00000000-0000-4000-8000-0000000000c6'
+  const readingHookId = '00000000-0000-4000-8000-0000000000a9'
 
   // Sections are looked up by name before being created, so a database that
   // already has one keeps it rather than ending up with two.
@@ -320,7 +324,8 @@ export function seedFixtures(): void {
       'INSERT INTO runs (id, kind, source_id, source_name, conversation_id, run_key, inherit_context, status, started_at, ended_at, result) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)',
     ).run(runId, 'cron', cronId, 'morning-brief', bg, `cron-${runId}`, 'done', t(62), t(60), 'Brief posted')
     const stamp = JSON.stringify({ run_id: runId, isolated: true })
-    insMsg.run(uuid(), bg, 'user', 'Write the morning brief.', stamp, null, null, t(62))
+    // A cron writes no message of the person's: what it was told is kept with the run.
+    db.prepare('INSERT INTO run_triggers (run_id, prompt) VALUES (?, ?)').run(runId, 'Write the morning brief.')
     insMsg.run(uuid(), bg, 'assistant', '[note:1] Weather first, then the todo list.\n\n[tool:1] curl wttr.in/Parede', stamp, 'activity',
       '☀️ 22°, light offshore until 10h. Three todos due today, nothing urgent in the inbox.', t(61))
     insMsg.run(uuid(), bg, 'user', 'Thanks — anything for tomorrow?', null, null, null, t(30))
@@ -435,8 +440,11 @@ export function seedFixtures(): void {
     const hookRunId = uuid()
     insRun.run(hookRunId, 'webhook', hookId, 'fixture-hook', act, `hook-${hookId}-1`, 'done', t(180), t(179),
       'Filed under Projects. One attachment, saved to the drive.', null, 0)
+    // Called from outside: no message of the person's opens it, the prompt
+    // it was sent is recorded with the run (on their side, folded).
+    const insTrigger = db.prepare('INSERT INTO run_triggers (run_id, prompt) VALUES (?, ?)')
     const hookStamp = JSON.stringify({ run_id: hookRunId, isolated: true })
-    insMsg.run(uuid(), act, 'user', 'Handle the payload.', hookStamp, null, null, t(180))
+    insTrigger.run(hookRunId, 'Handle the payload.\n\nWebhook payload:\n{ "from": "school" }')
     insMsg.run(uuid(), act, 'assistant', '[note:1] An invoice from the school, so it goes under Projects.\n\n[tool:1] Bash: curl copyparty/projects/', hookStamp, 'activity',
       '**Filed under Projects.** One attachment — the school invoice, 48 € — saved to the drive.', t(179))
     // Three more fires since that had nothing to report — the newsletter case.
@@ -450,7 +458,7 @@ export function seedFixtures(): void {
       const id = uuid()
       insRun.run(id, 'webhook', hookId, 'fixture-hook', act, `hook-${hookId}-q${ago}`, 'done', t(ago), t(ago) + 6, result, null, 1)
       const stamp = JSON.stringify({ run_id: id, isolated: true, quiet: true })
-      insMsg.run(uuid(), act, 'user', 'Handle the payload.', stamp, null, null, t(ago))
+      insTrigger.run(id, 'Handle the payload.')
       insMsg.run(uuid(), act, 'assistant', '[tool:1] Read skills/email-processor/SKILL.md', stamp, 'activity', result, t(ago) + 0)
     }
     // and a brief from two days ago, for the day grouping
@@ -670,6 +678,30 @@ export function seedFixtures(): void {
     db.prepare('INSERT INTO crons (id, name, schedule, prompt, thread_id, enabled) VALUES (?, ?, ?, ?, ?, 0)')
       .run(backupCronId, 'backup-check', '0 3 * * *', 'Check last night\'s backup.', ID.quietThread)
     runIn(ID.quietThread, backupCronId, 'backup-check', 70, 'Backup fine — 2.1 GB, 4 min.', true)
+
+    // reading-list: a webhook with a conversation of its own, fired from the
+    // share sheet. Its run opens with the shared file, as the person's message
+    // — stamped with the run — and, asked for by them, is never quiet.
+    insThread.run(ID.reading, 'reading-list', t(300), t(14), null, 'auto')
+    db.prepare('INSERT INTO webhooks (id, name, token, prompt, thread_id, enabled) VALUES (?, ?, ?, ?, ?, 1)')
+      .run(readingHookId, 'reading-list', randomBytes(24).toString('base64url'), 'File what was shared under the reading list.', ID.reading)
+    const readingRun = uuid()
+    insRun.run(readingRun, 'webhook', readingHookId, 'reading-list', ID.reading, `hook-${readingHookId}-1`, 'done', t(15), t(14),
+      'Filed: *Field Notes on Tides* (0.2 MB).', null, 0)
+    db.prepare('INSERT INTO run_triggers (run_id, prompt) VALUES (?, ?)').run(readingRun, 'File what was shared under the reading list.')
+    const readingDir = join(config.workspaceDir, 'uploads', ID.reading)
+    mkdirSync(readingDir, { recursive: true })
+    writeFileSync(join(readingDir, 'field-notes.epub'), 'not really an epub')
+    const readingStamp = { run_id: readingRun, isolated: true }
+    insMsg.run(uuid(), ID.reading, 'user', '', JSON.stringify({
+      attachments: [{
+        id: 'field-notes', filename: `${ID.reading}/field-notes.epub`, originalName: 'Field Notes on Tides.epub',
+        mimetype: 'application/epub+zip', size: 183061, url: `/api/uploads/files/${ID.reading}/field-notes.epub`,
+      }],
+      ...readingStamp,
+    }), null, null, t(15))
+    insMsg.run(uuid(), ID.reading, 'assistant', '[tool:1] Bash: cp field-notes.epub /library/', JSON.stringify(readingStamp), 'activity',
+      '📚 Filed: *Field Notes on Tides* (0.2 MB).', t(14))
 
     // Keys are per account, and the e2e account is what the checks sign in as:
     // every user here gets one, or the page reads "No API keys yet" to them.

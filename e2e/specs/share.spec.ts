@@ -24,9 +24,15 @@ test.describe('share sheet', () => {
     const pinned = page.getByTestId('share-pinned')
     await expect(pinned.getByRole('button', { name: 'fixture-hook' })).toBeVisible()
     await pinned.getByRole('button', { name: 'fixture-hook' }).click()
-    // Opens the webhook's thread, the shared text as the run's message.
+    // Opens the webhook's thread, the shared text as the run's message: on the
+    // person's side, as theirs, inside the run — not a second, automatic bubble
+    // with the routine's prompt. That prompt unfolds from their message.
     await expect(page).toHaveURL(/\/c\/[0-9a-f-]{36}$/)
-    await expect(page.getByText('shared from e2e').first()).toBeVisible()
+    const card = page.getByTestId('run-card').filter({ hasText: 'shared from e2e' })
+    await expect(card.locator('[data-message-id]').filter({ hasText: 'shared from e2e' })).toBeVisible()
+    await expect(card.getByTestId('auto-prompt')).toHaveCount(0)
+    await card.getByTitle(/^What .* was told$/).click()
+    await expect(card.getByTestId('run-prompt')).toContainText('Handle the payload.')
 
     // Put things back for the other specs.
     await page.goto('settings')
@@ -65,5 +71,21 @@ test.describe('share sheet', () => {
       return conv.messages.some((m: { role: string; metadata: string | null }) =>
         m.role === 'user' && (m.metadata ?? '').includes('memo.m4a'))
     }).toBe(true)
+  })
+
+  test('a run started by a share reads as an exchange: the file on the person\'s side, the answer under it, nothing folded', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('c/00000000-0000-4000-8000-000000000021')
+    const card = page.getByTestId('run-card')
+    await expect(card).toHaveCount(1)
+    await expect(page.getByTestId('quiet-run')).toHaveCount(0)
+    await expect(card.getByText('Field Notes on Tides.epub')).toBeVisible()
+    await expect(card).toContainText('Filed: Field Notes on Tides')
+    // In the routine's own conversation nothing repeats its name, and nothing
+    // speaks in the person's name besides their own message.
+    await expect(card.getByTestId('auto-prompt')).toHaveCount(0)
+    await expect(card.getByText('nothing to report')).toHaveCount(0)
+    await card.getByTitle('What the routine was told').click()
+    await expect(card.getByTestId('run-prompt')).toContainText('File what was shared under the reading list.')
   })
 })

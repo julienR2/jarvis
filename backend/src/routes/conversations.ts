@@ -470,6 +470,10 @@ export function processMessage(
     const meta: Record<string, unknown> = {}
     if (attachments.length > 0) meta.attachments = attachments
     if (replyTo) meta.reply_to = replyTo
+    // A message a routine's run opens with (a share, the watch's text) is that
+    // run's: stamped like everything the run writes, so the chat draws it as
+    // the run's start — on the person's side — and the run knows it was asked.
+    if (options?.runId) Object.assign(meta, { run_id: options.runId, isolated: !!options.runKey })
     const metadata = Object.keys(meta).length ? JSON.stringify(meta) : null
     const savedContent = options?.userMessageOverride ?? userContent
     console.log(`[msg] db INSERT user message ${userMsgId}`)

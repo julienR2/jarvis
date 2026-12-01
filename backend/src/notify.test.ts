@@ -111,7 +111,7 @@ test('a run that waited on the person is never quiet, nor are their words', () =
   setRunWaiting(run.id, false)
   getDb()
     .prepare(`INSERT INTO messages (id, conversation_id, role, content, metadata) VALUES (?, ?, 'user', 'Approved', ?)`)
-    .run(uuid(), id, JSON.stringify({ run_id: run.id, isolated: true }))
+    .run(uuid(), id, JSON.stringify({ run_id: run.id, isolated: true, answer_to: 'q1' }))
   assert.equal(finishRun(run.id, 'done', { result: 'Sent the email', notified: false }), false)
   const stamped = getDb()
     .prepare(`SELECT COUNT(*) AS n FROM messages WHERE conversation_id = ? AND metadata LIKE '%"quiet":true%'`)
@@ -169,11 +169,52 @@ test('before `asked` existed: a run the person answered is shown in full again a
   finishRun(run.id, 'done', { result: 'Sent', notified: false })
   getDb().prepare('UPDATE runs SET asked = 0, quiet = 1 WHERE id = ?').run(run.id)
   const stamp = JSON.stringify({ run_id: run.id, isolated: true, quiet: true })
-  getDb().prepare(`INSERT INTO messages (id, conversation_id, role, content, metadata) VALUES (?, ?, 'user', 'Approved', ?)`).run(uuid(), id, stamp)
+  getDb().prepare(`INSERT INTO messages (id, conversation_id, role, content, metadata) VALUES (?, ?, 'user', 'Approved', ?)`)
+    .run(uuid(), id, JSON.stringify({ run_id: run.id, isolated: true, quiet: true, answer_to: 'q1' }))
   getDb().prepare(`INSERT INTO messages (id, conversation_id, role, content, metadata) VALUES (?, ?, 'assistant', 'Sent it', ?)`).run(uuid(), id, stamp)
   initDb()
   const row = getDb().prepare('SELECT asked, quiet FROM runs WHERE id = ?').get(run.id) as { asked: number; quiet: number }
   assert.deepEqual(row, { asked: 1, quiet: 0 })
   const quietLeft = getDb().prepare(`SELECT COUNT(*) AS n FROM messages WHERE conversation_id = ? AND metadata LIKE '%"quiet":true%'`).get(id) as { n: number }
   assert.equal(quietLeft.n, 0)
+})
+
+test('a run opened by a message of the person (a share, the watch) answers them: never quiet, and it did not ask', () => {
+  const id = chat('auto')
+  const run = startRun({ kind: 'webhook', sourceId: 'h', sourceName: 'send-to-reader', conversationId: id, runKey: `k-${id}`, trigger: 'Send it.' })
+  getDb()
+    .prepare(`INSERT INTO messages (id, conversation_id, role, content, metadata) VALUES (?, ?, 'user', '', ?)`)
+    .run(uuid(), id, JSON.stringify({ attachments: [{ originalName: 'book.epub' }], run_id: run.id, isolated: true }))
+  assert.equal(finishRun(run.id, 'done', { result: 'Sent: book.epub', notified: false }), false)
+  const row = getDb().prepare('SELECT asked, quiet FROM runs WHERE id = ?').get(run.id) as { asked: number; quiet: number }
+  assert.deepEqual(row, { asked: 0, quiet: 0 })
+  // Restarting does not take its message for an answer to a question.
+  initDb()
+  assert.equal((getDb().prepare('SELECT asked FROM runs WHERE id = ?').get(run.id) as { asked: number }).asked, 0)
+})
+
+test('before the stamp: the message a webhook run opened with joins it at start-up, and the run is no longer quiet', () => {
+  const id = chat('auto')
+  const run = startRun({ kind: 'webhook', sourceId: 'h', sourceName: 'send-to-reader', conversationId: id, runKey: `k-${id}` })
+  finishRun(run.id, 'done', { result: 'Sent', notified: false })
+  const { started_at } = getDb().prepare('SELECT started_at FROM runs WHERE id = ?').get(run.id) as { started_at: number }
+  const shared = uuid()
+  getDb().prepare(`INSERT INTO messages (id, conversation_id, role, content, metadata, created_at) VALUES (?, ?, 'user', '', ?, ?)`)
+    .run(shared, id, JSON.stringify({ attachments: [{ originalName: 'book.epub' }] }), started_at)
+  getDb().prepare(`INSERT INTO messages (id, conversation_id, role, content, metadata, created_at) VALUES (?, ?, 'assistant', 'Sent', ?, ?)`)
+    .run(uuid(), id, JSON.stringify({ run_id: run.id, isolated: true, quiet: true }), started_at + 4)
+  // A cron's run has no message of the person's: one typed in the same second stays theirs.
+  const other = chat('auto')
+  const cron = runIn(other)
+  const typed = uuid()
+  getDb().prepare(`INSERT INTO messages (id, conversation_id, role, content, created_at) VALUES (?, ?, 'user', 'hello', ?)`)
+    .run(typed, other, (getDb().prepare('SELECT started_at FROM runs WHERE id = ?').get(cron.id) as { started_at: number }).started_at)
+  initDb()
+  const meta = JSON.parse((getDb().prepare('SELECT metadata FROM messages WHERE id = ?').get(shared) as { metadata: string }).metadata)
+  assert.equal(meta.run_id, run.id)
+  assert.equal(meta.attachments[0].originalName, 'book.epub')
+  assert.equal((getDb().prepare('SELECT quiet FROM runs WHERE id = ?').get(run.id) as { quiet: number }).quiet, 0)
+  const quietLeft = getDb().prepare(`SELECT COUNT(*) AS n FROM messages WHERE conversation_id = ? AND metadata LIKE '%"quiet":true%'`).get(id) as { n: number }
+  assert.equal(quietLeft.n, 0)
+  assert.equal((getDb().prepare('SELECT metadata FROM messages WHERE id = ?').get(typed) as { metadata: string | null }).metadata, null)
 })
