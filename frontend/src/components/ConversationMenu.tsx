@@ -17,6 +17,11 @@ const NOTIFY_OPTIONS: { value: NotifyMode; label: string; icon: typeof Bell; hin
   { value: 'silent', label: 'Silent', icon: BellOff, hint: 'Only failures and runs waiting on you reach you' },
 ]
 
+/** `https://host/path?q` → the same page, opened in Chrome as a browser tab. */
+function chromeIntent(url: URL): string {
+  return `intent://${url.host}${url.pathname}${url.search}#Intent;scheme=${url.protocol.replace(':', '')};package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(url.href)};end`
+}
+
 interface Props {
   /** Put it away, with what is under it — the Archive keeps it a week. */
   onArchive: () => void
@@ -137,6 +142,21 @@ const ConversationMenu = forwardRef<ConversationMenuHandle, Props>(
                       <ExternalLink size={14} />
                       Open in new tab
                     </a>
+                    {/Android/i.test(navigator.userAgent) && (
+                      // Installing needs Chrome itself: no install is offered
+                      // from inside the installed Jarvis, and its scope (the
+                      // whole site) would keep a plain link in here. An intent
+                      // URL hands the share link to Chrome as a browser tab,
+                      // where the app's Install button shows (app-manifest.ts).
+                      <a
+                        href={chromeIntent(new URL(appUrl, window.location.origin))}
+                        onClick={() => setOpen(false)}
+                        className='w-full flex items-center gap-2.5 px-2 py-1.5 text-sm text-text-secondary hover:bg-surface2 transition-colors rounded-lg'
+                      >
+                        <Smartphone size={14} />
+                        Install on this phone
+                      </a>
+                    )}
                     <button
                       onClick={async () => {
                         await navigator.clipboard.writeText(

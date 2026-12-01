@@ -1,4 +1,4 @@
-import { test, expect } from '../helpers'
+import { test, expect, signIn, openConversation } from '../helpers'
 
 /**
  * A shared app installs on a phone's home screen as itself
@@ -91,5 +91,21 @@ test.describe('installing a shared app', () => {
       `${API}/api/apps/fixture/__jarvis/manifest.webmanifest?token=${process.env.E2E_TOKEN}`,
     )
     expect(res.status()).toBe(404)
+  })
+})
+
+test.describe('installing from inside Jarvis, on Android', () => {
+  test.use({ userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36' })
+
+  test("the chat's menu hands the share link to Chrome, where it can be installed", async ({ page }) => {
+    await signIn(page)
+    await openConversation(page, 'Fixture app')
+    const main = page.getByRole('main')
+    await main.getByRole('radio', { name: 'App', exact: true }).click()
+    await main.locator('[title="Conversation options"]:visible').click()
+    const href = await page.getByRole('link', { name: 'Install on this phone' }).getAttribute('href')
+    const token = await shareToken(page.request)
+    expect(href).toMatch(/^intent:\/\/[^/]+\/api\/apps\/fixture\/.*#Intent;scheme=https?;package=com\.android\.chrome;/)
+    expect(href).toContain(`token=${encodeURIComponent(token)}`)
   })
 })
