@@ -1,4 +1,4 @@
-import { test, expect, signIn, openConversation } from '../helpers'
+import { test, expect } from '../helpers'
 
 /**
  * A shared app installs on a phone's home screen as itself
@@ -57,32 +57,6 @@ test.describe('installing a shared app', () => {
     expect(installabilityErrors.filter((e) => e.errorId !== 'in-incognito')).toEqual([])
   })
 
-  test('an Install button, when Chrome offers it: it prompts, and once dismissed stays gone', async ({ page }) => {
-    const token = await shareToken(page.request)
-    await page.goto(`${API}/api/apps/fixture/?token=${encodeURIComponent(token)}`)
-    // What Chrome fires when the page can be installed; headless never does.
-    const offer = () =>
-      page.evaluate(() => {
-        const e = new Event('beforeinstallprompt', { cancelable: true }) as Event & Record<string, unknown>
-        e.prompt = () => { (window as unknown as Record<string, number>).prompted = 1 }
-        e.userChoice = Promise.resolve({ outcome: 'dismissed' })
-        window.dispatchEvent(e)
-      })
-    const install = page.getByRole('button', { name: /Install app/ })
-    await expect(install).toHaveCount(0)
-    await offer()
-    await install.click()
-    expect(await page.evaluate(() => (window as unknown as Record<string, number>).prompted)).toBe(1)
-    await expect(install).toBeVisible() // declined in the prompt: still offered
-
-    await page.getByRole('button', { name: 'Dismiss' }).click()
-    await expect(install).toHaveCount(0)
-    await page.reload()
-    await offer()
-    await expect(page.getByTestId('fixture-app')).toBeVisible()
-    await expect(install).toHaveCount(0)
-  })
-
   test("the owner's session gets no manifest, and no way to one", async ({ page }) => {
     await page.goto(`${API}/api/apps/fixture/?token=${process.env.E2E_TOKEN}`)
     await expect(page.getByTestId('fixture-app')).toBeVisible()
@@ -91,21 +65,5 @@ test.describe('installing a shared app', () => {
       `${API}/api/apps/fixture/__jarvis/manifest.webmanifest?token=${process.env.E2E_TOKEN}`,
     )
     expect(res.status()).toBe(404)
-  })
-})
-
-test.describe('installing from inside Jarvis, on Android', () => {
-  test.use({ userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36' })
-
-  test("the chat's menu hands the share link to Chrome, where it can be installed", async ({ page }) => {
-    await signIn(page)
-    await openConversation(page, 'Fixture app')
-    const main = page.getByRole('main')
-    await main.getByRole('radio', { name: 'App', exact: true }).click()
-    await main.locator('[title="Conversation options"]:visible').click()
-    const href = await page.getByRole('link', { name: 'Install on this phone' }).getAttribute('href')
-    const token = await shareToken(page.request)
-    expect(href).toMatch(/^intent:\/\/[^/]+\/api\/apps\/fixture\/.*#Intent;scheme=https?;package=com\.android\.chrome;/)
-    expect(href).toContain(`token=${encodeURIComponent(token)}`)
   })
 })

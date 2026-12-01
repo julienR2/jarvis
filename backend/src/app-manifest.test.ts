@@ -23,11 +23,9 @@ test('the manifest link resolves to the app folder, however the page was reached
   assert.match(href(withManifestLink(page, 'todos/', 'a+b'))!, /token=a%2Bb$/)
 })
 
-test("an app's own manifest is left alone, and still gets the install button", () => {
-  const out = withManifestLink('<head><link rel="manifest" href="mine.json"></head>', 'x/', 't')
-  assert.equal(out.match(/rel="manifest"/g)?.length, 1)
-  assert.match(out, /beforeinstallprompt/)
-  assert.match(out, /jarvis-install-dismissed-x'/)
+test("an app's own manifest is left alone", () => {
+  const html = '<head><link rel="manifest" href="mine.json"></head>'
+  assert.equal(withManifestLink(html, 'x/', 't'), html)
 })
 
 test('name and colour come from the page', () => {
