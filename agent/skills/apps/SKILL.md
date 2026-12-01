@@ -63,6 +63,15 @@ the folder to `apps-archive/` (recoverable) and turns the chat back into a plain
 - **Keep the folder light.** It is served whole, and archived whole on delete.
   Photos, videos and archives belong on the drive (CopyParty), loaded through the
   connector proxy below — not copied in by the hundred megabytes.
+- **On a phone's home screen.** Opened from its share link, an app can be
+  installed (full screen) or added as a shortcut, as an app of its own. Jarvis
+  builds the manifest and favicon: the name is the chat's title without its
+  emoji (a launcher shows about 12 characters), the icon is the emoji the
+  chat's title starts with, and the colours come from
+  `<meta name="theme-color">`. So give an app's chat a leading emoji. An
+  `icon.png` in the folder (square PNG, 512px, full-bleed, the motif inside
+  the middle 80%) replaces the emoji, for an app that deserves a drawn icon.
+  Don't write a manifest or favicon of your own: they replace Jarvis's.
 - `localStorage` is shared with the Jarvis UI: prefix every key with the app's
   name (`todos-filter`, never `filter`), and **never read `token`** — that is
   the user's whole account session.
