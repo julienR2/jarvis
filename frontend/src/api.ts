@@ -231,7 +231,7 @@ export const api = {
     ),
   updateConversation: (
     id: string,
-    data: { title?: string; notify?: string; section_id?: string | null; parent_id?: string | null; archived?: boolean; shortcut?: boolean },
+    data: { title?: string; notify?: string; section_id?: string | null; parent_id?: string | null; archived?: boolean },
   ) => request<Conversation>('PATCH', `/conversations/${id}`, data),
   /**
    * Start a thread from a passage: a conversation forked from this one, opening
@@ -732,8 +732,6 @@ export interface Conversation {
   parent_message_id?: string | null
   /** Archived since then, with what is under it; deleted for good a week later. Cleared by its next message. */
   archived_at?: number | null
-  /** Offered as a launcher shortcut of the installed app since then; null = not. */
-  shortcut_at?: number | null
   /** A dossier: a chat with a purpose and a memory of its own. */
   is_dossier?: number
   created_at: number

@@ -705,11 +705,11 @@ export function initDb(): void {
   try {
     db.exec('ALTER TABLE conversations ADD COLUMN archived_at INTEGER DEFAULT NULL')
   } catch { /* already exists */ }
-  // Offered as a launcher shortcut of the installed app since then (long-press
-  // the Jarvis icon); null = not offered. See backend/src/shortcuts.ts.
+  // Launcher shortcuts of the installed app (long-press the Jarvis icon) were
+  // removed: they never worked well enough to keep.
   try {
-    db.exec('ALTER TABLE conversations ADD COLUMN shortcut_at INTEGER DEFAULT NULL')
-  } catch { /* already exists */ }
+    db.exec('ALTER TABLE conversations DROP COLUMN shortcut_at')
+  } catch { /* never added, or already gone */ }
 
   // Documents pinned to a topic: a tab in every chat of the topic, listed on
   // its page and in the brief its chats are given. `docs_updated_at` tells a

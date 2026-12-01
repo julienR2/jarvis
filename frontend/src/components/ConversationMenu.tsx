@@ -1,5 +1,5 @@
 import { useState, useRef, forwardRef, useImperativeHandle } from 'react'
-import { MoreHorizontal, Archive, Bell, BellOff, CircleDot, Sparkles, Pencil, FolderInput, RefreshCw, ExternalLink, Copy, KeyRound, Share2, Smartphone, Brain } from 'lucide-react'
+import { MoreHorizontal, Archive, Bell, BellOff, CircleDot, Sparkles, Pencil, FolderInput, RefreshCw, ExternalLink, Copy, KeyRound, Share2, Brain } from 'lucide-react'
 import Popover from './Popover'
 import ShareDialog from './ShareDialog'
 import DossierDialog from './DossierDialog'
@@ -52,7 +52,6 @@ const ConversationMenu = forwardRef<ConversationMenuHandle, Props>(
     const [open, setOpen] = useState(false)
     const [sharing, setSharing] = useState(false)
     const btnRef = useRef<HTMLButtonElement>(null)
-    const isShortcut = useChatStore((s) => !!(conversationId && s.conversations[conversationId]?.shortcut_at))
     // A dossier is a top-level chat's; a private one can't be (its memory is a file the agent reads).
     const dossierState = useChatStore((s) => {
       const c = conversationId ? s.conversations[conversationId] : undefined
@@ -185,23 +184,6 @@ const ConversationMenu = forwardRef<ConversationMenuHandle, Props>(
               >
                 <Share2 size={14} />
                 Share conversation
-              </button>
-            )}
-
-            {conversationId && !compact && (
-              <button
-                onClick={async () => {
-                  setOpen(false)
-                  const ok = await useChatStore.getState().setShortcut(conversationId, !isShortcut)
-                  if (ok && !isShortcut) {
-                    // Chrome re-reads the manifest only now and then, so say when to look.
-                    window.__jarvisToast?.success('Added. Long-press the Jarvis icon to find it — it can take up to a day to show up.')
-                  }
-                }}
-                className='w-full flex items-center gap-2.5 px-2 py-1.5 text-sm text-text-secondary hover:bg-surface2 transition-colors rounded-lg whitespace-nowrap'
-              >
-                <Smartphone size={14} />
-                {isShortcut ? 'Remove from shortcuts' : 'Add to shortcuts'}
               </button>
             )}
 

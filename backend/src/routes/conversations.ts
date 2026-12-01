@@ -40,7 +40,6 @@ import { DICTATION_ID_RE, dropDictation, finishDictation, transcribeFile } from 
 import { getConnectorValues } from '../connectors.js'
 import { topicContextFor } from '../topics.js'
 import { dossierContextFor, dossierOf, forgetSeen, reconcileMemory } from '../dossiers.js'
-import { MAX_SHORTCUTS } from '../shortcuts.js'
 import { archiveConversation, purgeConversation, unarchiveConversation } from '../archive.js'
 import { chatOf, parentActivityPrompt, routineRunPrompt, setParent, threadActivityPrompt, threadContextPrompt } from '../threads.js'
 import { chatNotifyPrompt, forgetTurn, isNotifyMode, NOTIFY_MODES, stripNotifyMarkers, takeAsk, takeNotes } from '../notify.js'
@@ -2116,8 +2115,6 @@ export async function conversationRoutes(app: FastifyInstance) {
       parent_id?: string | null
       /** Put away (Done), or bring back. */
       archived?: boolean
-      /** Offer it as a launcher shortcut of the installed app, or stop. */
-      shortcut?: boolean
     }
     const { title, notify } = body
 
@@ -2145,17 +2142,6 @@ export async function conversationRoutes(app: FastifyInstance) {
       if (body.archived) archiveConversation(req.params.id)
       else unarchiveConversation(req.params.id)
     }
-    if (body.shortcut === false) sets.push('shortcut_at = NULL')
-    if (body.shortcut === true) {
-      const taken = getDb()
-        .prepare('SELECT COUNT(*) AS n FROM conversations WHERE shortcut_at IS NOT NULL AND id != ?')
-        .get(req.params.id) as { n: number }
-      if (taken.n >= MAX_SHORTCUTS) {
-        return reply.code(409).send({ error: `Already ${MAX_SHORTCUTS} shortcuts — remove one in Settings first` })
-      }
-      // Kept if already set: re-adding must not move it to the end of the list.
-      sets.push('shortcut_at = COALESCE(shortcut_at, unixepoch())')
-    }
     // null moves the conversation back to the default "Chats" group.
     if ('section_id' in body) {
       const sectionId = body.section_id ?? null
@@ -2182,8 +2168,8 @@ export async function conversationRoutes(app: FastifyInstance) {
 
     // Filing a chat isn't activity: bumping updated_at here would shuffle it to
     // the top of its new section, since sections sort by most recent activity.
-    // Neither is putting it away, nor offering it as a shortcut.
-    const onlyMoved = sets.every((s) => s === 'section_id = ?' || s.startsWith('shortcut_at'))
+    // Neither is putting it away.
+    const onlyMoved = sets.every((s) => s === 'section_id = ?')
     if (!onlyMoved) sets.push('updated_at = unixepoch()')
     params.push(req.params.id)
 
