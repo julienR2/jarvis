@@ -177,6 +177,9 @@ services:
       BACKEND_URL: http://backend:3005
       ENGINE_URL: http://engine:3010
       TZ: ${TZ:-UTC}
+      # Baked into the frontend build (see .env.example). Vite reads only
+      # frontend/.env, never the root one, so it is handed over here.
+      VITE_APPS_ORIGIN: ${VITE_APPS_ORIGIN:-}
     depends_on:
       setup:
         condition: service_completed_successfully
@@ -200,6 +203,9 @@ services:
       - ./frontend:/app
       # Named so the engine can mount it read-only for typechecking; see backend.
       - frontend-node-modules:/app/node_modules
+    environment:
+      # For the first build above; deploys bake it in the same way.
+      VITE_APPS_ORIGIN: ${VITE_APPS_ORIGIN:-}
     ports:
       # Loopback only — served to the LAN through a reverse proxy, not this
       # port. See backend. Override the host port with FRONTEND_PORT.

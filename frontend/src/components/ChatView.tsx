@@ -1,5 +1,5 @@
 import { Fragment, useState, useEffect, useMemo, useRef, useCallback, useContext } from 'react'
-import { API_BASE, BASE_PATH } from '../base'
+import { BASE_PATH } from '../base'
 import { createPortal } from 'react-dom'
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import ReactMarkdown from 'react-markdown'
@@ -10,6 +10,7 @@ import {
   api,
   pendingQuestionOf,
   reviewOf,
+  APPS_ORIGIN,
   type Message,
   type Attachment,
   type Conversation,
@@ -181,7 +182,7 @@ export default function ChatView({
   const appShareToken = appShare && appShare.id === conversationId ? appShare.token : ''
   const appShareUrl =
     hasApp && appShareToken
-      ? `${API_BASE}/apps/${conv!.app_path!.replace(/^apps\//, '')}/index.html?token=${appShareToken}`
+      ? `${APPS_ORIGIN || BASE_PATH}/api/apps/${conv!.app_path!.replace(/^apps\//, '')}/index.html?token=${appShareToken}`
       : undefined
   const notify: Conversation['notify'] = conv?.notify ?? 'auto'
   // `null` on the row means "the instance default", which depends on the

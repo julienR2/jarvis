@@ -1,6 +1,7 @@
 import { useRef, useEffect } from 'react'
 import { ExternalLink, RefreshCw } from 'lucide-react'
 import { APPS_ORIGIN } from '../api'
+import { outsideHref } from '../lib/outsideHref'
 import { useChatStore } from '../stores/chatStore'
 import { isFinishedReply } from '../lib/transcript'
 import { BASE_PATH } from '../base'
@@ -169,7 +170,7 @@ export default function AppPreview({
             <RefreshCw size={13} />
           </button>
           <a
-            href={shareUrl}
+            href={shareUrl ? outsideHref(shareUrl) : ''}
             target='_blank'
             rel='noopener noreferrer'
             title='Open in new tab'
