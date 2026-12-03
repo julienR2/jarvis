@@ -158,6 +158,14 @@ services:
   #   SANDBOX_MANAGER_URL=http://sandbox-manager:3020
   #   SANDBOX_RUNTIME=runsc          # gVisor, once installed on the host
   #
+  # gVisor needs two runtime flags here, in /etc/docker/daemon.json:
+  #   "runtimes": { "runsc": { "path": "/usr/bin/runsc",
+  #                            "runtimeArgs": ["--allow-suid", "--network=host"] } }
+  # --allow-suid so sudo works; --network=host so Docker's embedded DNS
+  # (service names, and every hostname) resolves — gVisor's own network stack
+  # can't reach it. "host" is the container's network namespace, not the
+  # machine's. Then `sudo systemctl reload docker`: a reload, no container stops.
+  #
   # With these in .env, the Claude CLI and everything it runs move out of the
   # engine into `sandbox`: a machine of the agent's own, with sudo, apt, pip
   # and npm, limited in CPU, memory and processes. It holds no credential: the
