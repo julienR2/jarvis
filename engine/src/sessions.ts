@@ -27,6 +27,7 @@ import {
   type SDKUserMessage,
 } from '@anthropic-ai/claude-agent-sdk'
 import { z } from 'zod'
+import { sandboxed, sandboxEnv, spawnInSandbox } from './sandbox.js'
 import {
   type ClaudeEvent,
   WORKSPACE_DIR,
@@ -511,7 +512,10 @@ function startQuery(sess: Session, resumeSessionId: string | null): void {
     resumeSessionId = null
   }
 
-  const mcpConfig = mcpConfigArg(`${process.env.CLAUDE_CONFIG_DIR || '/jarvis/agent'}/mcp.json`)
+  const mcpPath = `${process.env.CLAUDE_CONFIG_DIR || '/jarvis/agent'}/mcp.json`
+  // In the sandbox the CLI reads mcp.json as is: One's server would need its
+  // key in there, so it runs on this side instead (oneBridge, below).
+  const mcpConfig = sandboxed() ? (existsSync(mcpPath) ? mcpPath : null) : mcpConfigArg(mcpPath)
 
   // Curate the child env. The agent runs arbitrary Bash and fetches untrusted web
   // pages, so it must not inherit secrets it never needs — a prompt-injected page
@@ -560,13 +564,29 @@ function startQuery(sess: Session, resumeSessionId: string | null): void {
       // the CLI merges every one it is given.
       mcpServers: { jarvis: jarvisServer(sess) },
       ...(mcpConfig ? { extraArgs: { 'mcp-config': mcpConfig } } : {}),
+      // In the sandbox: spawned there through the manager, with an environment
+      // built from an allowlist (sandbox.ts) — the engine's own, with its
+      // credentials, never reaches it.
+      ...(sandboxed()
+        ? {
+            spawnClaudeCodeProcess: (o) =>
+              spawnInSandbox(o, (text) => {
+                sess.stderrTail = (sess.stderrTail + text).slice(-4000)
+                console.error(`[session stderr ${sess.conversationId.slice(0, 8)}]`, text.trimEnd())
+              }),
+          }
+        : {}),
       env: {
-        ...inheritedEnv,
-        INTERNAL_SECRET: internalSecret() ?? inheritedEnv.INTERNAL_SECRET,
-        // Provider credentials, resolved fresh per spawn. Which one depends on
-        // the model: a namespaced id (openai/gpt-…) goes to the gateway, a bare
-        // one to Anthropic. See shared.ts.
-        ...providerEnv(sess.model),
+        ...(sandboxed()
+          ? sandboxEnv(isGatewayModel(sess.model))
+          : {
+              ...inheritedEnv,
+              INTERNAL_SECRET: internalSecret() ?? inheritedEnv.INTERNAL_SECRET,
+              // Provider credentials, resolved fresh per spawn. Which one
+              // depends on the model: a namespaced id (openai/gpt-…) goes to
+              // the gateway, a bare one to Anthropic. See shared.ts.
+              ...providerEnv(sess.model),
+            }),
         // With the tools above gone, the Workflow machinery is dead weight in
         // the prompt (token-overhead.md, cut #3). Bundled skills stay: never
         // disable them without this, which inlines Workflow's whole reference.

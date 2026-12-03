@@ -14,6 +14,7 @@ import {
   type SessionEvent,
 } from './sessions.js'
 import { listCommands } from './commands.js'
+import { startGateway } from './sandbox.js'
 
 const PORT = parseInt(process.env.PORT || '3010')
 
@@ -302,4 +303,6 @@ app.get('/health', async () => ({ ok: true }))
 // ── Start ────────────────────────────────────────────────────────────────────
 
 await app.listen({ port: PORT, host: '0.0.0.0' })
+// The sandboxed agent's way to the LLM (sandbox.ts); off when not sandboxed.
+startGateway()
 console.log(`Jarvis engine running on :${PORT}`)

@@ -19,10 +19,10 @@ services:
   setup:
     image: alpine:3
     command: >
-      sh -c "mkdir -p /agent/data/engine /agent/workspace/apps /agent/workspace/uploads
+      sh -c "mkdir -p /agent/data/engine /agent/workspace/apps /agent/workspace/uploads /agent/home/.jarvis
       /repo/engine/node_modules /repo/backend/node_modules /repo/frontend/node_modules
       /repo/e2e/node_modules &&
-      chown -R 1000:1000 /agent/data /agent/workspace /e2e-engine /e2e-deploy /engine-deploy &&
+      chown -R 1000:1000 /agent/data /agent/workspace /agent/home /e2e-engine /e2e-deploy /engine-deploy &&
       chown 1000:1000 /repo/engine/node_modules /repo/backend/node_modules
       /repo/frontend/node_modules /repo/e2e/node_modules"
     volumes:
@@ -145,6 +145,64 @@ services:
       CLAUDE_TELEMETRY: ${CLAUDE_TELEMETRY:-false}
       # e2e/ is read-only here; the suite writes its artefacts there instead.
       E2E_RESULTS_DIR: /tmp/e2e-results
+      # Set (with the `sandbox` profile) to run the agent in its sandbox
+      # rather than here. See the sandbox services below.
+      SANDBOX_MANAGER_URL: ${SANDBOX_MANAGER_URL:-}
+    networks: [ default, sandbox-control ]
+    restart: unless-stopped
+    logging: *default-logging
+
+  # ── The agent's sandbox (opt-in) ────────────────────────────────────────────
+  #
+  #   COMPOSE_PROFILES=sandbox
+  #   SANDBOX_MANAGER_URL=http://sandbox-manager:3020
+  #   SANDBOX_RUNTIME=runsc          # gVisor, once installed on the host
+  #
+  # With these in .env, the Claude CLI and everything it runs move out of the
+  # engine into `sandbox`: a machine of the agent's own, with sudo, apt, pip
+  # and npm, limited in CPU, memory and processes. It holds no credential: the
+  # engine's gateway adds the LLM key on the way out, the backend takes a
+  # scoped agent token instead of the internal secret. Its home (installed
+  # tools, caches) persists in agent/home, and the packages it installs with
+  # apt are put back when the container is recreated (sandbox/Dockerfile).
+  sandbox:
+    profiles: [ sandbox ]
+    build: ./sandbox
+    runtime: ${SANDBOX_RUNTIME:-runc}
+    init: true
+    cpus: ${SANDBOX_CPUS:-4}
+    mem_limit: ${SANDBOX_MEMORY:-4g}
+    pids_limit: ${SANDBOX_PIDS:-2048}
+    volumes:
+      - ./agent:/jarvis/agent
+      - ./agent/CLAUDE.md:/jarvis/agent/CLAUDE.md:ro
+      - ./agent/settings.json:/jarvis/agent/settings.json:ro
+      - ./agent/mcp.json:/jarvis/agent/mcp.json:ro
+      - ./agent/rules:/jarvis/agent/rules:ro
+      - ./agent/skills:/jarvis/agent/skills:ro
+      - ./agent/home:/home/node
+      # The CLI binary ships in the engine's Agent SDK; the engine execs it
+      # from the same path here.
+      - engine-node-modules:/jarvis/engine/node_modules:ro
+    tmpfs:
+      - /jarvis/agent/data
+    environment:
+      TZ: ${TZ:-UTC}
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    logging: *default-logging
+
+  # The only holder of the Docker socket: execs the CLI in `sandbox` as its
+  # unprivileged user, and nothing else (sandbox-manager/index.mjs). Reachable
+  # on sandbox-control only, which the engine shares and the sandbox does not.
+  sandbox-manager:
+    profiles: [ sandbox ]
+    build: ./sandbox-manager
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks: [ sandbox-control ]
     restart: unless-stopped
     logging: *default-logging
 
@@ -318,6 +376,12 @@ services:
       - chromium
     restart: unless-stopped
     logging: *default-logging
+
+networks:
+  default:
+  # Engine ↔ sandbox manager. Internal: no way out, and the sandbox isn't on it.
+  sandbox-control:
+    internal: true
 
 volumes:
   stt-models:

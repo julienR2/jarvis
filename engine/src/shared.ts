@@ -97,6 +97,16 @@ export function internalSecret(): string | undefined {
   }
 }
 
+// The sandboxed agent's credential for /internal: the backend's scoped agent
+// token, never the internal secret (see sandbox.ts and backend security.ts).
+export function agentToken(): string | undefined {
+  try {
+    return readCredentials().agent || undefined
+  } catch {
+    return undefined
+  }
+}
+
 // Provider config: which Anthropic-compatible endpoint the CLI talks to.
 // Stored in secrets.json (mirrored, see CREDENTIALS_PATH) and read fresh on every spawn (never cached), so
 // switching provider from the UI applies to the next turn with no restart.

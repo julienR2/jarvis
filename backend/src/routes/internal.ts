@@ -18,7 +18,7 @@ import { emitConversationEvent, emitGlobalEvent } from '../sse.js'
 import { pushForConversation } from '../push.js'
 import { config } from '../config.js'
 import { transcribeFile } from '../stt.js'
-import { hasInternalSecret } from '../security.js'
+import { hasEngineSecret, hasInternalSecret } from '../security.js'
 import type { CronRow, WebhookRow, ConvRow } from '../types.js'
 import { afterRoutineWrite, chatOf, checkRoutineRefs, routineOfThread, setParent } from '../threads.js'
 import { addTopicDoc, closeTab, emitTabs, getTab, listTabs, listTopicDocs, openTab, removeTopicDoc } from '../tabs.js'
@@ -84,7 +84,8 @@ export async function internalRoutes(app: FastifyInstance) {
   // rewrite of our own entry file, and it restarts us itself. (Signalling PID 1
   // is not an option: a non-interactive sh as init ignores SIGTERM.)
   app.post('/restart', async (req, reply) => {
-    if (!checkSecret(req, reply)) return
+    // Not the agent: putting code live is the deploy's job, from the host.
+    if (!hasEngineSecret(req)) return reply.code(403).send({ error: 'Forbidden' })
     const mode = scheduleRestart()
     return { ok: true, restarting: true, mode }
   })

@@ -57,6 +57,8 @@ export function syncEngineCredentials(): void {
   const s = readSecrets()
   const creds: Record<string, unknown> = {
     internal: process.env.INTERNAL_SECRET || str(s.internal),
+    // Handed to the sandboxed agent in place of the internal secret.
+    agent: str(s.agent),
     claudeOauthToken: process.env.CLAUDE_CODE_OAUTH_TOKEN || str(s.claudeOauthToken),
     providerBaseUrl: str(s.providerBaseUrl) || process.env.ANTHROPIC_BASE_URL,
     providerAuthToken: str(s.providerAuthToken) || process.env.ANTHROPIC_AUTH_TOKEN,
