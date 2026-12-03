@@ -358,7 +358,9 @@ function ActivityBubble({ msg, live, modelLabel, onMarkUnread, onThread }: Omit<
   // list while the turn runs (see liveStatus), and leaves no trace after.
   const prose = groups.filter(
     (g, i): g is Extract<ActivityGroup, { kind: 'prose' }> =>
-      g.kind === 'prose' && (detail === 'detailed' || !isNarration(groups, i)),
+      // Only once the turn is over: while it runs, what he writes between
+      // steps is the progress the person is watching.
+      g.kind === 'prose' && (detail === 'detailed' || live || msg.result == null || !isNarration(groups, i)),
   )
 
   if (!prose.length) return null

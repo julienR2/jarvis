@@ -123,6 +123,36 @@ test.describe('streaming', () => {
     await expect(page.locator('[data-message-id="live-turn"]').getByText(time)).toBeVisible()
   })
 
+  // Simple mode (the default) drops a finished turn's "let me check…" lines;
+  // Detailed (Settings › Chat detail) keeps them.
+  const narrated = (conversation_id: string) => ({
+    type: 'message',
+    message: {
+      id: 'narrated', conversation_id, role: 'assistant', seq: 1e9, created_at: Math.floor(Date.now() / 1000),
+      content: "[chunk:1] Let me look at the calendar first.\n\n[tool:1] Using google calendar\n\n[chunk:2] You're free at 3pm.",
+      result: "You're free at 3pm.",
+    },
+  })
+
+  test('simple mode: a finished turn shows the answer, not the line that announced a step', async ({ page }) => {
+    await openConversation(page, 'Markdown showcase')
+    await expect(page.getByText('a quote, to close.')).toBeInViewport()
+    await emit(page, narrated(page.url().split('/c/')[1]))
+    const bubble = page.locator('[data-message-id="narrated"]')
+    await expect(bubble.getByText("You're free at 3pm.")).toBeVisible()
+    await expect(bubble.getByText('Let me look at the calendar first.')).toHaveCount(0)
+  })
+
+  test('detailed mode keeps every paragraph of the turn', async ({ page }) => {
+    await page.evaluate(() => localStorage.setItem('jarvis-chat-detail', 'detailed'))
+    await openConversation(page, 'Markdown showcase')
+    await expect(page.getByText('a quote, to close.')).toBeInViewport()
+    await emit(page, narrated(page.url().split('/c/')[1]))
+    const bubble = page.locator('[data-message-id="narrated"]')
+    await expect(bubble.getByText("You're free at 3pm.")).toBeVisible()
+    await expect(bubble.getByText('Let me look at the calendar first.')).toBeVisible()
+  })
+
   test('a plain answer being written carries no time either — it gets one when the turn ends', async ({ page }) => {
     await openConversation(page, 'Markdown showcase')
     await expect(page.getByText('a quote, to close.')).toBeInViewport()
