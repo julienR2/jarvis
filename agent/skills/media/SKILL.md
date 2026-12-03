@@ -11,15 +11,24 @@ Generating a picture is one of those tools: a call to OpenRouter's media endpoin
 not something the chat model does by itself. Asking a chat model for an image gets
 you a description of one.
 
-Requires `OPENROUTER_API_KEY`, which is set whenever an OpenRouter key is configured
-in Settings → Connectors → Model provider. If it's empty, say so rather than
-improvising — no other route exists.
+Needs an OpenRouter key configured in Settings → Connection → Model provider. You
+never see the key: calls go through Jarvis's gateway, which adds it. Set these two
+once per shell — the second form is the older setup, where the key itself was in
+the environment:
+
+```bash
+GW="${JARVIS_GATEWAY_URL:-https://openrouter.ai/api}"
+KEY="${JARVIS_GATEWAY_TOKEN:-$OPENROUTER_API_KEY}"
+```
+
+If both are empty, or the gateway answers 503 (no gateway configured), say so
+rather than improvising — no other route exists.
 
 ## Images
 
 ```bash
-curl -s https://openrouter.ai/api/v1/images \
-  -H "Authorization: Bearer $OPENROUTER_API_KEY" \
+curl -s "$GW/v1/images" \
+  -H "Authorization: Bearer $KEY" \
   -H "Content-Type: application/json" \
   -d '{
     "model": "google/gemini-3.1-flash-image",
@@ -59,8 +68,8 @@ A generation runs a few cents — mention the cost if the user asks for many.
 Video is asynchronous: submit, then poll.
 
 ```bash
-curl -s https://openrouter.ai/api/v1/videos \
-  -H "Authorization: Bearer $OPENROUTER_API_KEY" \
+curl -s "$GW/v1/videos" \
+  -H "Authorization: Bearer $KEY" \
   -H "Content-Type: application/json" \
   -d '{"model":"google/veo-3.1","prompt":"a serene mountain lake at dawn"}'
 ```
@@ -72,7 +81,7 @@ provider uses what it actually supports. Add one only when the user asks for it 
 you know that model accepts it.
 
 That returns `202` with `{ "id": "...", "status": "pending" }`. Poll
-`GET https://openrouter.ai/api/v1/videos/<id>` until `status` is `completed`
+`GET $GW/v1/videos/<id>` (same `Authorization` header) until `status` is `completed`
 (or `failed` / `cancelled` / `expired` — stop on those and report why). The finished
 video arrives as **URLs in `unsigned_urls`**, not base64, so download the first one
 into the uploads folder the same way and link it.

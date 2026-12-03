@@ -28,6 +28,7 @@ import {
 } from '@anthropic-ai/claude-agent-sdk'
 import { z } from 'zod'
 import { sandboxed, sandboxEnv, spawnInSandbox } from './sandbox.js'
+import { oneBridgeServer, oneEnabled } from './one-bridge.js'
 import {
   type ClaudeEvent,
   WORKSPACE_DIR,
@@ -562,7 +563,12 @@ function startQuery(sess: Session, resumeSessionId: string | null): void {
       ...(resumeSessionId ? { resume: resumeSessionId } : {}),
       // Inlined by the SDK as a second --mcp-config next to the file below;
       // the CLI merges every one it is given.
-      mcpServers: { jarvis: jarvisServer(sess) },
+      mcpServers: {
+        jarvis: jarvisServer(sess),
+        // In the sandbox, One runs on this side (one-bridge.ts) so its key
+        // stays here; outside it, it is a stdio server in --mcp-config.
+        ...(sandboxed() && oneEnabled() ? { one: oneBridgeServer() } : {}),
+      },
       ...(mcpConfig ? { extraArgs: { 'mcp-config': mcpConfig } } : {}),
       // In the sandbox: spawned there through the manager, with an environment
       // built from an allowlist (sandbox.ts) — the engine's own, with its
