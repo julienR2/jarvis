@@ -693,29 +693,34 @@ function recordUsage(sess: Session, usage: any): void {
 function toolLabel(name: string, input: any): string {
   if (input?.description) return input.description
 
+  // Read by the person next to the loader, so plain words, not tool names:
+  // "Browsing the web", not "playwright: browser navigate".
   switch (name) {
     case 'Skill':
-      return input?.skill ? `Skill: ${input.skill}` : 'Running a skill'
+      return input?.skill ? `Using ${String(input.skill).replace(/[-_]/g, ' ')}` : 'Working on it'
     case 'Task':
-      return input?.subagent_type
-        ? `Agent: ${input.subagent_type}`
-        : 'Delegating to an agent'
+    case 'Agent':
+      return 'Working on it in the background'
     case 'WebSearch':
       return input?.query ? `Searching: ${input.query}` : 'Searching the web'
     case 'WebFetch':
-      return input?.url ? `Fetching ${hostOf(input.url)}` : 'Fetching a page'
+      return input?.url ? `Reading ${hostOf(input.url)}` : 'Reading a page'
     case 'TodoWrite':
-      return 'Updating the todo list'
+      return 'Planning the steps'
   }
 
   if (name === REVIEW_TOOL) return input?.note ? `Text for you to review: ${input.note}` : 'Text for you to review'
 
-  // MCP tools arrive as mcp__<server>__<action> — the raw id is noise, the
-  // server and action are not.
+  // MCP tools arrive as mcp__<server>__<action>.
   const mcp = /^mcp__([^_]+(?:_[^_]+)*?)__(.+)$/.exec(name)
-  if (mcp) return `${mcp[1]}: ${mcp[2].replace(/_/g, ' ')}`
+  if (mcp) {
+    const [, server, action] = mcp
+    if (server === 'playwright' || server === 'browser') return 'Browsing the web'
+    if (server === 'one') return 'Using a connected app'
+    return `Using ${server}: ${action.replace(/_/g, ' ')}`
+  }
 
-  return `Using ${name}`
+  return 'Working on it'
 }
 
 function hostOf(url: string): string {
