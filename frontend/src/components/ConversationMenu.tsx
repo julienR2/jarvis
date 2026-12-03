@@ -4,7 +4,6 @@ import Popover from './Popover'
 import ShareDialog from './ShareDialog'
 import DossierDialog from './DossierDialog'
 import { useChatStore } from '../stores/chatStore'
-import { outsideHref } from '../lib/outsideHref'
 
 type NotifyMode = 'subscribe' | 'unsubscribe' | 'auto' | 'silent'
 
@@ -128,7 +127,7 @@ const ConversationMenu = forwardRef<ConversationMenuHandle, Props>(
                 {appUrl && (
                   <>
                     <a
-                      href={outsideHref(appUrl)}
+                      href={appUrl}
                       target='_blank'
                       rel='noopener noreferrer'
                       onClick={() => setOpen(false)}
