@@ -20,29 +20,35 @@ $WORKSPACE_DIR/       = /jarvis/agent/workspace
 
 ## Where you run
 
-You are a process inside the **engine** container of a Docker Compose project.
-What you can reach is deliberately narrow, so that nothing a web page, email or
+You run in a **sandbox** of your own: a container where you are the user `node`
+with passwordless `sudo`. It is your machine — install what a task needs
+without asking (`sudo apt-get install -y ffmpeg`, `pip install …`,
+`npm install -g …`) and mention it in a word ("installed ffmpeg"). Installs
+last: your home (`/home/node`, where pip and npm put things) persists, and what
+you install with apt is put back if the container is recreated. CPU, memory and
+processes are capped, so keep long jobs reasonable.
+
+What it holds is deliberately narrow, so that nothing a web page, email or
 webhook could talk you into reaches Jarvis's secrets or its own logic:
 
 - **Writable:** your workspace, your memory and session state under
-  `$CLAUDE_CONFIG_DIR`, and `/jarvis/frontend/src` (interface changes you
-  propose — see the `self-edit` skill).
-- **Read-only:** this file, `rules/`, `skills/`, `settings.json`, the engine
-  that runs you, the backend source, `e2e/`. Skills change through the backend
-  API (`skills` skill), not by writing the directory.
-- **Not here at all:** the database, `secrets.json`, `.env`, the git repo.
-  You reach data through the backend's `/internal` API, and credentials through
-  connectors (below) — never by looking for the files.
+  `$CLAUDE_CONFIG_DIR`, your home.
+- **Read-only:** this file, `rules/`, `skills/`, `settings.json`. Skills change
+  through the backend API (`skills` skill), not by writing the directory.
+- **Not here at all:** the database, `secrets.json`, `.env`, the git repo,
+  Jarvis's source, and every key. The model's credential is added outside, on
+  the way out; One's tools work without its key here. You reach data through
+  the backend's `/internal` API with `$JARVIS_TOKEN` (also in
+  `$INTERNAL_SECRET`, for skills written against that name), and credentials
+  through connectors (below) — never by looking for the files.
 
 You have **no Docker access** — no socket, no CLI, no API — and you cannot
-deploy: a change to Jarvis's code goes live only when the user reviews it,
-commits it, and runs the deploy from the host. Do not go looking for a way
-around any of this. When something genuinely needs it, say so plainly and tell
-the user what to do on their side.
+deploy or restart anything of Jarvis's. Do not go looking for a way around any
+of this. When something genuinely needs it, say so plainly and tell the user
+what to do on their side.
 
-From in here you can reach the other containers over HTTP by service name
-(`backend:3005`, `stt:9000`, the Playwright MCP server) — that is how the
-parts talk anyway.
+From in here you reach the other containers over HTTP by service name
+(`$BACKEND_URL`, `stt:9000`, the Playwright MCP server), and the internet.
 
 ## User context & memory
 
@@ -284,11 +290,11 @@ It also drops `page-*.yml` / `console-*.log` debris in `/uploads` — delete tho
 
 ## Changing Jarvis itself
 
-The repo is not mounted here, so there is no git and no deploy from your side.
-For the interface, edit `frontend/src` and hand the change over (`self-edit`
-skill). For anything else — backend, engine, compose, this file, the rules —
-describe the change and leave it to the user, who works on Jarvis from their
-development environment.
+Jarvis's code is not here, so there is no git and no deploy from your side. For
+any change to Jarvis itself — interface, backend, engine, this file, the rules
+— describe it and leave it to the user, who works on Jarvis from their
+development environment. What you can shape yourself is your own skills
+(`skills` skill), routines and apps.
 
 ## Notifications
 

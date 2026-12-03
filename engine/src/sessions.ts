@@ -800,7 +800,8 @@ function messageHandler(sess: Session): (msg: SDKMessage) => void {
   // activity step than as a chat bubble. A backgrounded Bash is different: the
   // main loop is talking straight to the user, so its text stays chat text.
   const narratingTasks = new Set<string>()
-  const QUIET_TOOLS = new Set(['Bash', 'Read', 'Write', 'Edit', 'Glob', 'Grep'])
+  // ToolSearch only loads another tool's schema — the call that follows is the step.
+  const QUIET_TOOLS = new Set(['Bash', 'Read', 'Write', 'Edit', 'Glob', 'Grep', 'ToolSearch'])
   // tool_use ids already surfaced as an activity line, so the task_started that
   // follows a backgrounded Bash doesn't announce the same description twice.
   const announcedToolIds = new Set<string>()

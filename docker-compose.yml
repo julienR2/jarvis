@@ -22,13 +22,12 @@ services:
       sh -c "mkdir -p /agent/data/engine /agent/workspace/apps /agent/workspace/uploads /agent/home/.jarvis
       /repo/engine/node_modules /repo/backend/node_modules /repo/frontend/node_modules
       /repo/e2e/node_modules &&
-      chown -R 1000:1000 /agent/data /agent/workspace /agent/home /e2e-engine /e2e-deploy /engine-deploy &&
+      chown -R 1000:1000 /agent/data /agent/workspace /agent/home /e2e-deploy /engine-deploy &&
       chown 1000:1000 /repo/engine/node_modules /repo/backend/node_modules
       /repo/frontend/node_modules /repo/e2e/node_modules"
     volumes:
       - ./agent:/agent
       - ./:/repo
-      - engine-e2e-node-modules:/e2e-engine
       - deploy-e2e-node-modules:/e2e-deploy
       - deploy-engine-node-modules:/engine-deploy
     restart: 'no'
@@ -96,11 +95,10 @@ services:
   #                    (POST /internal/skills, see the `skills` skill), which
   #                    refuses to touch the ones the repo ships.
   #   engine/          read-only: the code running the agent.
-  #   frontend/src/    read-write, so it can still propose interface changes —
-  #                    inert until a person commits and deploys them from the
-  #                    host (docker compose run --rm deploy). The rest of
-  #                    frontend/, dist included, is read-only.
-  #   backend/ e2e/    read-only, for the throwaway stack e2e/shot.sh starts.
+  #
+  # With the `sandbox` profile (below) the agent itself runs in `sandbox`, and
+  # this container only drives it — the mounts above are then the engine's own
+  # (transcripts to resume, config for the slash-command list).
   #
   # No .env either: it carries the JWT secret and the admin password, and any
   # process here can read the engine's environment. The engine's own
@@ -122,15 +120,6 @@ services:
       - ./agent/rules:/jarvis/agent/rules:ro
       - ./agent/skills:/jarvis/agent/skills:ro
       - ./agent/data/engine:/run/jarvis:ro
-      - ./frontend:/jarvis/frontend:ro
-      - ./frontend/src:/jarvis/frontend/src
-      # Each tree belongs to the service that installs it; read-only here, for
-      # typechecking and the throwaway stack.
-      - frontend-node-modules:/jarvis/frontend/node_modules:ro
-      - ./backend:/jarvis/backend:ro
-      - backend-node-modules:/jarvis/backend/node_modules:ro
-      - ./e2e:/jarvis/e2e:ro
-      - engine-e2e-node-modules:/jarvis/e2e/node_modules
     tmpfs:
       - /jarvis/agent/data
     depends_on:
@@ -143,8 +132,6 @@ services:
       PORT: 3010
       TZ: ${TZ:-UTC}
       CLAUDE_TELEMETRY: ${CLAUDE_TELEMETRY:-false}
-      # e2e/ is read-only here; the suite writes its artefacts there instead.
-      E2E_RESULTS_DIR: /tmp/e2e-results
       # Set (with the `sandbox` profile) to run the agent in its sandbox
       # rather than here. See the sandbox services below.
       SANDBOX_MANAGER_URL: ${SANDBOX_MANAGER_URL:-}
@@ -400,7 +387,6 @@ volumes:
   frontend-node-modules:
   engine-node-modules:
   # The e2e runner's and the engine's again, for the deploy tool: the engine's
-  # own are writable by the agent, so deploy never loads them.
-  engine-e2e-node-modules:
+  # own are writable by an unsandboxed agent, so deploy never loads them.
   deploy-e2e-node-modules:
   deploy-engine-node-modules:
