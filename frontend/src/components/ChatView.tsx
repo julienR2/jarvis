@@ -198,6 +198,24 @@ export default function ChatView({
   const pick = picked && picked.id === conversationId ? picked : null
   const model = pick?.model ?? conv?.model ?? catalogueDefault
   const effort = pick?.effort ?? conv?.effort ?? DEFAULT_EFFORT
+  // Warm the agent's session before the message, so its cold start (the CLI,
+  // its MCP servers, the transcript resume) overlaps reading and typing
+  // rather than following the send. On open only for a chat with history —
+  // opening the app lands on an empty one, and most of those never get a
+  // message — and on typing at most every few minutes. The engine ignores a
+  // warm for a live session and skips it at its cap, so this is cheap to over-call.
+  const lastWarm = useRef<{ id: string; at: number } | null>(null)
+  const warm = useCallback(() => {
+    if (!conversationId || shared || conv?.is_private) return
+    const last = lastWarm.current
+    if (last && last.id === conversationId && Date.now() - last.at < 5 * 60_000) return
+    lastWarm.current = { id: conversationId, at: Date.now() }
+    api.warmConversation(conversationId, model, effort).catch(() => {})
+  }, [conversationId, shared, conv?.is_private, model, effort])
+  const hasHistory = loaded && messages.length > 0
+  useEffect(() => {
+    if (hasHistory) warm()
+  }, [hasHistory, warm])
   // An answer names its model only when it differs from the answer before, so
   // a chat on one model reads as it always did and a switch is visible where
   // it happened. Rows from before models were recorded carry none and are
@@ -1252,6 +1270,7 @@ export default function ChatView({
             onCancel={cancelMessage}
             isProcessing={isProcessing}
             conversationId={conversationId}
+            onTyping={warm}
             autoFocus={!showSkeleton && messages.length === 0}
             question={!shared?.readOnly && pending ? pending : undefined}
             reviewInChat

@@ -1,6 +1,7 @@
 // Event types, credentials and provider config shared by the engine's modules.
 
-import { readFileSync } from 'fs'
+import { existsSync, readFileSync } from 'fs'
+import { fileURLToPath } from 'url'
 import { timingSafeEqual } from 'crypto'
 
 /**
@@ -134,7 +135,14 @@ export function oneMcpServer(): { command: string; args: string[]; env: Record<s
   try {
     const s = readCredentials()
     if (typeof s.oneApiKey !== 'string' || !s.oneApiKey || s.oneEnabled === false) return null
-    return { command: 'npx', args: ['-y', '@withone/mcp'], env: { ONE_SECRET: s.oneApiKey } }
+    // Pinned in package.json and run from node_modules rather than `npx -y`,
+    // which asked the registry for the latest version on every spawn — in
+    // front of the session's first message — and kept an npm wrapper process
+    // (~50 MB) alive beside each server. npx stays as the fallback until the
+    // engine has installed the pin.
+    const entry = fileURLToPath(new URL('../node_modules/@withone/mcp/build/index.js', import.meta.url))
+    if (existsSync(entry)) return { command: process.execPath, args: [entry], env: { ONE_SECRET: s.oneApiKey } }
+    return { command: 'npx', args: ['-y', '@withone/mcp@2.3.1'], env: { ONE_SECRET: s.oneApiKey } }
   } catch {
     return null
   }

@@ -65,6 +65,44 @@ export interface SendMessageOptions {
 }
 
 /**
+ * What the engine needs to spawn a session. Shared by /message and /warm: the
+ * environment is fixed at spawn, so a warmed session must be spawned exactly
+ * as the message would have spawned it.
+ */
+function sessionBody<T extends Omit<SendMessageOptions, 'prompt'>>(opts: T) {
+  return {
+    ...opts,
+    // 'default' means no --effort flag at all: the model decides.
+    effort: opts.effort === 'high' ? 'high' : undefined,
+    // Subagents run on a cheaper model than the main loop (see models.ts), on
+    // the same provider as the turn itself. The engine forwards envVars into
+    // the claude process environment.
+    envVars: {
+      CLAUDE_CODE_SUBAGENT_MODEL: defaultSubagentModel(opts.model),
+      ...opts.envVars,
+    },
+  }
+}
+
+/**
+ * Spawn the conversation's session ahead of its next message, so the CLI's
+ * start and the transcript resume aren't paid after the person hits send. Best
+ * effort: the engine skips it at its session cap and leaves a live session
+ * alone, and a failure here only means the message pays the cold start.
+ */
+export async function warmSession(
+  opts: Omit<SendMessageOptions, 'prompt' | 'oneShot'>,
+): Promise<'existing' | 'started' | 'skipped'> {
+  const res = await fetch(`${ENGINE_URL}/warm`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader() },
+    body: JSON.stringify(sessionBody(opts)),
+  })
+  if (!res.ok) throw new Error(`engine /warm failed: ${res.status}`)
+  return ((await res.json()) as { state: 'existing' | 'started' | 'skipped' }).state
+}
+
+/**
  * Feed a user message into the conversation's persistent session (the engine
  * spawns it on first use). Returns whether the session was already busy — in
  * that case the message was steered/queued into the running turn.
@@ -72,22 +110,10 @@ export interface SendMessageOptions {
 export async function sendMessage(
   opts: SendMessageOptions,
 ): Promise<{ queued: boolean }> {
-  // Subagents run on a cheaper model than the main loop (see models.ts), on
-  // the same provider as the turn itself. The engine forwards envVars into the
-  // claude process environment.
-  const body = {
-    ...opts,
-    // 'default' means no --effort flag at all: the model decides.
-    effort: opts.effort === 'high' ? 'high' : undefined,
-    envVars: {
-      CLAUDE_CODE_SUBAGENT_MODEL: defaultSubagentModel(opts.model),
-      ...opts.envVars,
-    },
-  }
   const res = await fetch(`${ENGINE_URL}/message`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...authHeader() },
-    body: JSON.stringify(body),
+    body: JSON.stringify(sessionBody(opts)),
   })
   if (!res.ok) {
     const text = await res.text().catch(() => '')

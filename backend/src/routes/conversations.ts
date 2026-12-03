@@ -26,7 +26,7 @@ import {
 } from '../questions.js'
 import { generateTitle, mediaTitle, UNTITLED } from '../titles.js'
 import { resolveModel } from '../models.js'
-import { forkEngineSession } from '../engine.js'
+import { forkEngineSession, warmSession } from '../engine.js'
 import { modelKind } from '../catalogue.js'
 import { generateMedia } from '../media.js'
 import { pushForConversation } from '../push.js'
@@ -579,7 +579,7 @@ export function processMessage(
     envVars: isolated ? { JARVIS_CONVERSATION_ID: conversationId } : undefined,
     // The run is a single turn under a key nothing else will ever address, so
     // the session has no second use: close it at the result rather than let it
-    // sit idle for the reaper's 15 minutes. Sessions are capped (8), and a
+    // sit idle for the reaper's hour. Sessions are capped (8), and a
     // handful of schedules firing together would otherwise spend that window
     // evicting the conversations someone is actually talking to.
     oneShot: isolated,
@@ -2473,6 +2473,42 @@ export async function conversationRoutes(app: FastifyInstance) {
             .run(id, id, id)
         })
       })
+    },
+  )
+
+  // ── Warm the session ───────────────────────────────────────────────────────
+
+  // Called by the chat when it opens and when the person starts typing, so the
+  // agent's process is up before the message arrives. Same model resolution as
+  // a message; nothing for a conversation the engine would never run (private,
+  // local or media models). Owner only: a share link's visitors send through
+  // the owner's session and don't get to spawn processes by browsing.
+  app.post<{ Params: { id: string }; Body: { model?: string; effort?: string } }>(
+    '/:id/warm',
+    auth,
+    async (req, reply) => {
+      const { id } = req.params
+      const conv = getDb()
+        .prepare('SELECT * FROM conversations WHERE id = ?')
+        .get(id) as ConvRow | undefined
+      if (!conv) return reply.code(404).send({ error: 'Not found' })
+      if (isPrivateConversation(id)) return { state: 'skipped' }
+      const picked = messageModel(req, conv, req.body?.model, req.body?.effort)
+      const model = resolveModel(picked.model)
+      if (isLocalModel(model)) return { state: 'skipped' }
+      try {
+        if ((await modelKind(model)) !== 'text') return { state: 'skipped' }
+        const state = await warmSession({
+          conversationId: id,
+          sessionId: conv.claude_session_id,
+          model,
+          effort: picked.effort,
+        })
+        return { state }
+      } catch (err: any) {
+        console.warn(`[warm] ${id}: ${err?.message ?? err}`)
+        return { state: 'skipped' }
+      }
     },
   )
 
