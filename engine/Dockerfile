@@ -10,6 +10,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       bubblewrap socat python3-pip python3-venv ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 
+# The rest of what documents and pictures usually ask for. The agent has no
+# root, so what needs apt has to be here already: convert and resize images,
+# read and split PDFs, OCR (English and French), convert documents, archives.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      imagemagick poppler-utils tesseract-ocr tesseract-ocr-fra pandoc \
+      jq zip unzip sqlite3 \
+    && rm -rf /var/lib/apt/lists/*
+
 # Chromium for puppeteer-based skills. Installed from Debian rather than
 # letting puppeteer fetch its own: on aarch64 hosts Chrome-for-Testing
 # publishes no linux-arm64 build, so puppeteer's download resolves to a
@@ -34,6 +42,14 @@ WORKDIR /jarvis/engine
 # runs `npm install` on every start, so bumping that pin and restarting the
 # engine is the whole upgrade — no image rebuild, and nothing here that needs
 # Docker. This PATH entry puts the engine's own tools (tsx, tsc) first.
-ENV PATH=/jarvis/engine/node_modules/.bin:$PATH
+# What the agent installs for itself goes to its home directory, a volume
+# (engine-home in docker-compose.yml), so it outlives the container:
+#   pip install <pkg>     → ~/.local (Debian's pip refuses outside a venv
+#                           unless told otherwise; without root it installs
+#                           for the user by itself)
+#   npm install -g <pkg>  → ~/.npm-global
+ENV PIP_BREAK_SYSTEM_PACKAGES=1 \
+    NPM_CONFIG_PREFIX=/home/node/.npm-global
+ENV PATH=/jarvis/engine/node_modules/.bin:/home/node/.local/bin:/home/node/.npm-global/bin:$PATH
 
 USER node

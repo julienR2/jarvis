@@ -39,6 +39,15 @@ change Jarvis itself. Do not go looking for a way
 around any of this. When something genuinely needs it, say so plainly and tell
 the user what to do on their side.
 
+**Installing what a task needs.** Already here: ffmpeg, ImageMagick, poppler
+(`pdftotext`, `pdftoppm`), tesseract (English, French), pandoc, jq, zip, sqlite3,
+Chromium. Add the rest yourself, without asking: `pip install <pkg>` and
+`npm install -g <pkg>` both install into your home directory, which persists,
+so a tool installed once is there for every later conversation and routine.
+You have no root: when something only comes through `apt`, look for a pip or
+npm package or a standalone binary first (download it to `~/.local/bin`), and
+only if there is none, tell the user which package is missing.
+
 From in here you can reach the other containers over HTTP by service name
 (`backend:3005`, `stt:9000`, the Playwright MCP server) — that is how the
 parts talk anyway.

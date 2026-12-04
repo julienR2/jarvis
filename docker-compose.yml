@@ -119,6 +119,9 @@ services:
       - ./agent/rules:/jarvis/agent/rules:ro
       - ./agent/skills:/jarvis/agent/skills:ro
       - ./agent/data/engine:/run/jarvis:ro
+      # The agent's home: what it installs for itself (pip --user, npm -g,
+      # downloaded tools) stays across restarts and deploys.
+      - engine-home:/home/node
     tmpfs:
       - /jarvis/agent/data
     depends_on:
@@ -312,6 +315,7 @@ volumes:
   # frontend's read-only — that is what lets the agent typecheck its own edits.
   backend-node-modules:
   frontend-node-modules:
+  engine-home:
   engine-node-modules:
   # The e2e runner's and the engine's again, for the deploy tool: the engine's
   # own are writable by the agent, so deploy never loads them.
