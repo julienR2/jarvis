@@ -54,6 +54,38 @@ Each connector has an `access`, set by the user in Settings → Connectors:
   Never try to find the value another way, and never ask the user to paste it
   into the chat: keeping it out of your reach is the whole point.
 
+### Masked secrets (the agent's sandbox)
+
+When Jarvis runs you in its sandbox, a connector whose secret can be masked
+comes back with `"access": "masked"`. Its secret fields carry no `value`, but a
+`variable`: the environment variable that already holds it — as a placeholder
+the sandbox's proxy swaps for the real value, only on requests to the
+connector's `hosts`. Use the variable exactly where the value would go (a
+header, a login body); printing it shows the placeholder, which is expected.
+
+- **Shell**: the loader below exports the other fields; the secret is already
+  in your environment under its variable — nothing to do.
+- **A script** (Python, Node) reading `/internal/connectors/<id>`: take each
+  masked field from the environment, so the script works in and out of the
+  sandbox:
+
+```python
+c = json.load(urlopen(req))            # GET /internal/connectors/<id>
+env = c["env"]
+for f in c["fields"]:
+    if f.get("variable"):
+        env.setdefault(f["key"], os.environ.get(f["variable"], ""))
+```
+
+```js
+const c = await (await fetch(url, { headers })).json()
+const env = c.env
+for (const f of c.fields) if (f.variable && !(f.key in env)) env[f.key] = process.env[f.variable] ?? ''
+```
+
+Over plain `http://`, substitution works for curl and Python but not for Node's
+`fetch`: in Node, use the service's `https://` address.
+
 ### Load its values into the shell
 
 Shell state does **not** persist between separate commands, so run this `eval`
