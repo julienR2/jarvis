@@ -27,6 +27,7 @@ import {
   type SDKUserMessage,
 } from '@anthropic-ai/claude-agent-sdk'
 import { z } from 'zod'
+import { AGENT_SANDBOX, sandboxEnv, sandboxSettings, type MaskedVar } from './agent-sandbox.js'
 import {
   type ClaudeEvent,
   WORKSPACE_DIR,
@@ -103,6 +104,7 @@ export interface Session {
   model?: string
   effort?: string
   envVars?: Record<string, string>
+  sandboxVars?: MaskedVar[]
   startedAt: number
   lastActivityAt: number
   // User texts written since spawn but not yet answered by a result — replayed
@@ -223,6 +225,8 @@ export interface EnsureOptions {
   model?: string
   effort?: string
   envVars?: Record<string, string>
+  // Masked connector secrets for the agent's sandbox (agent-sandbox.ts).
+  sandboxVars?: MaskedVar[]
   oneShot?: boolean
   // Respawn only: the replaced session's subscriber set, adopted by reference
   // so open SSE streams survive the swap (see ensureSession).
@@ -325,6 +329,7 @@ function createSession(opts: EnsureOptions): Session {
     model: opts.model,
     effort: opts.effort,
     envVars: opts.envVars,
+    sandboxVars: opts.sandboxVars,
     startedAt: Date.now(),
     lastActivityAt: Date.now(),
     unanswered: [],
@@ -491,7 +496,13 @@ function startQuery(sess: Session, resumeSessionId: string | null): void {
       // Inlined by the SDK as a second --mcp-config next to the file below;
       // the CLI merges every one it is given.
       mcpServers: { jarvis: jarvisServer(sess) },
-      ...(mcpConfig ? { extraArgs: { 'mcp-config': mcpConfig } } : {}),
+      // With the agent's sandbox on, its settings ride along in --settings,
+      // the one scope whose `mask` entries Claude Code honours and that the
+      // agent can't write.
+      extraArgs: {
+        ...(mcpConfig ? { 'mcp-config': mcpConfig } : {}),
+        ...(AGENT_SANDBOX ? { settings: JSON.stringify(sandboxSettings(sess.sandboxVars ?? [])) } : {}),
+      },
       env: {
         ...inheritedEnv,
         INTERNAL_SECRET: internalSecret() ?? inheritedEnv.INTERNAL_SECRET,
@@ -507,6 +518,7 @@ function startQuery(sess: Session, resumeSessionId: string | null): void {
         // the session key it would point at a conversation that never existed.
         JARVIS_CONVERSATION_ID: sess.conversationId,
         ...sess.envVars,
+        ...(AGENT_SANDBOX ? sandboxEnv(sess.sandboxVars ?? []) : {}),
       },
       stderr: (data) => {
         const text = data.trimEnd()

@@ -2,6 +2,14 @@ FROM node:25-slim
 
 RUN apt-get update && apt-get install -y curl git python3 make g++ && rm -rf /var/lib/apt/lists/*
 
+# The agent's sandbox (AGENT_SANDBOX=1): bubblewrap and socat are what Claude
+# Code's sandbox runs on. And what tasks reach for most, preinstalled, since a
+# sandboxed command can't apt-get: pip for Python packages (installed --user),
+# ffmpeg for audio and video.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      bubblewrap socat python3-pip python3-venv ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
+
 # Chromium for puppeteer-based skills. Installed from Debian rather than
 # letting puppeteer fetch its own: on aarch64 hosts Chrome-for-Testing
 # publishes no linux-arm64 build, so puppeteer's download resolves to a

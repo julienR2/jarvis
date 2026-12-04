@@ -13,6 +13,7 @@ import {
   type SessionEvent,
 } from './sessions.js'
 import { listCommands } from './commands.js'
+import type { MaskedVar } from './agent-sandbox.js'
 
 const PORT = parseInt(process.env.PORT || '3010')
 
@@ -43,10 +44,11 @@ app.post<{
     model?: string
     effort?: string
     envVars?: Record<string, string>
+    sandboxVars?: MaskedVar[]
     oneShot?: boolean
   }
 }>('/message', async (req, reply) => {
-  const { prompt, sessionId, conversationId, model, effort, envVars, oneShot } =
+  const { prompt, sessionId, conversationId, model, effort, envVars, sandboxVars, oneShot } =
     req.body || ({} as any)
 
   if (!prompt || !conversationId) {
@@ -66,6 +68,7 @@ app.post<{
     model,
     effort,
     envVars,
+    sandboxVars,
     oneShot,
   })
   const queued = sendUserMessage(sess, prompt)

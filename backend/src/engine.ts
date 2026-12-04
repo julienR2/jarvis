@@ -11,6 +11,7 @@
 import type { EffortLevel } from './types.js'
 import { config } from './config.js'
 import { defaultSubagentModel } from './models.js'
+import { sandboxVars } from './agent-sandbox.js'
 
 // The engine authenticates every request against the shared internal secret
 // (it runs arbitrary Claude prompts, so it must reject unknown callers).
@@ -83,6 +84,11 @@ export async function sendMessage(
       CLAUDE_CODE_SUBAGENT_MODEL: defaultSubagentModel(opts.model),
       ...opts.envVars,
     },
+    // With the agent's sandbox on: the connector secrets it may use without
+    // seeing them, each with the hosts it may go to (agent-sandbox.ts). Sent
+    // with every message, used when the engine spawns the CLI — every path
+    // that starts a session (chat, routines, titles, apps) comes through here.
+    sandboxVars: sandboxVars(),
   }
   const res = await fetch(`${ENGINE_URL}/message`, {
     method: 'POST',
