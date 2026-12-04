@@ -13,25 +13,8 @@ export function secureEquals(a: string, b: string): boolean {
   return timingSafeEqual(ab, bb)
 }
 
-/**
- * Whether a request may use the internal API: it carries the internal secret
- * (the engine, or an agent still running in the engine) or the agent token (an
- * agent in its sandbox, which sends it in the same header).
- */
+/** Whether a request carries the backend's internal secret — the agent's credential. */
 export function hasInternalSecret(req: { headers: Record<string, unknown> }): boolean {
-  return hasEngineSecret(req) || hasAgentToken(req)
-}
-
-/**
- * The internal secret itself, not the agent token. For what the agent must not
- * do even though it can call /internal: restart the backend, say.
- */
-export function hasEngineSecret(req: { headers: Record<string, unknown> }): boolean {
   const auth = req.headers['x-internal-secret']
   return typeof auth === 'string' && secureEquals(auth, config.internalSecret)
-}
-
-export function hasAgentToken(req: { headers: Record<string, unknown> }): boolean {
-  const auth = req.headers['x-internal-secret']
-  return typeof auth === 'string' && !!config.agentToken && secureEquals(auth, config.agentToken)
 }

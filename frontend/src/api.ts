@@ -273,10 +273,6 @@ export const api = {
       reply_to: replyTo ?? undefined,
     }),
 
-  /** Spawn the chat's agent session ahead of the message (best effort). */
-  warmConversation: (conversationId: string, model?: string, effort?: Effort) =>
-    request<{ state: string }>('POST', `/conversations/${conversationId}/warm`, { model, effort }),
-
   // App share link. The token is scoped to this conversation's app and carries
   // no account rights, unlike the session JWT these URLs used to embed.
   getAppToken: (conversationId: string) =>

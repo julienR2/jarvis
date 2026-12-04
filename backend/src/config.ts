@@ -4,8 +4,8 @@ import { readSecrets, writeSecrets } from './secrets.js'
 const DEFAULT_JWT_PLACEHOLDER = 'change-me-in-production'
 const DEFAULT_INTERNAL_PLACEHOLDER = 'internal'
 
-function loadOrGenerateSecrets(): { jwt: string; internal: string; agent: string } {
-  const stored = readSecrets() as Partial<{ jwt: string; internal: string; agent: string }>
+function loadOrGenerateSecrets(): { jwt: string; internal: string } {
+  const stored = readSecrets() as Partial<{ jwt: string; internal: string }>
 
   const envJwt = process.env.JWT_SECRET
   const envInternal = process.env.INTERNAL_SECRET
@@ -20,25 +20,19 @@ function loadOrGenerateSecrets(): { jwt: string; internal: string; agent: string
     stored.internal ??
     randomBytes(32).toString('hex')
 
-  // The agent's own credential for /internal when it runs in its sandbox: the
-  // same API minus what only the engine and the host should do (see
-  // security.ts). Never the internal secret, which also authenticates the
-  // backend to the engine.
-  const agent = stored.agent ?? randomBytes(32).toString('hex')
-
   // Set before writing: the engine's mirror (see secrets.ts) reads the
   // effective internal secret from here.
   process.env.JWT_SECRET = jwt
   process.env.INTERNAL_SECRET = internal
 
-  if (stored.jwt !== jwt || stored.internal !== internal || stored.agent !== agent) {
+  if (stored.jwt !== jwt || stored.internal !== internal) {
     // Merged, not replaced: the file also holds the OAuth token, gateway and
     // One keys, and the setup code.
-    writeSecrets({ ...stored, jwt, internal, agent })
+    writeSecrets({ ...stored, jwt, internal })
     console.log('[config] Secrets persisted')
   }
 
-  return { jwt, internal, agent }
+  return { jwt, internal }
 }
 
 const secrets = loadOrGenerateSecrets()
@@ -61,7 +55,6 @@ export const config = {
   trustProxy: parseTrustProxy(process.env.TRUST_PROXY),
   jwtSecret: secrets.jwt,
   internalSecret: secrets.internal,
-  agentToken: secrets.agent,
   dbPath: process.env.DB_PATH || '/jarvis/agent/data/jarvis.db',
   workspaceDir: process.env.WORKSPACE_DIR || '/jarvis/agent/workspace',
   claudeConfigDir: process.env.CLAUDE_CONFIG_DIR || '/jarvis/agent',

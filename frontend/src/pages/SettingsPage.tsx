@@ -5,7 +5,6 @@ import ContentLayout from '../components/ContentLayout'
 import ApiKeysPanel from '../components/ApiKeysPage'
 import { ShareSheetSettings } from '../components/ShareTargets'
 import { useTheme, type Preference } from '../hooks/useTheme'
-import { setChatDetail, useChatDetail, type ChatDetail } from '../lib/chatDetail'
 import { useNotifications } from '../hooks/useNotifications'
 import { reloadApp } from '../lib/reload'
 import { BASE_PATH } from '../base'
@@ -35,7 +34,6 @@ export default function SettingsPage() {
           <SectionTitle>Appearance &amp; behaviour</SectionTitle>
           <Card>
             <ThemeRow />
-            <ChatDetailRow />
             <NotificationsRow />
           </Card>
         </section>
@@ -117,35 +115,6 @@ function ThemeRow() {
             }`}
           >
             {t.label}
-          </button>
-        ))}
-      </div>
-    </Row>
-  )
-}
-
-const DETAILS: { id: ChatDetail; label: string }[] = [
-  { id: 'simple', label: 'Simple' },
-  { id: 'detailed', label: 'Detailed' },
-]
-
-/** Simple leaves out Jarvis's "let me check…" lines between steps; Detailed keeps every paragraph. */
-function ChatDetailRow() {
-  const detail = useChatDetail()
-  return (
-    <Row label='Chat detail' hint='Simple leaves out the "let me check…" lines between steps'>
-      <div className='flex rounded-lg border border-border bg-bg p-0.5' role='radiogroup' aria-label='Chat detail'>
-        {DETAILS.map((d) => (
-          <button
-            key={d.id}
-            role='radio'
-            aria-checked={detail === d.id}
-            onClick={() => setChatDetail(d.id)}
-            className={`px-2.5 py-1 text-xs rounded-md transition-colors ${
-              detail === d.id ? 'bg-surface text-text-primary shadow-sm font-medium' : 'text-text-muted hover:text-text-primary'
-            }`}
-          >
-            {d.label}
           </button>
         ))}
       </div>

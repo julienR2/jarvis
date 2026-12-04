@@ -35,8 +35,6 @@ interface Props {
   onCancel: () => void
   isProcessing: boolean
   conversationId?: string
-  /** Called as the person types (every change; throttle on the caller's side). */
-  onTyping?: () => void
   /** Whose draft this composer edits (lib/drafts). Defaults to the chat's
    *  id, so a chat and its Today card share one; with neither, the draft
    *  lasts as long as the composer. */
@@ -85,7 +83,7 @@ interface Props {
   routineKind?: 'cron' | 'webhook' | null
 }
 
-export default function ChatInput({ onSend, onSendNow, transcribing: transcribingElsewhere, onSendAudio, onCancel, isProcessing, conversationId, onTyping, draftKey, autoFocus, focusKey, placeholder, question, reviewInChat, compact, initialText, initialFiles, onInitialFilesConsumed, quote, onClearQuote, model, effort = 'default', onModelChange, onEffortChange, localOnly, onCreateRoutine, routineKind }: Props) {
+export default function ChatInput({ onSend, onSendNow, transcribing: transcribingElsewhere, onSendAudio, onCancel, isProcessing, conversationId, draftKey, autoFocus, focusKey, placeholder, question, reviewInChat, compact, initialText, initialFiles, onInitialFilesConsumed, quote, onClearQuote, model, effort = 'default', onModelChange, onEffortChange, localOnly, onCreateRoutine, routineKind }: Props) {
   const [ownKey] = useState(() => `tmp:${Math.random().toString(36).slice(2)}`)
   const key = draftKey ?? conversationId ?? ownKey
   const keyRef = useRef(key)
@@ -497,10 +495,7 @@ export default function ChatInput({ onSend, onSendNow, transcribing: transcribin
             <textarea
               ref={textareaRef}
               value={input}
-              onChange={(e) => {
-                setInput(e.target.value)
-                onTyping?.()
-              }}
+              onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
               onPaste={handlePaste}
               onFocus={() => setTimeout(() => textareaRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 300)}

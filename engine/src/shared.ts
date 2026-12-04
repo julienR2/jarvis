@@ -1,7 +1,6 @@
 // Event types, credentials and provider config shared by the engine's modules.
 
-import { existsSync, readFileSync } from 'fs'
-import { fileURLToPath } from 'url'
+import { readFileSync } from 'fs'
 import { timingSafeEqual } from 'crypto'
 
 /**
@@ -97,16 +96,6 @@ export function internalSecret(): string | undefined {
   }
 }
 
-// The sandboxed agent's credential for /internal: the backend's scoped agent
-// token, never the internal secret (see sandbox.ts and backend security.ts).
-export function agentToken(): string | undefined {
-  try {
-    return readCredentials().agent || undefined
-  } catch {
-    return undefined
-  }
-}
-
 // Provider config: which Anthropic-compatible endpoint the CLI talks to.
 // Stored in secrets.json (mirrored, see CREDENTIALS_PATH) and read fresh on every spawn (never cached), so
 // switching provider from the UI applies to the next turn with no restart.
@@ -145,14 +134,7 @@ export function oneMcpServer(): { command: string; args: string[]; env: Record<s
   try {
     const s = readCredentials()
     if (typeof s.oneApiKey !== 'string' || !s.oneApiKey || s.oneEnabled === false) return null
-    // Pinned in package.json and run from node_modules rather than `npx -y`,
-    // which asked the registry for the latest version on every spawn — in
-    // front of the session's first message — and kept an npm wrapper process
-    // (~50 MB) alive beside each server. npx stays as the fallback until the
-    // engine has installed the pin.
-    const entry = fileURLToPath(new URL('../node_modules/@withone/mcp/build/index.js', import.meta.url))
-    if (existsSync(entry)) return { command: process.execPath, args: [entry], env: { ONE_SECRET: s.oneApiKey } }
-    return { command: 'npx', args: ['-y', '@withone/mcp@2.3.1'], env: { ONE_SECRET: s.oneApiKey } }
+    return { command: 'npx', args: ['-y', '@withone/mcp'], env: { ONE_SECRET: s.oneApiKey } }
   } catch {
     return null
   }

@@ -8,7 +8,6 @@ import remarkGfm from 'remark-gfm'
 import { FileText, ChevronRight, Copy, Check, CheckCheck, Mail, Hash, Sparkles, PenLine, Repeat, Loader2 } from 'lucide-react'
 import DraftEnvelope, { type Envelope } from './DraftEnvelope'
 import { api, withMediaToken } from '../api'
-import { useChatDetail } from '../lib/chatDetail'
 import type { Message, Attachment, ReplyTo } from '../api'
 import type { Components, ExtraProps } from 'react-markdown'
 
@@ -331,37 +330,14 @@ export function liveStatus(msg: Message): { note: string | null; tool: string | 
   return { note: cycle.notes[cycle.notes.length - 1] ?? null, tool: cycle.tools[cycle.tools.length - 1] ?? null }
 }
 
-/**
- * A paragraph that only announced the steps after it — "Let me check the
- * calendar first." — rather than saying something the person needs. Simple
- * mode leaves these out. Deliberately narrow: it must be followed by steps
- * and be short, because a long paragraph before a tool call is often the
- * answer itself ("Here's the summary: … — saving it now"), and hiding that
- * would lose it.
- */
-const NARRATION_MAX = 280
-
-function isNarration(groups: ActivityGroup[], i: number): boolean {
-  const g = groups[i]
-  if (g.kind !== 'prose' || groups[i + 1]?.kind !== 'steps') return false
-  const text = g.text.trim()
-  return text.length <= NARRATION_MAX && !text.includes('\n\n') && !/```|^\s*[-*|#]/m.test(text)
-}
-
 function ActivityBubble({ msg, live, modelLabel, onMarkUnread, onThread }: Omit<Props, 'msg'> & { msg: Message }) {
   const groups = useMemo(
     () => buildGroups(parseActivityContent(msg.content).activityLines, msg.result),
     [msg.content, msg.result],
   )
-  const detail = useChatDetail()
   // Only the answer is drawn. What Jarvis is on shows by the loader below the
   // list while the turn runs (see liveStatus), and leaves no trace after.
-  const prose = groups.filter(
-    (g, i): g is Extract<ActivityGroup, { kind: 'prose' }> =>
-      // Only once the turn is over: while it runs, what he writes between
-      // steps is the progress the person is watching.
-      g.kind === 'prose' && (detail === 'detailed' || live || msg.result == null || !isNarration(groups, i)),
-  )
+  const prose = groups.filter((g) => g.kind === 'prose')
 
   if (!prose.length) return null
   return (

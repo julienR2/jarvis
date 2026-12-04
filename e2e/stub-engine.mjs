@@ -26,8 +26,6 @@ const ROUTES = [
   // Nothing to fork from: the thread starts fresh, as it would on a real
   // engine whose transcript is gone.
   [/^\/fork$/, { error: 'no such session' }, 404],
-  // The chat warms its session on open and on typing; nothing to spawn here.
-  [/^\/warm$/, { ok: true, state: 'started' }, 200],
   // A few of each kind, for the composer's `/` menu.
   [/^\/commands$/, {
     commands: [
