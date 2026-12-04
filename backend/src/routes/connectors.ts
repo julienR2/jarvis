@@ -82,6 +82,12 @@ export async function connectorRoutes(app: FastifyInstance) {
     // something the upstream service should ever see.
     const url = new URL(req.url as string, 'http://x')
     url.searchParams.delete('token')
+    // Some APIs take their key in the query string. Set last, like the header
+    // below, so a caller cannot put its own in its place.
+    if (conn.proxy.authQuery) {
+      const v = values[conn.proxy.authQuery.valueField]
+      if (v) url.searchParams.set(conn.proxy.authQuery.name, v)
+    }
     const qs = url.search
     const base = baseUrl.replace(/\/$/, '')
     const target = `${base}/${path}${qs}`

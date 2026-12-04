@@ -63,6 +63,12 @@ the folder to `apps-archive/` (recoverable) and turns the chat back into a plain
 - **Keep the folder light.** It is served whole, and archived whole on delete.
   Photos, videos and archives belong on the drive (CopyParty), loaded through the
   connector proxy below — not copied in by the hundred megabytes.
+- **Progress worth keeping** (scores, a save, settings that should follow the
+  person to their phone) goes to the app's saved state, not `localStorage`:
+  `fetch('state')` → `{ at, state }` (`state` is `null` until something is
+  saved), and `fetch('state', { method: 'PUT', headers: { 'Content-Type':
+  'application/json' }, body: JSON.stringify({ state }) })` replaces it. One
+  JSON value per app, 512 KB at most; the app's own link is its credential.
 - `localStorage` is shared with the Jarvis UI: prefix every key with the app's
   name (`todos-filter`, never `filter`), and **never read `token`** — that is
   the user's whole account session.

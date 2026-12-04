@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify'
-import { join, extname, sep } from 'path'
-import { mkdirSync, createReadStream, readFileSync, statSync } from 'fs'
+import { dirname, join, extname, sep } from 'path'
+import { mkdirSync, createReadStream, readFileSync, statSync, writeFileSync } from 'fs'
 import { resolveInside } from '../safe-path.js'
 import { config } from '../config.js'
 import { conversationForAppToken } from '../app-tokens.js'
@@ -43,6 +43,50 @@ function extractToken(req: any): string | null {
 export async function appRoutes(app: FastifyInstance) {
   const root = join(config.workspaceDir, 'apps')
   mkdirSync(root, { recursive: true })
+
+  // Saved state. Apps are static, but some accumulate progress worth keeping —
+  // a course's scores, a game's save — and localStorage loses it on another
+  // device or when site data is cleared. So: one small JSON blob per app,
+  // behind the same two ways in as its files. Kept beside the database, outside
+  // the served tree and out of the agent's reach, and capped so an app cannot
+  // fill the disk.
+  const stateDir = join(dirname(config.dbPath), 'app-state')
+  mkdirSync(stateDir, { recursive: true })
+  const MAX_STATE = 512 * 1024
+
+  async function authorised(req: any, slug: string): Promise<boolean> {
+    const token = extractToken(req)
+    if (!token) return false
+    if (conversationForAppToken(slug, token)) return true
+    try {
+      await app.jwt.verify(token)
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  // The slug reaches the filesystem: only what a conversation id is made of.
+  const stateFile = (slug: string) => (/^[A-Za-z0-9_-]+$/.test(slug) ? join(stateDir, `${slug}.json`) : null)
+
+  app.get<{ Params: { slug: string } }>('/:slug/state', async (req, reply) => {
+    const file = stateFile(req.params.slug)
+    if (!file || !(await authorised(req, req.params.slug))) return reply.code(404).send({ error: 'Not found' })
+    try {
+      return reply.type('application/json').send(readFileSync(file, 'utf8'))
+    } catch {
+      return { at: null, state: null } // nothing saved yet
+    }
+  })
+
+  app.put<{ Params: { slug: string } }>('/:slug/state', async (req, reply) => {
+    const file = stateFile(req.params.slug)
+    if (!file || !(await authorised(req, req.params.slug))) return reply.code(404).send({ error: 'Not found' })
+    const body = JSON.stringify({ at: new Date().toISOString(), state: (req.body as any)?.state ?? null })
+    if (Buffer.byteLength(body) > MAX_STATE) return reply.code(413).send({ error: 'State too large' })
+    writeFileSync(file, body)
+    return { ok: true }
+  })
 
   app.get('/*', async (req, reply) => {
     const token = extractToken(req)

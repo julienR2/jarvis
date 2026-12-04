@@ -25,6 +25,7 @@ export interface ConnectorProxy {
   // (prefix e.g. "Bearer ")
   authHeader?: { name: string; valueField: string; prefix?: string }
   cookieField?: { name: string; valueField: string } // cookie name + field key holding its value
+  authQuery?: { name: string; valueField: string }   // query parameter + field key holding its value (`?apiKey=`)
 }
 
 export interface Connector {
@@ -89,6 +90,9 @@ function normalizeProxy(p: ConnectorProxy): ConnectorProxy {
   }
   if (p.cookieField && key(p.cookieField.name) && key(p.cookieField.valueField)) {
     out.cookieField = { name: key(p.cookieField.name), valueField: key(p.cookieField.valueField) }
+  }
+  if (p.authQuery && key(p.authQuery.name) && key(p.authQuery.valueField)) {
+    out.authQuery = { name: key(p.authQuery.name), valueField: key(p.authQuery.valueField) }
   }
   return out
 }

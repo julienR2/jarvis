@@ -69,7 +69,7 @@ function assignKeys(rows: FieldRow[]): Map<number, string> {
   return out
 }
 
-type AuthMode = 'none' | 'header' | 'cookie'
+type AuthMode = 'none' | 'header' | 'cookie' | 'query'
 interface ProxyForm {
   enabled: boolean
   baseUid: number | null
@@ -77,6 +77,7 @@ interface ProxyForm {
   headerName: string
   prefix: string
   cookieName: string
+  queryName: string
   valueUid: number | null
 }
 
@@ -275,11 +276,12 @@ function ConnectorModal({
     return {
       enabled: !!p,
       baseUid: uidOf(p?.baseUrlField),
-      auth: p?.authHeader ? 'header' : p?.cookieField ? 'cookie' : 'header',
+      auth: p?.authHeader ? 'header' : p?.cookieField ? 'cookie' : p?.authQuery ? 'query' : 'header',
       headerName: p?.authHeader?.name ?? 'Authorization',
       prefix: p?.authHeader ? (p.authHeader.prefix ?? '') : 'Bearer ',
       cookieName: p?.cookieField?.name ?? '',
-      valueUid: uidOf(p?.authHeader?.valueField ?? p?.cookieField?.valueField),
+      queryName: p?.authQuery?.name ?? '',
+      valueUid: uidOf(p?.authHeader?.valueField ?? p?.cookieField?.valueField ?? p?.authQuery?.valueField),
     }
   })
   const [saving, setSaving] = useState(false)
@@ -315,6 +317,9 @@ function ConnectorModal({
       } else if (proxy.auth === 'cookie') {
         if (!valueKey || !proxy.cookieName.trim()) { setError('Pick the cookie name and the field holding the credential'); return }
         proxyPayload.cookieField = { name: proxy.cookieName.trim(), valueField: valueKey }
+      } else if (proxy.auth === 'query') {
+        if (!valueKey || !proxy.queryName.trim()) { setError('Pick the parameter name and the field holding the credential'); return }
+        proxyPayload.authQuery = { name: proxy.queryName.trim(), valueField: valueKey }
       }
     }
 
@@ -519,6 +524,7 @@ function AccessSection({
               options={[
                 { value: 'header' as AuthMode, label: 'A header' },
                 { value: 'cookie' as AuthMode, label: 'A cookie' },
+                { value: 'query' as AuthMode, label: 'A URL parameter' },
                 { value: 'none' as AuthMode, label: 'Nothing' },
               ]}
             />
@@ -531,6 +537,9 @@ function AccessSection({
           )}
           {proxy.auth === 'cookie' && (
             <input value={proxy.cookieName} onChange={(e) => setProxy({ ...proxy, cookieName: e.target.value })} placeholder='Cookie name' aria-label='Cookie name' className={input} />
+          )}
+          {proxy.auth === 'query' && (
+            <input value={proxy.queryName} onChange={(e) => setProxy({ ...proxy, queryName: e.target.value })} placeholder='Parameter name, e.g. apiKey' aria-label='Parameter name' className={input} />
           )}
           {proxy.auth !== 'none' && (
             <div>

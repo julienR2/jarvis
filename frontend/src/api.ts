@@ -1096,6 +1096,7 @@ export interface ConnectorProxy {
   baseUrlField: string
   authHeader?: { name: string; valueField: string; prefix?: string }
   cookieField?: { name: string; valueField: string }
+  authQuery?: { name: string; valueField: string }
 }
 
 // List view: fields carry no values.
