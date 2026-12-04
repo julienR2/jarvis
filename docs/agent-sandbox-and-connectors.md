@@ -105,7 +105,7 @@ it is there for everyone.
 |---|---|---|
 | **Key or token in a header / cookie / basic auth / body** | placeholder swapped by the proxy toward the connector's hosts | GitHub, Slack, Linear, Notion, ElevenLabs, most REST APIs with a key; Copyparty (cookie); PocketBase (password in the login body) |
 | **OAuth through a broker** | the broker (One today; Nango or similar) holds and refreshes the tokens; the agent calls the broker's tools or proxy | Google Calendar, Gmail, Google Docs… |
-| **Jarvis adapter** | code on the trusted side, narrow tools that return data | non-Gmail mailboxes over IMAP/SMTP, a crypto exchange (signs each request), an open-banking API (signs a token with a private key) |
+| **Values** (open) | the agent's own code with the secret, helpers for the network | mailboxes over IMAP/SMTP, a crypto exchange (signs each request), an open-banking API (signs a token with a private key) |
 | **Website login** | see 5. | a school portal, a booking site, a bank's website |
 
 Moving Google and mail to a broker also fits a multi-person Jarvis better: the
@@ -121,14 +121,21 @@ a broker, or in a Jarvis adapter.
 Per-connector settings: its hosts, whether routines (crons, webhooks) may use
 it or only conversations a person started, and whether apps may use it.
 
-### 4. Mail
+### 4. Mail — decided: open
 
-Reading, searching and drafting are tools on the trusted side (a broker for
-Gmail, an adapter for the rest). **Sending is a draft until a person presses
-Send** — the review card Jarvis already has (`review_text`) is the start of
-that. The recipients shown are the ones the server computed: Reply-To is
-attacker-controlled. Untrusted incoming mail is read by a run without write
-tools.
+No mail adapter. Anyone should be able to say "connect to my mail server" and
+have it work, so the agent writes its own IMAP/SMTP code with the mailbox's
+values (`access: "values"` — a proxy can't see inside IMAP or SMTP to mask
+them). The platform only removes the friction: in the sandbox, the web proxy
+decrypts and only carries web requests, so raw TCP goes through its SOCKS
+side, and `connectors/sandbox_net.py` gives drop-in `IMAP4_SSL`, `SMTP`,
+`SMTP_SSL` and `create_connection` that use it (a no-op elsewhere). Tested:
+IMAP and SMTP logins to Gmail from the sandbox.
+
+What a strict adapter would add — the password out of reach, sending behind
+an approval — comes later from a broker that carries mail, not from code of
+our own. Sending still deserves the person's eyes; the draft card is how the
+agent asks.
 
 ### 5. Browser and website logins
 
@@ -200,12 +207,17 @@ The core is cheap and pays at once: Claude Code's sandbox and masking are
 built in, transparent for most skills, and keep the long-lived keys (GitHub,
 the API keys) out of reach. The rest is staged by need, not built upfront:
 
-1. Sandbox + masking for header and body secrets — done on staging.
-2. Mail adapter — when the mailboxes matter enough (they are the most exposed:
-   untrusted content comes in through them).
-3. Secret card — before inviting people who aren't the developer.
-4. Catalogue through a broker — with several people.
-5. Website logins by name, own proxy — only if a real need shows up.
+1. Sandbox + masking for header and body secrets, helpers for what the
+   sandbox's proxy doesn't carry by itself (Chromium, mail) — done on staging.
+2. Secret card — before inviting people who aren't the developer.
+3. Catalogue through a broker — with several people; it also takes mail and
+   OAuth services out of "values".
+4. Website logins by name, own proxy — only if a real need shows up.
+
+The rule for each area: pick a side. Open (the agent writes its own code with
+the credential; the platform adds helpers and docs) unless a mistake is costly
+and a strict path is cheap — then strict, and only strict. Mail and website
+logins are open; header and body secrets are strict (masked).
 
 ## Plan
 
