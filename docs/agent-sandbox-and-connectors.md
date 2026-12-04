@@ -224,6 +224,35 @@ namespaces: `allowNestedUserNamespaces`), what the tools other than Bash do
 (MCP servers and hooks run unsandboxed), and the proxy's behaviour on large
 uploads and streaming.
 
+### On a copy of the main instance (staging, 2026-12-04)
+
+`AGENT_SANDBOX=1` on a staging instance with a copy of the main instance's data
+(routines paused, run by hand):
+
+- **Masked**: connectors whose secret goes as-is to known hosts — GitHub,
+  Slack, Linear, Notion, ElevenLabs, ImageRouter, Immich, Fathom, Brevo,
+  PostHog, Lunch Money, and the self-hosted ones (PocketBase, Copyparty, WAHA).
+  Still readable: mailboxes, website logins, connectors that sign, and two
+  whose host isn't known.
+- **What substitutes where**:
+  - HTTPS: everywhere (curl, Python, Node with `NODE_USE_ENV_PROXY=1`).
+  - Plain HTTP: needs `allowPlaintextInject` (on — the stack's own networks),
+    and then works for curl and Python but **not Node**: Node's fetch sends
+    plain HTTP through the proxy as a CONNECT tunnel, which isn't rewritten.
+    So the internal secret stays readable, and self-hosted connectors should
+    point at their `https://` address where they have one.
+  - Basic auth: never (the value is base64-encoded). `git push` therefore
+    can't use a masked token; the GitHub skill pushes through the API instead
+    (`gh_push.py`: one commit per folder, branches for PRs, Pages), tested with
+    a real token.
+- **Scripts that read a secret from `/internal`** stop finding it: they must
+  read the environment variable. The agent fixed one of them itself from the
+  note `/internal` now returns; the thermometer's was fixed by hand. Each one
+  is a step of the migration.
+- **Routines**: the thermometer refresh and the gallery sync gave the same
+  results as on the main instance; the finance refresh synced its bank and
+  rebuilt the dashboard.
+
 ## What the first attempt taught us
 
 A first version (sandbox under gVisor, a gateway for the LLM key, One run
