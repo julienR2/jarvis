@@ -8,7 +8,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import { getDb, uuid, normalizeEffort } from '../db.js'
 import { processMessage, type Attachment } from './conversations.js'
-import { getAllConnectors, getConnector } from '../connectors.js'
+import { agentUpdateConnector, getAllConnectors, getConnector, type AgentConnectorInput } from '../connectors.js'
 import { listOneConnections, oneActive } from '../one.js'
 import { archiveAppDir } from '../app-archive.js'
 import { schedule, rescheduleAll, fireCron } from '../crons.js'
@@ -890,4 +890,27 @@ export async function internalRoutes(app: FastifyInstance) {
         : {}),
     }
   })
+  // PATCH /connectors/:id — the agent adds or changes a field, or sets the
+  // proxy, on a connector whose values it already reads (agentUpdateConnector).
+  // Hidden or masked values: refused — that connector is the person's to change.
+  app.patch<{ Params: { id: string } }>('/connectors/:id', async (req, reply) => {
+    if (!checkSecret(req, reply)) return
+    const conn = getConnector(req.params.id)
+    if (!conn) return reply.code(404).send({ error: 'Unknown connector' })
+    if (AGENT_SANDBOX && [...maskedVars().keys()].some((k) => k.startsWith(`${conn.id}/`))) {
+      return reply.code(403).send({ error: 'This connector\'s secrets are masked: only the user changes it, in Settings → Connectors.' })
+    }
+    try {
+      const updated = agentUpdateConnector(conn.id, (req.body ?? {}) as AgentConnectorInput)!
+      console.log(`[internal] connector "${conn.id}" changed by the agent`)
+      return {
+        id: updated.id,
+        fields: updated.fields.map(({ key, label }) => ({ key, label })),
+        proxy: updated.proxy ?? null,
+      }
+    } catch (err: any) {
+      return reply.code(conn.hideValues ? 403 : 400).send({ error: err?.message ?? 'Invalid change' })
+    }
+  })
+
 }

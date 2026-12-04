@@ -173,6 +173,57 @@ export function updateConnector(id: string, input: ConnectorInput): Connector | 
   return getConnector(id)!
 }
 
+/** What the agent may change on a connector whose values it already reads. */
+export interface AgentConnectorInput {
+  /** Added, or matched to an existing field by `key` and changed. Nothing is removed. */
+  fields?: Array<{ key?: string; label?: string; value?: string; type?: ConnectorField['type'] }>
+  proxy?: ConnectorProxy | null
+}
+
+/**
+ * A change the agent makes itself (PATCH /internal/connectors/:id): a field
+ * added or given a new value, the proxy set or removed. Only on a connector
+ * it can already read in full — there it holds every value, so nothing new
+ * comes within its reach. One whose values are hidden is the person's to
+ * change: a proxy pointed elsewhere would carry the secret there. Name, icon,
+ * and whether the values are hidden stay the person's too.
+ */
+export function agentUpdateConnector(id: string, input: AgentConnectorInput): Connector | null {
+  const existing = getConnector(id)
+  if (!existing) return null
+  if (existing.hideValues) throw new Error('This connector hides its values from you: only the user changes it, in Settings → Connectors.')
+
+  const fields = existing.fields.map((f) => ({ ...f }))
+  for (const f of input.fields ?? []) {
+    const key = f.key?.trim().toUpperCase()
+    const current = key ? fields.find((x) => x.key === key) : undefined
+    if (current) {
+      if (typeof f.value === 'string') current.value = f.value.trim()
+      if (f.label?.trim()) current.label = f.label.trim()
+      if (f.type) current.type = f.type
+    } else {
+      if (!f.label?.trim()) throw new Error('A new field needs a label.')
+      fields.push({ key: key ?? '', label: f.label.trim(), value: (f.value ?? '').trim(), type: f.type })
+    }
+  }
+  const merged = normalizeFields(fields)
+  const keys = new Set(merged.map((f) => f.key))
+  if (keys.size !== merged.length) throw new Error('Two fields would share a key.')
+
+  let proxy: ConnectorProxy | null | undefined
+  if (input.proxy !== undefined) {
+    proxy = input.proxy ? normalizeProxy(input.proxy) : null
+    if (proxy) {
+      const named = [proxy.baseUrlField, proxy.authHeader?.valueField, proxy.cookieField?.valueField, proxy.authQuery?.valueField]
+      const missing = named.filter((k): k is string => k !== undefined && !keys.has(k))
+      if (!proxy.baseUrlField || missing.length) {
+        throw new Error(`The proxy names a field that is not there: ${missing.join(', ') || 'baseUrlField'}. Fields: ${[...keys].join(', ')}.`)
+      }
+    }
+  }
+  return updateConnector(id, { fields: merged, proxy })
+}
+
 export function deleteConnector(id: string): boolean {
   return getDb().prepare('DELETE FROM connectors WHERE id = ?').run(id).changes > 0
 }

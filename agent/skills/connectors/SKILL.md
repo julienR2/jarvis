@@ -196,9 +196,53 @@ Through the UI: **Settings → Connectors → Add connector** — name it, pick 
 same modal. The machine key for each field is derived from its label
 automatically; existing keys are preserved.
 
-You cannot do it yourself: `/api/connectors` needs a user session, which you
-never hold. When a service needs credentials that aren't there, tell the user
-exactly which fields to add (labels and where to find the values).
+**Creating** a connector is the user's: `/api/connectors` needs a user session,
+which you never hold. When a service needs credentials that aren't there, tell
+the user exactly which fields to add (labels and where to find the values).
+
+**Changing** one you can do yourself, when its `access` is `values` — you
+already read everything it holds. Add a field, give one a new value, set or
+remove its proxy:
+
+```bash
+curl -s -X PATCH -H "X-Internal-Secret: $INTERNAL_SECRET" -H "Content-Type: application/json" \
+  "$BACKEND_URL/internal/connectors/<id>" -d '{
+    "fields": [{ "label": "API token", "value": "…", "type": "password" }],
+    "proxy": { "baseUrlField": "SERVICE_URL",
+               "authHeader": { "name": "Authorization", "valueField": "API_TOKEN", "prefix": "Bearer " } }
+  }'
+```
+
+- `fields`: one with the `key` of an existing field changes it (`value`,
+  `label`, `type`); one without is added, its key derived from the label
+  (`API token` → `API_TOKEN`). Fields you don't list stay; none is removed.
+- `proxy`: `baseUrlField`, and one of `authHeader` (`prefix` optional — leave
+  it out when the service wants the token alone), `cookieField`
+  (`name`, `valueField`) or `authQuery` (`name`, `valueField`). `null` removes
+  it. Every field it names must exist.
+- The answer lists the field keys and the proxy as saved.
+
+**Do it, don't hand it over.** When what you are building needs such a change
+— an app that has to reach the service, a token the service can issue to you
+with the access you already hold — make it yourself, as part of the work. Do
+not stop to ask the user to open Settings, and do not ask them to choose
+between kinds of tokens or accounts: most people cannot tell what a proxy or a
+superuser is, and should not have to. Decide as a careful administrator would:
+
+- A proxy opens the service to apps (they call it with their own token), so
+  give it the **narrowest credential that does the job** — a read-only
+  account or token limited to what the app shows, created by you on the
+  service if it lets you, rather than the admin one.
+- Prefer what can be undone (a new account, a new read rule, a new field) to
+  what cannot; leave existing fields and accounts as they are.
+- Afterwards say it in one plain sentence, without the machinery: "The
+  dashboard now reads the thermometers directly; I gave it a read-only access
+  to those two tables." The details only if asked.
+
+Ask first only when the change cannot be undone, gives an app more than
+read access, or needs something you cannot get yourself (a key only the user
+can create — then say exactly where to click, in their words). Refused (403) for a connector whose `access` is `proxy` or
+`masked`: that one only the user changes, in Settings → Connectors.
 
 There is **no hardcoded connector catalog** — every connector is just a DB row.
 
