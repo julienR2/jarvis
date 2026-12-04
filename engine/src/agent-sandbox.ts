@@ -13,6 +13,14 @@
 
 export const AGENT_SANDBOX = process.env.AGENT_SANDBOX === '1'
 
+function hostOf(url: string | undefined): string | null {
+  try {
+    return url ? new URL(url).hostname : null
+  } catch {
+    return null
+  }
+}
+
 export interface MaskedVar {
   name: string
   value: string
@@ -24,14 +32,14 @@ export interface MaskedVar {
  * scope the agent can't write: `mask` entries are only honoured from there).
  */
 export function sandboxSettings(masked: MaskedVar[]): Record<string, unknown> {
+  const backend = hostOf(process.env.BACKEND_URL)
   const envVars: Record<string, unknown>[] = [
     // The CLI's own credentials: never a command's business.
     { name: 'CLAUDE_CODE_OAUTH_TOKEN', mode: 'deny' },
     { name: 'ANTHROPIC_AUTH_TOKEN', mode: 'deny' },
     { name: 'ANTHROPIC_API_KEY', mode: 'deny' },
-    // INTERNAL_SECRET stays readable: the backend is reached over plain HTTP,
-    // where the proxy doesn't substitute (it only rewrites what it decrypts),
-    // and /internal is not exposed beyond the stack's own networks.
+    // The backend's /internal API: only toward the backend.
+    ...(backend ? [{ name: 'INTERNAL_SECRET', mode: 'mask', injectHosts: [backend] }] : []),
     // Image and video generation through OpenRouter (media skill).
     { name: 'OPENROUTER_API_KEY', mode: 'mask', injectHosts: ['openrouter.ai'] },
     ...masked.map((m) => ({ name: m.name, mode: 'mask', injectHosts: m.hosts })),
@@ -60,7 +68,13 @@ export function sandboxSettings(masked: MaskedVar[]): Record<string, unknown> {
         // (with One's key) for the CLI: not for commands to read.
         denyRead: ['/run/jarvis', '/tmp/jarvis-mcp-one.json'],
       },
-      credentials: { envVars },
+      credentials: {
+        envVars,
+        // Substitute on plain HTTP too: the backend and self-hosted services
+        // are reached by container name on the stack's Docker networks, never
+        // over the internet. Still bound to each secret's own hosts.
+        allowPlaintextInject: true,
+      },
     },
     // The file tools run outside the sandbox: keep them off the credentials
     // and off other processes' environments.

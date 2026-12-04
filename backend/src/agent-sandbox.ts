@@ -7,11 +7,10 @@
 // which hosts they may go. The engine receives the list with each message and
 // uses it when it spawns the CLI.
 //
-// A connector is masked when its secrets are sent as-is over HTTPS to hosts we
-// know: an API key in a header, a password in a login body. HTTPS, not plain
-// HTTP: the proxy substitutes only inside traffic it decrypts, so a self-hosted
-// service reached as http://name:port can't be masked — point its connector at
-// its https:// address and it can. One whose secret is
+// A connector is masked when its secrets are sent as-is over HTTP(S) to hosts
+// we know: an API key in a header, a password in a login body. Plain HTTP too —
+// a self-hosted service reached by its container name on a Docker network (the
+// engine turns on the proxy's plaintext injection for that). One whose secret is
 // used to compute something (a signature, a JWT), or spoken in a protocol the
 // proxy doesn't read (IMAP, SMTP), or typed into a website, can't be: it stays
 // readable ("values") until an adapter or a broker takes it over.
@@ -62,8 +61,6 @@ export function connectorHosts(conn: Connector): string[] {
   for (const [re, list] of KNOWN_HOSTS) if (re.test(conn.id)) list.forEach((h) => hosts.add(h))
   for (const f of conn.fields) {
     if ((f.type ?? 'password') !== 'password' && URL_FIELD.test(f.key)) {
-      // Reached over plain HTTP: no substitution there, so not masked at all.
-      if (/^http:\/\//i.test(f.value.trim())) return []
       const h = hostOf(f.value)
       if (h) hosts.add(h)
     }
