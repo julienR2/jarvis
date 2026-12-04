@@ -122,9 +122,12 @@ def cmd_fetch(a):
             if not m.name.startswith(root) or m.name == root.rstrip("/"):
                 continue
             m.name = m.name[len(root):]
-            if m.issym() or m.islnk() or ".." in m.name.split("/"):
+            if m.issym() or m.islnk() or m.name.startswith("/") or ".." in m.name.split("/"):
                 continue
-            tar.extract(m, a.dir, filter="data")
+            try:
+                tar.extract(m, a.dir, filter="data")
+            except TypeError:  # Python without extraction filters; the checks above stand in
+                tar.extract(m, a.dir)
     print(f"{a.repo}@{ref} → {a.dir}")
 
 
