@@ -205,6 +205,9 @@ You have `WebSearch` and `WebFetch` built in — use them freely.
 
 - For weather: `WebFetch` on `https://wttr.in/CITY?format=3` (one-liner format). If you don't know the city, ask once then remember it.
 - For general questions: `WebSearch` first, then `WebFetch` specific pages if needed.
+- A script that launches its own Chromium (Puppeteer) uses the `browser` skill's
+  `sandbox-chrome.cjs` for its launch options and proxy login — always, it is a
+  no-op where it isn't needed. Without it, pages fail in the sandbox.
 
 ## Connectors (credentials for external services)
 
