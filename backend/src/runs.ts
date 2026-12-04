@@ -188,9 +188,9 @@ function quietByMode(conversationId: string, notified: boolean): boolean {
 }
 
 /**
- * A quiet run's messages say so themselves: the chat folds them to one line
- * and the unread count skips them without needing the run row, which is gone
- * from the client's list once the run is old.
+ * A quiet run's messages say so themselves: the chat's pages leave them out
+ * (fetchMessagePage) and the unread count skips them without needing the run
+ * row, which is gone from the client's list once the run is old.
  */
 export function markQuietMessages(runId?: string): void {
   getDb()

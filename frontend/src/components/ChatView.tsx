@@ -37,7 +37,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { createRoutine, routineOf, ROUTINE_CHANGED_EVENT, type Routine } from '../lib/routines'
 import { archiveDeadline, isActiveThread, isForeignRun, readThreadTabs, routineKindOf, saveThreadTabs, ThreadOpenerContext } from '../lib/threads'
 import SelectionReply from './SelectionReply'
-import { groupMessagesByDay, isFinishedReply, isQuietMessage } from '../lib/transcript'
+import { chatTranscript, groupMessagesByDay, isFinishedReply, isQuietMessage } from '../lib/transcript'
 import { answerFromComposer } from './AnswerCard'
 import ReviewCard from './ReviewCard'
 import { useOutbox, type Outgoing } from '../lib/outbox'
@@ -619,6 +619,11 @@ export default function ChatView({
   // Jarvis can change it too, which shows up through ROUTINE_CHANGED_EVENT.
   const threadOf = conv?.thread_of ?? null
   const [routine, setRoutine] = useState<Routine | null>(null)
+  const routineHome = !!routineKindOf(conv)
+  const transcript = useMemo(
+    () => chatTranscript(groupMessagesByDay(messages, unreadAnchor), runsById, routineHome),
+    [messages, unreadAnchor, runsById, routineHome],
+  )
   const reloadRoutine = useCallback(() => {
     if (!threadOf) return setRoutine(null)
     routineOf(threadOf).then(setRoutine).catch(() => setRoutine(null))
@@ -961,6 +966,7 @@ export default function ChatView({
   const threadsPill = isThread ? archiveButton : !shared && !embedded && conversationId && (messages.length > 0 || threads.length > 0) ? (
     <ThreadsPill
       threads={threads}
+      chatId={conversationId}
       activeId={openThreadId}
       onOpen={openThread}
       onNew={() => setNewThread({ convId: conversationId, quote: null })}
@@ -1144,9 +1150,14 @@ export default function ChatView({
                         <Loader2 size={16} className='animate-spin text-text-muted' />
                       </div>
                     )}
-                    {/* Every run shows: one with nothing to report folds to a
-                        line (RunBlock), it is never hidden. */}
-                    {groupMessagesByDay(messages, unreadAnchor).map((item) =>
+                    {/* A run with nothing to report is not in the transcript:
+                        it is read from the routine's log, behind its chip. */}
+                    {transcript.length === 0 && routineHome && loaded && !isProcessing && !outgoing && (
+                      <div className='py-10 text-center text-[13px] text-text-muted' data-testid='routine-empty'>
+                        Nothing to report so far. What each run did is under the routine, in the bar above.
+                      </div>
+                    )}
+                    {transcript.map((item) =>
                       item.type === 'separator' ? (
                         <DateSeparator key={item.key} label={item.label} />
                       ) : item.type === 'unread' ? (

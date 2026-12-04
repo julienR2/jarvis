@@ -88,21 +88,30 @@ test.describe('chat rendering', () => {
     await expect(page.getByText('Court booking opens')).toBeVisible()
   })
 
-  test('background runs with nothing to report fold to one line each, and unfold', async ({ page }) => {
+  test('background runs with nothing to report are not in the chat', async ({ page }) => {
     await openConversation(page, 'Activity steps')
     // The one that had something to say is a normal block…
     await expect(page.getByTestId('run-card').getByText('Filed under Projects.')).toBeVisible()
     await expect(page.getByTestId('run-card')).toHaveCount(1)
-    // …the three silent fires are one line each, never hidden: what they did is a click away.
-    const lines = page.getByTestId('quiet-run')
-    await expect(lines).toHaveCount(3)
-    await expect(lines.first()).toContainText('nothing to report')
-    await expect(lines.first()).toContainText('JavaScript Weekly')
-    await lines.first().click()
-    await expect(page.getByTestId('quiet-run')).toHaveCount(2)
-    await expect(page.getByTestId('run-card')).toHaveCount(2)
-    await page.getByTestId('run-card').getByRole('button', { name: 'nothing to report' }).click()
-    await expect(page.getByTestId('quiet-run')).toHaveCount(3)
+    // …the three silent fires leave no card and no line: they are in the routine's log.
+    await expect(page.getByTestId('quiet-run')).toHaveCount(0)
+    await expect(page.getByText(/nothing to report/)).toHaveCount(0)
+    await expect(page.getByText(/JavaScript Weekly/)).toHaveCount(0)
+  })
+
+  test('a routine that never had anything to say: an empty chat, its runs behind the chip', async ({ page }) => {
+    await openConversation(page, 'backup-check')
+    await expect(page.getByTestId('routine-empty')).toBeVisible()
+    await expect(page.getByTestId('quiet-run')).toHaveCount(0)
+    await page.locator('[data-testid="routine-chip"]:visible').click()
+    await page.getByTestId('routine-log').click()
+    const run = page.getByTestId('routine-runs').getByRole('button')
+    await expect(run).toHaveCount(1)
+    await expect(run).toContainText('Backup fine')
+    // Nothing to open in a chat: it unfolds where it is.
+    await run.click()
+    await expect(page.getByTestId('quiet-run-detail')).toContainText('Backup fine — 2.1 GB, 4 min.')
+    await expect(page).not.toHaveURL(/run=/)
   })
 
   test('the model picker lives in the input, not the ⋯ menu', async ({ page }) => {
@@ -133,18 +142,19 @@ test.describe('chat rendering', () => {
     await expect(page.getByTestId('routine-card').locator('visible=true').first().getByLabel('Prompt')).toHaveValue('Write the morning brief.')
   })
 
-  test('the # list holds every thread of the chat in one list — a routine with its mark — and the way to start one', async ({ page }) => {
+  test('the # list: the way to start a thread, and the chat\'s routines a link away — not rows to go through', async ({ page }) => {
     await openConversation(page, 'Morning brief')
     // Nothing about routines in the title bar while nothing runs.
     await expect(page.getByRole('main').getByTestId('runs-pill')).toHaveCount(0)
     await page.locator('[data-testid="threads-pill"]:visible').click()
     const popover = page.getByTestId('threads-popover')
     await expect(popover.getByRole('button', { name: 'New thread', exact: true })).toBeVisible()
-    await expect(popover.getByRole('button', { name: 'All routines' })).toBeVisible()
-    const row = popover.getByTestId('thread-row').filter({ hasText: 'morning-brief' })
-    await expect(row).toHaveCount(1)
-    await row.getByRole('button', { name: /^morning-brief/ }).click()
-    await expect(page).toHaveURL(/[?&]thread=/)
+    // A routine with nothing for you is no thread of the list…
+    await expect(popover.getByTestId('thread-row').filter({ hasText: 'morning-brief' })).toHaveCount(0)
+    // …it is one of the chat's routines.
+    await popover.getByTestId('threads-routines').click()
+    await expect(page).toHaveURL(/\/routines\?conversation_id=/)
+    await expect(page.getByTestId('routine-row').filter({ hasText: 'morning-brief' })).toBeVisible()
   })
 
   test('unread: the chat opens at the divider; the arrow leads back down and counts what is below', async ({ page }) => {

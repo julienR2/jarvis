@@ -904,7 +904,7 @@ export interface Run {
   ended_at: number | null
   result: string | null
   error: string | null
-  /** 1 = it ran and had nothing to report: no badge, and the chat folds it to one line. */
+  /** 1 = it ran and had nothing to report: no badge, and not in the chat — read from the routine's log. */
   quiet: number
   /** 1 = it waited on the person at some point; such a run is never quiet. */
   asked?: number

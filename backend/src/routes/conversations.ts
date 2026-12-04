@@ -176,6 +176,16 @@ function answerOnly(row: MessageRow): MessageRow {
   return { ...row, content: [...chunks, '[chunk] '].join('\n\n') }
 }
 
+// A message a run with nothing to report wrote (runs.ts stamps them).
+const QUIET_RUN_SQL = `(COALESCE(m.metadata, '') LIKE '%"quiet":true%' AND m.metadata LIKE '%"run_id"%')`
+
+/** A routine's own conversation: its runs are listed behind its chip, so the page may be empty. */
+function isRoutineHome(conversationId: string): boolean {
+  return !!getDb()
+    .prepare('SELECT 1 FROM crons WHERE thread_id = ? UNION ALL SELECT 1 FROM webhooks WHERE thread_id = ? LIMIT 1')
+    .get(conversationId, conversationId)
+}
+
 /**
  * The `limit` newest messages, returned oldest-first so the client can render
  * (and prepend) them without re-sorting. `before` is the `seq` of the oldest
@@ -184,25 +194,32 @@ function answerOnly(row: MessageRow): MessageRow {
  * Ordering keys on created_at then rowid: created_at only has second
  * resolution, so it can't order a burst of messages on its own, while rowid is
  * strict insertion order — which is why it, not created_at, is the cursor.
+ *
+ * A run with nothing to report is not part of the conversation: its messages
+ * are left out here, and the run is read from its routine's log instead. A
+ * schedule firing every half hour would otherwise bury the few runs that said
+ * something under pages of ones that did not. One exception: a conversation
+ * that is no routine's own and holds nothing else (a thread opened for one
+ * call, archived since) gets them, rather than a blank page over stored work.
  */
 export function fetchMessagePage(
   conversationId: string,
   limit: number,
   before?: number,
 ): { messages: MessageRow[]; has_more: boolean } {
-  // One row past the limit tells us whether an older page exists, no COUNT(*).
-  const rows = getDb()
-    .prepare(
-      `SELECT m.*, m.rowid AS seq FROM messages m
-        WHERE m.conversation_id = ?${before ? ' AND m.rowid < ?' : ''}
-        ORDER BY m.created_at DESC, m.rowid DESC
-        LIMIT ?`,
-    )
-    .all(
-      ...(before
-        ? [conversationId, before, limit + 1]
-        : [conversationId, limit + 1]),
-    ) as MessageRow[]
+  const page = (withQuiet: boolean) =>
+    getDb()
+      .prepare(
+        `SELECT m.*, m.rowid AS seq FROM messages m
+          WHERE m.conversation_id = ?${before ? ' AND m.rowid < ?' : ''}${withQuiet ? '' : ` AND NOT ${QUIET_RUN_SQL}`}
+          ORDER BY m.created_at DESC, m.rowid DESC
+          LIMIT ?`,
+      )
+      // One row past the limit tells us whether an older page exists, no COUNT(*).
+      .all(...(before ? [conversationId, before, limit + 1] : [conversationId, limit + 1])) as MessageRow[]
+
+  let rows = page(false)
+  if (rows.length === 0 && !before && !isRoutineHome(conversationId)) rows = page(true)
 
   const has_more = rows.length > limit
   if (has_more) rows.pop()

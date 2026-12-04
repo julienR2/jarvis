@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { AlertCircle, Check, ChevronRight, Clock, Copy, Link2, Loader2, MessageCircleQuestion, MessageSquare, MoreHorizontal, Plus, Settings2, Square, Trash2, X, Zap } from 'lucide-react'
+import { Check, ChevronRight, Clock, Copy, Link2, Loader2, MessageSquare, MoreHorizontal, Plus, Settings2, Trash2, X, Zap } from 'lucide-react'
 import { useShallow } from 'zustand/react/shallow'
 import { SidebarToggle } from '../components/ContentLayout'
 import NeedsYouCard from '../components/NeedsYouCard'
 import Popover from '../components/Popover'
+import RoutineRuns from '../components/RoutineRuns'
 import { Switch } from '../components/RoutineCard'
 import { listRoutines, routinePath, webhookUrl, type Routine } from '../lib/routines'
 import { api, pendingQuestionOf, type Conversation, type RunListItem } from '../api'
@@ -306,56 +307,4 @@ function RowMenu({ routine, copied, onRun, onCopy, onSettings, onDelete }: {
       </Popover>
     </>
   )
-}
-
-/**
- * A routine's latest runs, newest first. A row opens the thread at that run;
- * kept fresh by the app-wide runs nudge, so a run fired from here shows up.
- */
-function RoutineRuns({ sourceId }: { sourceId: string }) {
-  const navigate = useNavigate()
-  const [runs, setRuns] = useState<RunListItem[] | null>(null)
-  useEffect(() => {
-    let alive = true
-    const load = () => api.listRunsAll({ sourceId, limit: 15 }).then((r) => alive && setRuns(r)).catch(() => alive && setRuns((p) => p ?? []))
-    load()
-    window.addEventListener(RUNS_NUDGE_EVENT, load)
-    return () => { alive = false; window.removeEventListener(RUNS_NUDGE_EVENT, load) }
-  }, [sourceId])
-  if (runs === null) return <div className='mt-2 flex items-center gap-1.5 text-[11.5px] text-text-muted'><Loader2 size={11} className='animate-spin' /> Loading runs…</div>
-  if (runs.length === 0) return <div className='mt-2 text-[11.5px] text-text-muted'>No runs yet.</div>
-  return (
-    <div className='mt-2 flex flex-col border-l border-border pl-3' data-testid='routine-runs'>
-      {runs.map((run) => (
-        <button
-          key={run.id}
-          onClick={(e) => { e.stopPropagation(); navigate(`/c/${run.conversation_id}?run=${run.id}`) }}
-          title='Open its chat at this run'
-          className='flex min-w-0 items-center gap-2 rounded py-1 text-left text-[12px] text-text-secondary transition-colors hover:text-text-primary'
-        >
-          <RunStatusIcon run={run} />
-          <span className='shrink-0 tabular-nums text-text-muted'>{relative(run.started_at)}</span>
-          <span className={`truncate ${run.quiet ? 'text-text-muted' : ''}`}>
-            {run.status === 'running' ? 'running…' : run.status === 'needs_you' ? 'waiting for you' : firstLine(run.error ?? run.result ?? '') || run.status}
-          </span>
-        </button>
-      ))}
-    </div>
-  )
-}
-
-function RunStatusIcon({ run }: { run: RunListItem }) {
-  switch (run.status) {
-    case 'running':
-      return <Loader2 size={11} className='shrink-0 animate-spin text-accent' />
-    case 'needs_you':
-      return <MessageCircleQuestion size={11} className='shrink-0 text-warning' />
-    case 'error':
-    case 'interrupted':
-      return <AlertCircle size={11} className='shrink-0 text-danger' />
-    case 'stopped':
-      return <Square size={9} className='shrink-0 text-text-muted' />
-    default:
-      return <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${run.quiet ? 'bg-border' : 'bg-success'}`} />
-  }
 }

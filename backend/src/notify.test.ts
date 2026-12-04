@@ -9,6 +9,7 @@ import { getDb, initDb, uuid } from './db.js'
 import { handleNotifyCall, stripNotifyMarkers, takeAsk, type NotifyMode } from './notify.js'
 import { startRun, finishRun, setRunWaiting, runTrigger, listRuns } from './runs.js'
 import { initPush } from './push.js'
+import { fetchMessagePage } from './routes/conversations.js'
 
 initDb()
 initPush()
@@ -217,4 +218,33 @@ test('before the stamp: the message a webhook run opened with joins it at start-
   const quietLeft = getDb().prepare(`SELECT COUNT(*) AS n FROM messages WHERE conversation_id = ? AND metadata LIKE '%"quiet":true%'`).get(id) as { n: number }
   assert.equal(quietLeft.n, 0)
   assert.equal((getDb().prepare('SELECT metadata FROM messages WHERE id = ?').get(typed) as { metadata: string | null }).metadata, null)
+})
+
+test('a run with nothing to report is left out of the chat\'s pages — unless that leaves a blank page no routine owns', () => {
+  const write = (conversationId: string, text: string, quiet: boolean) => {
+    const run = runIn(conversationId)
+    getDb()
+      .prepare(`INSERT INTO messages (id, conversation_id, role, content, result, metadata) VALUES (?, ?, 'assistant', ?, ?, ?)`)
+      .run(uuid(), conversationId, text, text, JSON.stringify({ run_id: run.id, isolated: true }))
+    finishRun(run.id, 'done', { result: text, notified: !quiet })
+  }
+  const texts = (id: string) => fetchMessagePage(id, 50).messages.map((m) => m.result)
+
+  // Among other messages, the quiet ones go.
+  const mixed = chat('auto')
+  write(mixed, 'nothing new', true)
+  write(mixed, 'read this', false)
+  write(mixed, 'nothing new either', true)
+  assert.deepEqual(texts(mixed), ['read this'])
+
+  // A routine's own conversation may be empty: its runs are in its log.
+  const home = chat('auto')
+  getDb().prepare(`INSERT INTO crons (id, name, schedule, prompt, thread_id) VALUES (?, 'r', '0 * * * *', 'p', ?)`).run(uuid(), home)
+  write(home, 'nothing new', true)
+  assert.deepEqual(texts(home), [])
+
+  // Any other is not drawn blank over what it holds.
+  const single = chat('auto')
+  write(single, 'AR, nothing to do', true)
+  assert.deepEqual(texts(single), ['AR, nothing to do'])
 })

@@ -18,9 +18,10 @@ function markedSilent(msg: Message): boolean {
 }
 
 /**
- * A run with nothing to report prints nothing — no card, no line. Its
- * messages carry the mark once the run closes; the run row covers the moments
- * before the client has the stamped copy.
+ * Written by a run with nothing to report: not part of the conversation (the
+ * run is read from its routine's log). Its messages carry the mark once the
+ * run closes; the run row covers the moments before the client has the
+ * stamped copy.
  */
 export function isQuietMessage(msg: Message, runsById?: Map<string, Run>): boolean {
   const run = messageRun(msg)
@@ -46,7 +47,7 @@ export function isFinishedReply(msg: Message, runsById?: Map<string, Run>): bool
 export function dropQuietRuns(
   items: MessageItem[],
   runsById: Map<string, Run>,
-  /** Runs kept even when quiet: a routine's own, in its conversation — its record. */
+  /** Runs kept even when quiet: the one the page was opened at. */
   keep?: (runId: string) => boolean,
 ): MessageItem[] {
   const kept = items.filter((item) =>
@@ -139,4 +140,22 @@ export function formatDayLabel(date: Date): string {
   const diffDays = Math.floor((today.getTime() - date.getTime()) / 86_400_000)
   if (diffDays < 7) return date.toLocaleDateString([], { weekday: 'long' })
   return date.toLocaleDateString([], { month: 'short', day: 'numeric', year: date.getFullYear() !== today.getFullYear() ? 'numeric' : undefined })
+}
+
+/**
+ * The chat's own transcript: runs with nothing to report left out — the
+ * server leaves them out of the pages too (fetchMessagePage), this covers the
+ * ones that ran while the chat was open. A routine's own conversation may
+ * come out empty: its runs are behind its chip. Any other is never drawn
+ * blank over messages that exist — a thread opened for one call that had
+ * nothing to say shows that run, folded, rather than reading as lost work.
+ */
+export function chatTranscript(
+  items: MessageItem[],
+  runsById: Map<string, Run>,
+  routineHome: boolean,
+): MessageItem[] {
+  const kept = dropQuietRuns(items, runsById)
+  const isContent = (n: MessageItem) => n.type !== 'separator' && n.type !== 'unread'
+  return routineHome || kept.some(isContent) ? kept : items
 }

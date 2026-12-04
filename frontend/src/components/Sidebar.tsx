@@ -794,7 +794,8 @@ interface ChatThreads {
  * Which threads show under which chat. Every thread is listed under its
  * top-level chat, one level, however deep it sits. Listed: the open one, and
  * the ones with something for you (unread, a question waiting) — or all of
- * them, for a chat whose threads were unfolded. Put away, a thread shows only
+ * them, for a chat whose threads were unfolded, its routines' conversations
+ * aside (those are on the Routines page). Put away, a thread shows only
  * while open. A conversation whose parent is gone sits at the top.
  */
 function useNestedThreads(
@@ -820,9 +821,12 @@ function useNestedThreads(
     const root = rootOf(c)
     if (!root) continue
     const entry = out.get(root) ?? { shown: [], total: 0 }
-    if (!c.archived_at) entry.total++
+    // A routine's conversation is not a thread to go through: it is listed
+    // only with something for you, never for being there.
+    const listed = !c.archived_at && !routineKindOf(c)
+    if (listed) entry.total++
     const news = !c.archived_at && (c.unread_count > 0 || !!c.pending_question)
-    if (isOpen(c) || news || (!c.archived_at && unfolded.includes(root))) entry.shown.push(c)
+    if (isOpen(c) || news || (listed && unfolded.includes(root))) entry.shown.push(c)
     out.set(root, entry)
   }
   return out

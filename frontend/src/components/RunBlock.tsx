@@ -16,10 +16,11 @@ import MessageBubble from './MessageBubble'
  * `run` can be missing — the runs list is capped, so an old enough block
  * outlives its row. The block still renders from the messages alone.
  *
- * A run with nothing to report (no notify call, nothing asked) is not hidden:
- * it folds to one line — the routine, "nothing to report", the gist of what
- * it said — and unfolds to the whole run. Only the badge depends on whether
- * Jarvis judged it worth telling; what it did is always there to read.
+ * A run with nothing to report (no notify call, nothing asked) is not in the
+ * transcript at all — it is read from its routine's log (RoutineRuns). The one
+ * place it is drawn is a conversation that would otherwise be blank (a thread
+ * opened for a single call): there it folds to one line — "nothing to
+ * report", the gist of what it said — and unfolds to the whole run.
  */
 export default function RunBlock({
   runId,
@@ -35,7 +36,7 @@ export default function RunBlock({
 }: {
   runId: string
   run?: Run
-  /** It had nothing to report: drawn as one line until unfolded. */
+  /** It had nothing to report, and is shown all the same: one line until unfolded. */
   quiet?: boolean
   msgs: Message[]
   /** A turn is being written into this block right now. */

@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Check, Clock, Copy, Hash, Link2, Loader2, MessageSquare, MoreHorizontal, Trash2, Zap } from 'lucide-react'
+import { Check, ChevronRight, Clock, Copy, Hash, Link2, Loader2, MessageSquare, MoreHorizontal, Trash2, Zap } from 'lucide-react'
 import { useShallow } from 'zustand/react/shallow'
 import { api, type Conversation, type Effort } from '../api'
 import { useChatStore } from '../stores/chatStore'
-import { describeSchedule } from '../lib/runs'
+import { describeSchedule, relative } from '../lib/runs'
 import { updateRoutine, webhookUrl, type Routine, type RoutineKind } from '../lib/routines'
 import { isUnder } from '../lib/threads'
 import { buildSchedule, parseSchedule, type Schedule } from '../lib/schedule'
 import ModelSelector, { DEFAULT_EFFORT, useModelCatalogue } from './ModelSelector'
 import Popover from './Popover'
+import RoutineRuns from './RoutineRuns'
 import Select from './Select'
 import ScheduleFields from './ScheduleFields'
 
@@ -57,12 +58,15 @@ export function RoutineCard({
   thread,
   onChanged,
   compact,
+  onNavigate,
 }: {
   routine: Routine
   thread: Conversation
   onChanged: () => void
   /** In the title bar's popover: no outer margin. */
   compact?: boolean
+  /** A run of its log was opened in its chat. */
+  onNavigate?: () => void
 }) {
   const fallbackModel = useModelCatalogue().default
   const initial = useMemo(() => draftFrom(routine, fallbackModel), [routine, fallbackModel])
@@ -78,6 +82,7 @@ export function RoutineCard({
 
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [runsOpen, setRunsOpen] = useState(false)
   const set = (patch: Partial<Draft>) => {
     setError('')
     setDraft((d) => ({ ...d, ...patch }))
@@ -230,6 +235,26 @@ export function RoutineCard({
           </div>
         </div>
 
+        {/* Its log: every run, the ones with nothing to report included —
+            those are in no chat, only here. */}
+        <div className='mt-3 px-4'>
+          <button
+            type='button'
+            onClick={() => setRunsOpen((v) => !v)}
+            aria-expanded={runsOpen}
+            data-testid='routine-log'
+            className='inline-flex items-center gap-1 text-[11.5px] text-text-muted transition-colors hover:text-text-primary'
+          >
+            <ChevronRight size={11} className={`transition-transform ${runsOpen ? 'rotate-90' : ''}`} />
+            Runs · {routine.row.last_run ? `last ${relative(routine.row.last_run)}` : 'none yet'}
+          </button>
+          {runsOpen && (
+            <div className='max-h-64 overflow-y-auto'>
+              <RoutineRuns sourceId={routine.row.id} limit={30} onNavigate={onNavigate} />
+            </div>
+          )}
+        </div>
+
         {/* Actions. */}
         <div className='mt-2 flex items-center gap-2 border-t border-border/70 px-4 py-2.5'>
           <button type='button' onClick={fire} className='inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[12.5px] text-text-secondary hover:bg-surface2 hover:text-accent transition-colors'>
@@ -293,7 +318,7 @@ export function RoutineChip({ routine, thread, onChanged, defaultOpen }: {
         <span className='truncate'>{when}{r.enabled ? '' : ' · paused'}</span>
       </button>
       <Popover anchor={btnRef} open={open} onClose={() => setOpen(false)} className='w-[min(460px,calc(100vw-24px))] rounded-2xl border border-border bg-surface shadow-xl'>
-        <RoutineCard routine={routine} thread={thread} onChanged={onChanged} compact />
+        <RoutineCard routine={routine} thread={thread} onChanged={onChanged} compact onNavigate={() => setOpen(false)} />
       </Popover>
     </>
   )

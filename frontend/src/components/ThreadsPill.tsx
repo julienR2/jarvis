@@ -10,6 +10,8 @@ import Popover from './Popover'
 interface Props {
   /** The conversations under this chat: side chats and routines alike. */
   threads: Conversation[]
+  /** The chat they hang under. */
+  chatId?: string | null
   activeId: string | null
   onOpen: (id: string) => void
   onNew: () => void
@@ -19,17 +21,22 @@ interface Props {
 /**
  * A chat's threads, in its title bar: the way back to them without scrolling
  * to where they started. One list, most recent first — a side chat, or a
- * routine's conversation (its mark says which: a schedule, a webhook);
+ * routine's conversation when it has something for you (its mark says which:
+ * a schedule, a webhook); the chat's routines themselves are a link away;
  * archived, they fold under Archived until the Archive deletes them. Ends with the way to start one.
  */
-export default function ThreadsPill({ threads, activeId, onOpen, onNew, onArchive }: Props) {
+export default function ThreadsPill({ threads, chatId, activeId, onOpen, onNew, onArchive }: Props) {
   const [open, setOpen] = useState(false)
   const [showArchived, setShowArchived] = useState(false)
   const btnRef = useRef<HTMLButtonElement>(null)
   const navigate = useNavigate()
 
   const byRecent = (a: Conversation, b: Conversation) => b.updated_at - a.updated_at
-  const active = threads.filter((t) => isActiveThread(t)).sort(byRecent)
+  // A routine's conversation is listed with something for you (or while it is
+  // the one open); otherwise the routine is one of "Routines", below.
+  const routines = threads.filter((t) => isActiveThread(t) && routineKindOf(t))
+  const hasNews = (t: Conversation) => t.unread_count > 0 || !!t.pending_question || t.id === activeId
+  const active = threads.filter((t) => isActiveThread(t) && (!routineKindOf(t) || hasNews(t))).sort(byRecent)
   const archived = threads.filter((t) => !isActiveThread(t)).sort(byRecent)
   const unread = active.reduce((n, t) => n + (t.id === activeId ? 0 : t.unread_count), 0)
 
@@ -89,8 +96,12 @@ export default function ThreadsPill({ threads, activeId, onOpen, onNew, onArchiv
                 Archived ({archived.length}) <ChevronRight size={12} className={`transition-transform ${showArchived ? 'rotate-90' : ''}`} />
               </button>
             )}
-            <button onClick={() => { close(); navigate('/routines') }} className='ml-auto flex items-center gap-1 rounded-lg px-1.5 py-1.5 text-[11.5px] text-text-muted hover:bg-surface2 hover:text-text-primary'>
-              All routines <ChevronRight size={12} />
+            <button
+              onClick={() => { close(); navigate(routines.length && chatId ? `/routines?conversation_id=${chatId}` : '/routines') }}
+              data-testid='threads-routines'
+              className='ml-auto flex items-center gap-1 rounded-lg px-1.5 py-1.5 text-[11.5px] text-text-muted hover:bg-surface2 hover:text-text-primary'
+            >
+              {routines.length ? `Routines (${routines.length})` : 'All routines'} <ChevronRight size={12} />
             </button>
           </div>
           {showArchived && archived.map((t) => row(t, true))}
