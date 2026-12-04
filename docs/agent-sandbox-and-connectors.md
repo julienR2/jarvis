@@ -153,6 +153,60 @@ persistent context), asleep when unused.
   unless allowed per connector.
 - A log of what went through the proxy (placeholders only).
 
+### 7. Adding a connector without pasting the key into the chat
+
+People will paste keys into the chat; the right path has to be as easy.
+
+- **A secret card.** When a service needs credentials, the agent calls a tool
+  (`request_connector`: the service, the fields, where to get the key, the
+  hosts it goes to). The chat shows a card — a link to the key's page, a
+  password field, the hosts — and what's typed there goes straight to the
+  backend, which creates the connector, masked. The agent gets back the
+  variable's name, never the value. (MCP's URL-mode elicitation and
+  "authorization at tool-call time" in the auth brokers are the same idea.)
+- **A key pasted anyway.** The agent never retypes it: a tool tells the
+  backend "store the secret from message X as a connector"; the backend reads
+  it from the stored message, creates the connector, and masks the value in
+  the stored message. The model saw it once in that session; every later
+  session and routine goes through the masked connector.
+- **Hosts are confirmed by the person**, prefilled from a table of known
+  services — never decided by the agent alone, or a steered agent could bind a
+  key to a host it controls and the proxy would deliver it there.
+- **Later, a catalogue**: once a broker carries the OAuth side (One on a paid
+  plan, Nango, or our own), "connect me to X" offers the catalogue's services
+  first, and the card only for the rest.
+
+### 8. Skills, routines and scripts per person
+
+| | Written by | Lives in | Seen by |
+|---|---|---|---|
+| Built-in skills | Jarvis's code | the repo, read-only | everyone |
+| Personal skills | the person's agent (`/internal/skills`, which refuses built-ins) | the person's space | that person |
+| Routines, connectors, scripts, memory | the person's agent | the person's database and workspace | that person |
+
+A person never asks for a skill by name; their agent decides that a recurring
+task deserves a script, a skill or a routine, in their own space. Sharing one
+with others is an explicit later step ("publish", reviewed before it becomes
+built-in) — a skill is code and instructions that would run for them.
+
+Scripts are the person's, so moving an existing instance to the sandbox means
+migrating its old scripts (the agent does it from the hint `/internal` gives,
+or from a one-off instruction); a new person's agent writes them the right way
+from the start, from the skills.
+
+### Is it worth it?
+
+The core is cheap and pays at once: Claude Code's sandbox and masking are
+built in, transparent for most skills, and keep the long-lived keys (GitHub,
+the API keys) out of reach. The rest is staged by need, not built upfront:
+
+1. Sandbox + masking for header and body secrets — done on staging.
+2. Mail adapter — when the mailboxes matter enough (they are the most exposed:
+   untrusted content comes in through them).
+3. Secret card — before inviting people who aren't the developer.
+4. Catalogue through a broker — with several people.
+5. Website logins by name, own proxy — only if a real need shows up.
+
 ## Plan
 
 1. **Staging instance**: own clone, compose project and port; a copy of the
