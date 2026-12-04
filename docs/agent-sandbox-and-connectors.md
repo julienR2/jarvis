@@ -250,8 +250,14 @@ uploads and streaming.
   note `/internal` now returns; the thermometer's was fixed by hand. Each one
   is a step of the migration.
 - **Routines**: the thermometer refresh and the gallery sync gave the same
-  results as on the main instance; the finance refresh synced its bank and
-  rebuilt the dashboard.
+  results as on the main instance; the finance refresh synced its banks,
+  rebuilt the dashboard, and its Puppeteer crawl ran once Chromium went
+  through `browser/sandbox-chrome.cjs` (the proxy's login and the sandbox's
+  CA, which Chromium doesn't take from the environment; it also needs to
+  write its home directory and to open Unix sockets).
+- **Migration of scripts**, per script: read masked fields from the variable
+  `/internal` names (`connectors` skill), launch Chromium through the helper,
+  and point Node at `https://` addresses. Three scripts on the copy needed it.
 
 ## What the first attempt taught us
 
