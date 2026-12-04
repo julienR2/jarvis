@@ -86,6 +86,24 @@ for (const f of c.fields) if (f.variable && !(f.key in env)) env[f.key] = proces
 Over plain `http://`, substitution works for curl and Python but not for Node's
 `fetch`: in Node, use the service's `https://` address.
 
+### Mail and other non-web protocols
+
+In the sandbox, traffic leaves through a proxy that only carries web requests;
+IMAP, SMTP and other raw TCP go through its SOCKS side, which Python's
+`imaplib`/`smtplib` don't use by themselves. Use the drop-in classes from
+`sandbox_net.py` — they connect through SOCKS in the sandbox and directly
+everywhere else, so always use them:
+
+```python
+import sys; sys.path.insert(0, "/jarvis/agent/skills/connectors")
+from sandbox_net import IMAP4_SSL, SMTP, SMTP_SSL, create_connection
+```
+
+With curl: `curl ${FTP_PROXY:+--proxy "$FTP_PROXY"} --url "imaps://…"` (the
+sandbox advertises its SOCKS proxy as `FTP_PROXY`). Mailbox passwords are not
+masked — the proxy can't see inside IMAP or SMTP — so they come with
+`access: "values"`, as before.
+
 ### Load its values into the shell
 
 Shell state does **not** persist between separate commands, so run this `eval`

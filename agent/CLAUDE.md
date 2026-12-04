@@ -208,6 +208,9 @@ You have `WebSearch` and `WebFetch` built in — use them freely.
 - A script that launches its own Chromium (Puppeteer) uses the `browser` skill's
   `sandbox-chrome.cjs` for its launch options and proxy login — always, it is a
   no-op where it isn't needed. Without it, pages fail in the sandbox.
+- Code that speaks IMAP, SMTP or another non-web protocol connects through the
+  `connectors` skill's `sandbox_net.py` (drop-in `IMAP4_SSL`, `SMTP`, `SMTP_SSL`,
+  `create_connection`) — likewise always, likewise a no-op outside the sandbox.
 
 ## Connectors (credentials for external services)
 
