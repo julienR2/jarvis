@@ -170,22 +170,59 @@ persistent context), asleep when unused.
 
 ### Claude Code's credential masking in a container (2026-12-04)
 
-In a throwaway container built from the engine image plus `bubblewrap` and
-`socat`, with `enableWeakerNestedSandbox`:
+**It works.** In a throwaway container built from the engine image plus
+`bubblewrap` and `socat`, CLI 2.1.322, with this in `--settings`:
 
-- Docker's default seccomp profile stops bubblewrap from creating its
-  namespaces → needs `seccomp=unconfined` (or a profile allowing them).
-- Then the host's Ubuntu policy (`kernel.apparmor_restrict_unprivileged_userns
-  = 1`) lets the sandbox create user namespaces but grants no capabilities in
-  them, and the sandbox's seccomp step fails: `apply-seccomp: write
-  /proc/self/setgroups (nested userns is capability-restricted; caller must
-  provide CAP_SYS_ADMIN)`. `allowNestedUserNamespaces` doesn't change it.
-- Next step: an AppArmor profile for the agent's container only
-  (`flags=(unconfined)` + `userns`, Ubuntu's documented way to grant one program
-  user namespaces), loaded on the host — not the host-wide sysctl.
-- Still unknown: which variables the sandbox sets so that tools trust its
-  per-session CA under `tlsTerminate` (not documented), and whether bodies and
-  basic auth are substituted or only headers.
+```json
+"sandbox": {
+  "enabled": true, "failIfUnavailable": true,
+  "autoAllowBashIfSandboxed": true, "allowUnsandboxedCommands": false,
+  "enableWeakerNestedSandbox": true,
+  "network": { "tlsTerminate": {}, "allowedDomains": ["httpbin.org", "postman-echo.com"] },
+  "credentials": { "envVars": [
+    { "name": "TEST_TOKEN", "mode": "mask", "injectHosts": ["httpbin.org"] }
+  ] }
+}
+```
+
+| Check | Result |
+|---|---|
+| What the command sees (`echo $TEST_TOKEN`) | a sentinel, `fake_value_<uuid>` |
+| Header to the bound host (curl) | the real value arrives |
+| Header to an allowed but unbound host | the sentinel arrives — no leak |
+| Inside a JSON body (curl) | the real value arrives |
+| Python (`urllib`) | works, trusts the session CA by itself |
+| Node `fetch` | needs `NODE_USE_ENV_PROXY=1` (undici ignores the proxy otherwise); then works |
+| HTTP basic auth (`curl -u`, `git` with the token in the URL) | **not substituted** — the sentinel is base64-encoded inside the header. For git, send the token as a header instead (`http.extraHeader`) |
+
+What the container needed:
+
+- Docker's default seccomp profile blocks bubblewrap's namespaces →
+  `seccomp=unconfined` for now (a profile allowing just those calls would be
+  tighter).
+- The host's Ubuntu policy (`kernel.apparmor_restrict_unprivileged_userns = 1`)
+  grants no capabilities in an unconfined process's user namespaces, and the
+  host's own `bwrap` profile attaches to the container's `/usr/bin/bwrap` by
+  path and hands its children `unpriv_bwrap`, which denies them — so the
+  sandbox's nested seccomp step failed (`apply-seccomp: write
+  /proc/self/setgroups … CAP_SYS_ADMIN`). Fixed with an AppArmor profile for
+  the agent's container only, loaded on the host: Ubuntu's `bwrap` rights, with
+  every exec inheriting it (`allow ix /**`) so the host profile doesn't take
+  over. Containers opt in with `--security-opt apparmor=jarvis-agent-userns`.
+
+```
+profile jarvis-agent-userns flags=(attach_disconnected,mediate_deleted) {
+  allow capability, allow file rwlkm /{**,}, allow ix /**,
+  allow network, allow unix, allow ptrace, allow signal, allow mqueue,
+  allow io_uring, allow userns, allow mount, allow umount, allow pivot_root,
+  allow dbus,
+}
+```
+
+Still to check: Chromium inside the sandbox (its own sandbox needs nested user
+namespaces: `allowNestedUserNamespaces`), what the tools other than Bash do
+(MCP servers and hooks run unsandboxed), and the proxy's behaviour on large
+uploads and streaming.
 
 ## What the first attempt taught us
 
