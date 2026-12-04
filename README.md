@@ -20,9 +20,9 @@
   </picture>
 </p>
 
-Jarvis is a web chat interface backed by the [Claude Code CLI](https://docs.anthropic.com/en/docs/claude-code). What separates it from other chat wrappers: **the assistant has full read/write access to its own source code.** Ask it to add a feature, fix a bug, or build an integration — it edits the frontend and backend directly, and you review, commit, or revert every change through git.
+Jarvis is a web chat interface backed by the [Claude Code CLI](https://docs.anthropic.com/en/docs/claude-code). What separates it from other chat wrappers: **the assistant has a machine of its own, and makes itself useful there.** Ask it for something recurring and it sets up the routine; for a tool and it builds you a small app; for a service and it uses the connector — skills, routines, apps and memory are yours, and grow as you use it.
 
-The idea is less "deploy and use" and more "deploy and shape." You start with a general-purpose assistant and vibe-code it into something personal.
+The product itself stays fixed and reviewable: the assistant does not rewrite Jarvis. You shape it by talking to it, not by forking it.
 
 ## Why it's different
 
@@ -293,7 +293,7 @@ The point of Jarvis is that it adapts to you. A few ways in:
 
 **Write skills.** Skills are Markdown files in `agent/skills/<name>/SKILL.md`. Each describes a capability — when to use it, what tools to call, what APIs to hit. Claude reads the relevant skill automatically based on conversation context. You can also ask Claude to write skills for itself: "create a skill that queries my Notion database."
 
-**Self-edit through chat.** This is the big one. Ask Jarvis to change its own interface, add an API endpoint, or build a feature you want. It modifies the source directly and the container rebuilds; a banner appears when the new build is ready, and reloading picks it up. If something breaks, Settings → Code → Changed has discard and revert.
+**Change Jarvis itself from your editor.** The assistant does not edit its own source. Work on the repo with the tools you'd use for any project, then `docker compose run --rm deploy` typechecks, runs the e2e suite, builds and restarts.
 
 ## Stack
 

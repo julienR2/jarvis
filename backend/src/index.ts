@@ -324,8 +324,8 @@ ensureRoutineThreads()
 startCronScheduler()
 
 // ── Frontend build watcher ────────────────────────────────────────────────────
-// Tells open tabs when Jarvis has rebuilt its own UI, so a self-edit doesn't sit
-// invisible behind a stale bundle.
+// Tells open tabs when a deploy has put a new build in place, so they don't
+// keep running the old bundle.
 
 startFrontendWatch()
 

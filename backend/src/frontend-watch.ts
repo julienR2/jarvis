@@ -4,11 +4,9 @@ import { emitGlobalEvent } from './sse.js'
 
 // Watch the built frontend and tell open tabs when a new build lands.
 //
-// Jarvis edits its own frontend, but the container runs `vite build --watch`
-// behind `vite preview` — a production build, not a dev server. There is no HMR
-// and no websocket to the browser, so a self-edit is invisible until someone
-// reloads by hand. Without this the agent says "I've updated the interface"
-// and the user keeps staring at the old one.
+// The frontend container serves a production build behind `vite preview`, not
+// a dev server. There is no HMR and no websocket to the browser, so a deploy
+// is invisible to an open tab until someone reloads by hand.
 //
 // index.html is the signal: every build rewrites it with fresh hashed asset
 // URLs, so its content changing means there is genuinely something new to load.

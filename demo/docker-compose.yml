@@ -19,8 +19,6 @@
 #   • network    → its own; no DNS collision with the instance you're using
 #   • stt        → off; a second ASR model in RAM buys nothing for screenshots
 #
-# What read-only costs: the demo cannot commit, and cannot demo self-editing.
-# Screenshot that flow on your own instance, where you'd review the diff anyway.
 # Each service overrides its command to `npm ci` (see below) so the install
 # itself doesn't need to write. If something else ever refuses to run against
 # the mount, DEMO_SOURCE_MODE=rw is the escape hatch — and then the caveat

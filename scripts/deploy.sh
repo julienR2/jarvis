@@ -51,19 +51,6 @@ SHORT=$(git rev-parse --short HEAD)
 DIRTY_FILES=$(git status --porcelain | awk '{print $NF}')
 DIRTY=$(printf '%s' "$DIRTY_FILES" | grep -c . || true)
 
-# The agent can write frontend/src, and vite bundles whatever sits there — an
-# `api.js` beside `api.ts` wins the import. A file git ignores never shows in
-# the review; an untracked one is easy to miss. So frontend/src must hold
-# exactly what git tracks, even with --allow-dirty (which covers edits to
-# tracked files, the ones a review shows as a diff).
-STRAY_SRC=$(git status --porcelain --ignored --untracked-files=all -- frontend/src | grep -E '^(!!|\?\?)' || true)
-if [ -n "$STRAY_SRC" ]; then
-  echo "✗ files in frontend/src that git does not track — they would be bundled unreviewed:"
-  printf '%s\n' "$STRAY_SRC" | sed -E 's/^(!!|\?\?) /    /'
-  echo "  Look at them, then delete them, or commit them after review."
-  exit 1
-fi
-
 if [ "$DIRTY" -gt 0 ] && [ "$ALLOW_DIRTY" = 0 ]; then
   echo "✗ $DIRTY uncommitted change(s). Commit first, or pass --allow-dirty."
   printf '%s\n' "$DIRTY_FILES" | sed 's/^/    /'

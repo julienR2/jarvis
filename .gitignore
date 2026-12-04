@@ -1,5 +1,5 @@
-# Anchored: an unanchored pattern would also hide a node_modules the agent
-# plants inside frontend/src, where vite would resolve it first.
+# Anchored: an unanchored pattern would also hide a stray node_modules deeper
+# in a source tree (frontend/src, say), where vite would resolve it first.
 /node_modules/
 /*/node_modules/
 dist/

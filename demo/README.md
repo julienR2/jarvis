@@ -32,12 +32,8 @@ conversation, a mailbox, or a token that was never in it.
 
 ## Read-only source
 
-The demo mounts the repo `:ro`. A demo conversation asking Jarvis to *"change
-your interface"* gets a permission error instead of editing your working tree
-and rebuilding both stacks.
-
-It can still read the code and its diffs, it just cannot write or commit. So self-editing is the one flow you can't screenshot
-here; do that on your own instance, where you'd be reviewing the diff anyway.
+The demo mounts the repo `:ro`: nothing a demo conversation does can touch
+your working tree.
 
 The three services run `npm ci` here rather than the base `npm install`:
 install wants to rewrite `package-lock.json` and dies with `EROFS` against a

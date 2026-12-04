@@ -22,13 +22,12 @@ services:
       sh -c "mkdir -p /agent/data/engine /agent/workspace/apps /agent/workspace/uploads
       /repo/engine/node_modules /repo/backend/node_modules /repo/frontend/node_modules
       /repo/e2e/node_modules &&
-      chown -R 1000:1000 /agent/data /agent/workspace /e2e-engine /e2e-deploy /engine-deploy &&
+      chown -R 1000:1000 /agent/data /agent/workspace /e2e-deploy /engine-deploy &&
       chown 1000:1000 /repo/engine/node_modules /repo/backend/node_modules
       /repo/frontend/node_modules /repo/e2e/node_modules"
     volumes:
       - ./agent:/agent
       - ./:/repo
-      - engine-e2e-node-modules:/e2e-engine
       - deploy-e2e-node-modules:/e2e-deploy
       - deploy-engine-node-modules:/engine-deploy
     restart: 'no'
@@ -43,7 +42,7 @@ services:
     working_dir: /jarvis/backend
     # No file watcher: this is the instance you talk to, and a half-saved edit
     # used to take it down mid-conversation. Source on disk is inert until the
-    # `deploy` skill asks for a restart (POST /internal/restart), or the
+    # deploy tool asks for a restart (POST /internal/restart), or the
     # container is recreated.
     command: sh -c "npm install && npx tsx src/index.ts"
     volumes:
@@ -96,11 +95,9 @@ services:
   #                    (POST /internal/skills, see the `skills` skill), which
   #                    refuses to touch the ones the repo ships.
   #   engine/          read-only: the code running the agent.
-  #   frontend/src/    read-write, so it can still propose interface changes —
-  #                    inert until a person commits and deploys them from the
-  #                    host (docker compose run --rm deploy). The rest of
-  #                    frontend/, dist included, is read-only.
-  #   backend/ e2e/    read-only, for the throwaway stack e2e/shot.sh starts.
+  #
+  # Nothing else of the repo: the agent does not change Jarvis. The frontend,
+  # the backend and e2e/ are not mounted here.
   #
   # No .env either: it carries the JWT secret and the admin password, and any
   # process here can read the engine's environment. The engine's own
@@ -122,15 +119,6 @@ services:
       - ./agent/rules:/jarvis/agent/rules:ro
       - ./agent/skills:/jarvis/agent/skills:ro
       - ./agent/data/engine:/run/jarvis:ro
-      - ./frontend:/jarvis/frontend:ro
-      - ./frontend/src:/jarvis/frontend/src
-      # Each tree belongs to the service that installs it; read-only here, for
-      # typechecking and the throwaway stack.
-      - frontend-node-modules:/jarvis/frontend/node_modules:ro
-      - ./backend:/jarvis/backend:ro
-      - backend-node-modules:/jarvis/backend/node_modules:ro
-      - ./e2e:/jarvis/e2e:ro
-      - engine-e2e-node-modules:/jarvis/e2e/node_modules
     tmpfs:
       - /jarvis/agent/data
     depends_on:
@@ -143,8 +131,6 @@ services:
       PORT: 3010
       TZ: ${TZ:-UTC}
       CLAUDE_TELEMETRY: ${CLAUDE_TELEMETRY:-false}
-      # e2e/ is read-only here; the suite writes its artefacts there instead.
-      E2E_RESULTS_DIR: /tmp/e2e-results
     restart: unless-stopped
     logging: *default-logging
 
@@ -190,11 +176,11 @@ services:
     # (`vite: not found`) and a truncated native binary crash-looping.
     # Serves the production build in dist/ and nothing else. The build itself
     # runs here only when dist/ is missing (a fresh clone); afterwards the
-    # `deploy` skill builds from the engine and drops the result into dist/,
-    # index.html last, so preview never serves a torn bundle. No `--watch`:
-    # a source edit must not reach this instance until it is deployed.
-    # This container is root; the engine (which deploys) is uid 1000 — hence
-    # the chown, so what is built here can later be replaced from there.
+    # deploy tool builds and drops the result into dist/, index.html last, so
+    # preview never serves a torn bundle. No `--watch`: a source edit must not
+    # reach this instance until it is deployed.
+    # This container is root; the deploy tool is uid 1000 — hence the chown,
+    # so what is built here can later be replaced from there.
     command: sh -c "npm install && { [ -f dist/index.html ] || npx vite build; } && chown -R 1000:1000 dist && exec npm run preview -- --host"
     volumes:
       - ./frontend:/app
@@ -329,6 +315,5 @@ volumes:
   engine-node-modules:
   # The e2e runner's and the engine's again, for the deploy tool: the engine's
   # own are writable by the agent, so deploy never loads them.
-  engine-e2e-node-modules:
   deploy-e2e-node-modules:
   deploy-engine-node-modules:

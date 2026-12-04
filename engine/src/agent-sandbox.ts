@@ -60,10 +60,10 @@ export function sandboxSettings(masked: MaskedVar[]): Record<string, unknown> {
       },
       filesystem: {
         // Where skills write: the workspace and memory (under the agent's
-        // config dir), interface proposals, scratch — and the home directory,
+        // config dir), scratch — and the home directory,
         // where pip --user installs and Chromium keeps its profile and crash
         // database (it won't start without them).
-        allowWrite: ['/jarvis/agent', '/jarvis/frontend/src', '/tmp', process.env.HOME || '/home/node'],
+        allowWrite: ['/jarvis/agent', '/tmp', process.env.HOME || '/home/node'],
         // The engine's credentials mirror, and the One MCP config it writes
         // (with One's key) for the CLI: not for commands to read.
         denyRead: ['/run/jarvis', '/tmp/jarvis-mcp-one.json'],

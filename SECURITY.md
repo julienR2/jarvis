@@ -52,13 +52,12 @@ To let someone see a conversation, share a link — don't create them an account
   backend's `/internal` API.
 - **The agent can't change its own logic, or deploy.** The engine and backend
   source, the agent's CLAUDE.md, rules and settings are mounted read-only.
-  Skills change through an API that refuses the built-in ones. The agent may
-  edit `frontend/src`, which is inert until a person reviews, commits and
-  deploys it from the host (`docker compose run --rm deploy`). The deploy
-  refuses any file in `frontend/src` that git does not track, so nothing
-  reaches the bundle without showing up in the review, and it never runs
-  anything from a place the agent can write (its own `node_modules`, a fixed
-  `PATH`, no `.env`).
+  Skills change through an API that refuses the built-in ones. The rest of
+  Jarvis's source — interface and backend — is not mounted where the agent
+  runs. Code goes live only when a person deploys it from the host
+  (`docker compose run --rm deploy`), and the deploy never runs anything from
+  a place the agent can write (its own `node_modules`, a fixed `PATH`, no
+  `.env`).
 - **Files the agent writes are served without following its symlinks.** The
   engine and backend mount the same tree, but only the backend sees
   `agent/data`; a link planted in the workspace would otherwise resolve there.

@@ -2,12 +2,10 @@ import { useEffect, useState } from 'react'
 import { RefreshCw, X } from 'lucide-react'
 import { reloadApp } from '../lib/reload'
 
-// Shown when the backend reports that Jarvis rebuilt its own frontend.
+// Shown when the backend reports that a deploy put a new frontend build in place.
 //
 // The container serves a production build behind `vite preview`, so there is no
-// HMR: until the tab reloads it keeps running the old bundle. The agent saying
-// "I've updated the interface" is otherwise indistinguishable from nothing
-// happening, which is a confusing first impression of a self-editing assistant.
+// HMR: until the tab reloads it keeps running the old bundle.
 export const FRONTEND_UPDATED_EVENT = 'jarvis:frontend-updated'
 
 export default function UpdateBanner() {
