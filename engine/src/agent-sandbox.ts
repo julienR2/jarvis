@@ -13,14 +13,6 @@
 
 export const AGENT_SANDBOX = process.env.AGENT_SANDBOX === '1'
 
-function hostOf(url: string | undefined): string | null {
-  try {
-    return url ? new URL(url).hostname : null
-  } catch {
-    return null
-  }
-}
-
 export interface MaskedVar {
   name: string
   value: string
@@ -32,14 +24,16 @@ export interface MaskedVar {
  * scope the agent can't write: `mask` entries are only honoured from there).
  */
 export function sandboxSettings(masked: MaskedVar[]): Record<string, unknown> {
-  const backend = hostOf(process.env.BACKEND_URL)
   const envVars: Record<string, unknown>[] = [
     // The CLI's own credentials: never a command's business.
     { name: 'CLAUDE_CODE_OAUTH_TOKEN', mode: 'deny' },
     { name: 'ANTHROPIC_AUTH_TOKEN', mode: 'deny' },
     { name: 'ANTHROPIC_API_KEY', mode: 'deny' },
-    // The backend's /internal API: only toward the backend.
-    ...(backend ? [{ name: 'INTERNAL_SECRET', mode: 'mask', injectHosts: [backend] }] : []),
+    // INTERNAL_SECRET stays readable. The backend is reached over plain HTTP,
+    // and Node's fetch sends plain HTTP through the proxy as a CONNECT tunnel,
+    // which the proxy doesn't rewrite — so a masked secret would break every
+    // Node script that calls /internal. /internal is not exposed beyond the
+    // stack's networks, and hands out no masked connector's value.
     // Image and video generation through OpenRouter (media skill).
     { name: 'OPENROUTER_API_KEY', mode: 'mask', injectHosts: ['openrouter.ai'] },
     ...masked.map((m) => ({ name: m.name, mode: 'mask', injectHosts: m.hosts })),
