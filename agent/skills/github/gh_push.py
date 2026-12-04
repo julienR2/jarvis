@@ -86,9 +86,34 @@ def default_branch(repo) -> str:
     return call("GET", f"/repos/{repo}")["default_branch"]
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def tarball(repo, ref) -> bytes:
+    """The API answers with a redirect to a signed codeload.github.com URL.
+    Follow it WITHOUT the Authorization header: the URL carries its own token,
+    and in the sandbox the header holds a placeholder that is only filled in
+    for api.github.com — codeload would see the placeholder and refuse."""
+    req = urllib.request.Request(
+        f"{API}/repos/{repo}/tarball/{ref}",
+        headers={"Authorization": f"Bearer {token()}", "X-GitHub-Api-Version": "2022-11-28"},
+    )
+    try:
+        urllib.request.build_opener(_NoRedirect).open(req, timeout=60)
+        raise SystemExit(f"GET tarball {repo}@{ref}: no redirect")
+    except urllib.error.HTTPError as e:
+        location = e.headers.get("Location")
+        if e.code not in (301, 302, 303, 307, 308) or not location:
+            raise SystemExit(f"GET tarball {repo}@{ref}: HTTP {e.code} {e.read().decode(errors='replace')[:300]}")
+    with urllib.request.urlopen(location, timeout=300) as r:
+        return r.read()
+
+
 def cmd_fetch(a):
     ref = a.ref or default_branch(a.repo)
-    data = call("GET", f"/repos/{a.repo}/tarball/{ref}", raw=True)
+    data = tarball(a.repo, ref)
     os.makedirs(a.dir, exist_ok=True)
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
         members = tar.getmembers()
