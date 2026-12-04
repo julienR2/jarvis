@@ -6,14 +6,20 @@ allowed-tools: Bash, Read, Write
 
 # GitHub Skill
 
-Access GitHub via the REST API and via `git`/`gh` over HTTPS.
+Access GitHub via the REST API. Pushing goes through the API too
+(`gh_push.py`, below), not `git push`.
 
 ## Credentials
 
 Uses the **`github`** connector → sets `$GITHUB_TOKEN` (Personal Access Token, classic or fine-grained). Load it per *Connectors* in CLAUDE.md, in the same shell block as the commands that use it, then `export GH_TOKEN="$GITHUB_TOKEN"` for the gh CLI.
 
 - **API base:** `https://api.github.com`
-- **Git push URL pattern:** `https://x-access-token:${GITHUB_TOKEN}@github.com/<owner>/<repo>.git`
+
+In the sandbox, `$GITHUB_TOKEN` holds a placeholder, not the token: the
+sandbox's proxy puts the real one in when it goes to GitHub as an
+`Authorization: Bearer` header. Every `curl` below works that way. `git` doesn't:
+it sends the token base64-encoded (Basic auth), where the proxy can't see it —
+so push, branch and fetch with `gh_push.py`, which uses the API.
 
 ---
 
@@ -68,20 +74,36 @@ curl -s -X POST https://api.github.com/repos/OWNER/REPO/pulls \
 
 ---
 
-## Pushing code from inside the container
+## Pushing code: `gh_push.py`
 
-Set the remote with the embedded token, then `git push` works without prompting:
-
-```bash
-git remote set-url origin "https://x-access-token:${GITHUB_TOKEN}@github.com/OWNER/REPO.git"
-git push origin main
-```
-
-For a one-off push without changing the remote:
+One commit with any number of files, through the API. Works in and out of the
+sandbox. Load the connector first, in the same shell block.
 
 ```bash
-git push "https://x-access-token:${GITHUB_TOKEN}@github.com/OWNER/REPO.git" HEAD:main
+GH=/jarvis/agent/skills/github/gh_push.py
+
+# Read or edit a repo: download it (no git history)
+python3 $GH fetch OWNER/REPO /tmp/REPO [--ref BRANCH]
+
+# Push a folder as one commit (files laid over what's there)
+python3 $GH push OWNER/REPO /tmp/REPO -m "Fix the footer"              # default branch
+python3 $GH push OWNER/REPO /tmp/REPO -m "…" --branch fix-footer       # new branch from the default one → then open a PR
+python3 $GH push OWNER/REPO ./site -m "…" --prefix docs                # into a subfolder
+python3 $GH push OWNER/REPO ./site -m "…" --replace                    # the folder becomes the whole repo
+python3 $GH push OWNER/REPO ./x -m "…" --delete old/file.txt           # also remove paths
+
+# A landing page: new repo + content + GitHub Pages
+python3 $GH push OWNER/my-landing ./site -m "Landing page" --create --public --replace
+python3 $GH pages OWNER/my-landing          # prints the site URL (Pages needs a public repo on a free plan)
 ```
+
+Typical PR flow: `fetch` → edit the files → `push --branch <name>` → create the
+PR with the API call above (`head` = that branch). Only the files you pass are
+written: to change two files, put just those two (at their paths) in a folder
+and push it — the rest of the repo stays as it is.
+
+`git push` with the token in the URL (`https://x-access-token:${GITHUB_TOKEN}@github.com/…`)
+works only outside the sandbox, where the variable holds the real token.
 
 ---
 
@@ -94,10 +116,11 @@ git push "https://x-access-token:${GITHUB_TOKEN}@github.com/OWNER/REPO.git" HEAD
 | Comment on an issue/PR | `POST /repos/OWNER/REPO/issues/:n/comments` |
 | Latest release of a repo | `GET /repos/OWNER/REPO/releases/latest` |
 | Repo file contents | `GET /repos/OWNER/REPO/contents/PATH` |
-| Push commits | `git push` with token-embedded URL |
+| Push commits / a branch / a landing page | `gh_push.py` (above) |
 
 ## Notes
 
 - Fine-grained tokens scope to specific repos — if a request returns 404 or 403, the token may not cover that repo.
 - The Search API is rate-limited to 30 req/min. Regular endpoints: 5000 req/hour.
-- `gh` CLI works too: `GH_TOKEN=${GITHUB_TOKEN} gh pr list --repo OWNER/REPO`.
+- `gh` CLI works for API commands (`GH_TOKEN=${GITHUB_TOKEN} gh pr list --repo OWNER/REPO`), not for
+  the ones that run `git` (`gh repo clone`, `gh pr checkout`).
