@@ -53,6 +53,10 @@ export function sandboxSettings(masked: MaskedVar[]): Record<string, unknown> {
         // sandboxed tools trust.
         tlsTerminate: {},
         allowedDomains: ['*'],
+        // Local IPC: Chromium (puppeteer skills) won't start without Unix
+        // sockets, which the sandbox's seccomp filter blocks by default. The
+        // engine holds no socket worth reaching (no Docker socket).
+        allowAllUnixSockets: true,
       },
       filesystem: {
         // Where skills write: the workspace and memory (under the agent's
