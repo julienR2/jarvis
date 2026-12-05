@@ -73,7 +73,15 @@ export function useChatEvents(conversationId: string | undefined, { tabs = true 
 
     let wasConnected = false
     const conn = connectEvents(conversationId, handleEvent, (status) => {
-      if (status && wasConnected) {
+      // The chat is loaded before the stream is up, so a turn that ends in
+      // between (a fast answer, a local model) lands in neither: the load
+      // was too early to see it, the stream too late to hear it — and the
+      // question sat there unanswered until a reload. On a reconnect, and on
+      // the first connect while the last thing loaded still awaits an answer,
+      // load it again.
+      const msgs = useChatStore.getState().messages[conversationId]
+      const awaiting = !msgs || msgs[msgs.length - 1]?.role === 'user'
+      if (status && (wasConnected || awaiting)) {
         useChatStore.getState().resyncConversation(conversationId)
       }
       // Tabs load once the stream is up (and again on every reconnect): none
