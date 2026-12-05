@@ -35,7 +35,7 @@ export default function ThreadPanel({
   onOpened: (id: string) => void
 }) {
   return (
-    <div className='flex h-full min-w-0 flex-col bg-bg' data-testid='thread-panel'>
+    <div className='flex h-full min-w-0 flex-col bg-bg'>
       {state.kind === 'open' ? (
         <ChatView key={state.id} conversationId={state.id} embedded />
       ) : (

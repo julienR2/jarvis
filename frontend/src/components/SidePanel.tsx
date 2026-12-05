@@ -36,7 +36,12 @@ interface Props {
   onCloseThread?: (key: string) => void
   /** Done: put a thread away. */
   onThreadDone?: (id: string) => void
-  /** Shown instead of the chat (a phone): the way back to it, first in the strip. */
+  /**
+   * Only the app: no strip, the app is the whole pane. Drawn by this same
+   * component rather than by the app alone, so opening a first thread or
+   * document adds the strip around the app instead of reloading it.
+   */
+  bare?: boolean
 }
 
 /**
@@ -47,7 +52,7 @@ interface Props {
  * is in italics, as in an editor's preview tab; double-click or the pin keeps
  * it. A thread's tab is its title: double-click renames it.
  */
-export default function SidePanel({ conversationId, tabs, active, onActivate, app, topicId, threads = [], renderThread, onCloseThread, onThreadDone }: Props) {
+export default function SidePanel({ conversationId, tabs, active, onActivate, app, topicId, threads = [], renderThread, onCloseThread, onThreadDone, bare }: Props) {
   const navigate = useNavigate()
   const setTabs = useTabsStore((s) => s.setTabs)
   const bump = useTabsStore((s) => s.bump)
@@ -66,6 +71,12 @@ export default function SidePanel({ conversationId, tabs, active, onActivate, ap
     api.removeTopicDoc(tab.topic!.id, tab.id).catch((e: Error) => window.__jarvisToast?.error(e.message))
 
   const activeThread = threads.find((t) => t.key === active)
+  // Threads stay mounted once shown, hidden while another tab is: switching
+  // back is a toggle, not a fresh load of the thread and its whole transcript.
+  // Closing its tab lets it go.
+  const [visited, setVisited] = useState<string[]>([])
+  if (activeThread && !visited.includes(activeThread.key)) setVisited([...visited, activeThread.key])
+  const kept = threads.filter((t) => t.key === active || visited.includes(t.key))
   const openUrl = activeThread ? undefined : activeTab ? (activeTab.kind === 'link' ? activeTab.target : tabContentUrl(activeTab)) : app?.url
   const refresh = activeThread ? undefined : activeTab ? () => bump(activeTab.id) : app?.onRefresh
   const threadId = activeThread && activeThread.key !== 'thread:new' ? activeThread.key.slice('thread:'.length) : null
@@ -116,7 +127,7 @@ export default function SidePanel({ conversationId, tabs, active, onActivate, ap
     // and a full height would push the composer below the window.
     <div className='flex flex-col flex-1 min-h-0 bg-bg'>
       {/* box-content: 48px plus its border, like the title bar beside it (ContentTitle). */}
-      <div className='flex items-center gap-1 border-b border-border h-12 box-content shrink-0 pl-1.5 pr-2'>
+      {!bare && <div className='flex items-center gap-1 border-b border-border h-12 box-content shrink-0 pl-1.5 pr-2'>
         <div
           ref={strip}
           role='tablist'
@@ -205,14 +216,26 @@ export default function SidePanel({ conversationId, tabs, active, onActivate, ap
             />
           )}
         </div>
-      </div>
+      </div>}
 
-      <div className='flex-1 min-h-0 flex flex-col'>
+      <div className='relative flex-1 min-h-0 flex flex-col'>
         {app && <div className={`${active === 'app' ? 'flex' : 'hidden'} flex-1 min-h-0 flex-col`}>{app.node}</div>}
         {activeTab?.dossier && <DossierMemory conversationId={conversationId} dossierId={activeTab.dossier.id} />}
         {activeTab?.kind === 'doc' && !activeTab.dossier && <DocView key={activeTab.id} tab={activeTab} />}
         {activeTab?.kind === 'link' && <LinkView key={activeTab.id} tab={activeTab} />}
-        {activeThread && renderThread?.(activeThread.key)}
+        {/* Kept out of sight rather than display:none, which would lose a
+            thread's scroll position. */}
+        {kept.map((t) => (
+          <div
+            key={t.key}
+            aria-hidden={t.key !== active}
+            // The one on screen only: those kept behind are not the thread you are in.
+            data-testid={t.key === active ? 'thread-panel' : undefined}
+            className={t.key === active ? 'flex flex-1 min-h-0 flex-col' : 'invisible pointer-events-none absolute inset-0 flex flex-col'}
+          >
+            {renderThread?.(t.key)}
+          </div>
+        ))}
       </div>
     </div>
   )

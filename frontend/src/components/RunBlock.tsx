@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AlertCircle, ChevronRight, Loader2, MessageCircleQuestion, Repeat, Settings2, Square } from 'lucide-react'
 import { api, type Message, type ReplyTo, type Run } from '../api'
@@ -22,7 +22,9 @@ import MessageBubble from './MessageBubble'
  * opened for a single call): there it folds to one line — "nothing to
  * report", the gist of what it said — and unfolds to the whole run.
  */
-export default function RunBlock({
+export default memo(RunBlock)
+
+function RunBlock({
   runId,
   run,
   quiet,

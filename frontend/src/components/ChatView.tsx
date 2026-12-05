@@ -395,7 +395,6 @@ export default function ChatView({
     // Leaving a thread read: what landed while it was open was seen there.
     if (openThreadId && openThreadId !== id) {
       useChatStore.getState().markRead(openThreadId)
-      api.markConversationRead(openThreadId).catch(() => {})
     }
     setNewThread(null)
     if (id && !openTabIds.includes(id)) setOpenTabIds([...openTabIds, id])
@@ -456,6 +455,8 @@ export default function ChatView({
   // of its own on the right rather than the app's place — what is in the main
   // area stays, and a thread is always beside it.
   const threadBeside = isDesktop && !chatShown && !!threadKey && (hasApp || tabs.length > 0)
+  // The side pane holds the app and nothing else: drawn without its strip.
+  const bare = hasApp && tabs.length === 0 && (threadTabs.length === 0 || threadBeside)
   const activate = (key: PanelKey) => {
     if (key.startsWith('thread:')) {
       if (key !== 'thread:new') openThread(key.slice('thread:'.length))
@@ -756,11 +757,17 @@ export default function ChatView({
   // A side chat from a passage: a selection's #, or the whole message's.
   // Beside its chat, a thread asks the chat: the new one is the chat's, a tab
   // of the same side pane.
-  const startThread = shared || !conversationId
-    ? undefined
-    : embedded
-      ? opener ? (quote: ReplyTo) => opener.openNew(conversationId, quote) : undefined
-      : (quote: ReplyTo) => setNewThread({ convId: conversationId, quote })
+  // Stable across renders: every message gets it, and a new function each
+  // time made each one (memoized) render again — its markdown parsed anew on
+  // every keystroke, tab switch or event in the chat.
+  const openerRef = useRef(opener)
+  openerRef.current = opener
+  const startThreadStable = useCallback((quote: ReplyTo) => {
+    if (!conversationId) return
+    if (embedded) openerRef.current?.openNew(conversationId, quote)
+    else setNewThread({ convId: conversationId, quote })
+  }, [conversationId, embedded])
+  const startThread = shared || !conversationId || (embedded && !opener) ? undefined : startThreadStable
 
   function dismissUnread() {
     if (!conversationId) return
@@ -1322,24 +1329,14 @@ export default function ChatView({
           >
             {/* The app alone on desktop: the title comes along, toggle included */}
             {isDesktop && !chatShown && title && desktopTitle}
-            {hasApp && tabs.length === 0 && (threadTabs.length === 0 || threadBeside) ? (
-              <AppPreview
-                appSlug={conv!.app_path!.replace(/^apps\//, '')}
-                appToken={appShareToken}
-                refreshKey={appRefreshKey}
-                onRefresh={bumpApp}
-                shareIntent={shareIntent}
-                onShareIntentConsumed={onShareIntentConsumed}
-                // Alone, the title bar above it is its bar: refresh and open are in its ··· menu, as on a phone.
-                toolbar={chatShown}
-                conversationId={conversationId}
-                onCall={withTabs ? handleAppCall : undefined}
-              />
-            ) : (
-              <SidePanel
+            {/* One SidePanel whatever it holds: the app alone (bare), or with tabs.
+                Switching between the two adds or removes the strip around the same
+                app, so its iframe is never reloaded by opening a thread. */}
+            <SidePanel
+                bare={bare}
                 conversationId={conversationId!}
                 tabs={tabs}
-                active={threadBeside ? docKey : panelKey}
+                active={bare ? 'app' : threadBeside ? docKey : panelKey}
                 onActivate={activate}
                 topicId={conv?.section_id ?? null}
                 threads={threadBeside ? [] : threadTabs}
@@ -1357,14 +1354,15 @@ export default function ChatView({
                       onRefresh={bumpApp}
                       shareIntent={shareIntent}
                       onShareIntentConsumed={onShareIntentConsumed}
-                      toolbar={false}
+                      // Alone beside the chat, the app has its own bar (refresh, open); with
+                      // the strip, or alone under the title bar, those are elsewhere.
+                      toolbar={bare && chatShown}
                       conversationId={conversationId}
                       onCall={withTabs ? handleAppCall : undefined}
                     />
                   ),
                 } : undefined}
               />
-            )}
           </div>
         )}
 
