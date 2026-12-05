@@ -3,14 +3,19 @@ import type { Conversation } from '../api'
 type Badged = Pick<Conversation, 'unread_count' | 'app_badge'>
 
 /**
- * The number on a chat: what its app set (`jarvis.setBadge` — an inbox's mail
- * still to deal with) or, without one, its unread replies. The app's count is
- * state rather than news, so it stays while you are in the chat; unread does
- * not (`active`).
+ * The numbers on a chat, kept apart because they are drawn apart (ChatBadge):
+ * what its app set (`jarvis.setBadge` — an inbox's mail still to deal with)
+ * and its unread replies. The app's count is state rather than news, so it
+ * stays while you are in the chat; unread does not (`active`).
  */
+export function badgeParts(c: Badged, active = false): { app: number; unread: number } {
+  return { app: c.app_badge && c.app_badge > 0 ? c.app_badge : 0, unread: active ? 0 : c.unread_count || 0 }
+}
+
+/** One number for a chat, where only one fits (the installed app's icon): its app's count, else its unread replies. */
 export function badgeCount(c: Badged, active = false): number {
-  if (c.app_badge && c.app_badge > 0) return c.app_badge
-  return active ? 0 : c.unread_count || 0
+  const { app, unread } = badgeParts(c, active)
+  return app || unread
 }
 
 /**

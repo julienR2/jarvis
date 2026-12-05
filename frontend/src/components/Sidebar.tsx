@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
-import { badgeCount } from '../lib/badge'
+import { badgeParts } from '../lib/badge'
+import ChatBadge from './ChatBadge'
 import { useNavigate, useLocation } from 'react-router-dom'
 import {
   Plus,
@@ -336,7 +337,8 @@ function SectionGroup({
   const createConversation = useChatStore((s) => s.createConversation)
   const [renaming, setRenaming] = useState(false)
 
-  const unread = convs.reduce((n, c) => n + badgeCount(c), 0)
+  const unread = convs.reduce((n, c) => n + (c.unread_count || 0), 0)
+  const appCount = convs.reduce((n, c) => n + badgeParts(c).app, 0)
   // Collapsed groups still show the open conversation, so navigating into one
   // never makes it disappear.
   const isActive = (id: string) => activePath === `/c/${id}`
@@ -386,17 +388,10 @@ function SectionGroup({
         >
           <span className='truncate'>{section ? section.name : 'Chats'}</span>
         </button>
-        {/* Only unread is worth a badge here — a plain chat count on every group
+        {/* Only what waits is worth a badge here — a plain chat count on every group
             was more noise than signal. An empty group still reads as empty via
             its "Empty — move a chat here" row, which a collapsed one never shows. */}
-        {collapsed && unread > 0 && (
-          <span
-            className='shrink-0 min-w-[18px] h-[18px] px-1 flex items-center justify-center rounded-full bg-accent text-white text-[10px] font-semibold tabular-nums'
-            title={`${unread} waiting`}
-          >
-            {unread}
-          </span>
-        )}
+        {collapsed && <ChatBadge app={appCount} unread={unread} small />}
         {section && (
           <SectionMenu
             canMoveUp={canMoveUp}
@@ -591,8 +586,8 @@ function ConvItem({
   const menuRef = useRef<ConversationMenuHandle>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const unread = conv.unread_count > 0 && !active
-  // The number: what its app set (jarvis.setBadge), else its unread replies.
-  const badge = badgeCount(conv, active)
+  // The numbers: what its app set (jarvis.setBadge), and its unread replies.
+  const badge = badgeParts(conv, active)
   // Something typed or attached here and left unsent — shown, as in Slack,
   // on the chats you are not in.
   const drafted = useDrafts((s) => hasDraft(s[conv.id])) && !active
@@ -695,11 +690,7 @@ function ConvItem({
         {nested && !!conv.pending_question && !active && (
           <span className='shrink-0 h-2 w-2 rounded-full bg-warning' title='Waiting for you' data-testid='waiting-dot' />
         )}
-        {badge > 0 && (
-          <span className='shrink-0 min-w-[20px] h-5 px-1.5 flex items-center justify-center rounded-full bg-accent text-white text-[11px] font-medium' data-testid='chat-badge'>
-            {badge}
-          </span>
-        )}
+        <ChatBadge app={badge.app} unread={badge.unread} />
         <ConversationMenu
           ref={menuRef}
           conversationId={conv.id}
