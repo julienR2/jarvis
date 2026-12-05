@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ArrowLeft, Brain, ExternalLink, FileText, FolderInput, FolderMinus, FolderOpen, Globe, Hash, LayoutGrid, Maximize2, Pin, RefreshCw, X, Clock, Link2 } from 'lucide-react'
+import { Brain, ExternalLink, FileText, FolderInput, FolderMinus, FolderOpen, Globe, Hash, LayoutGrid, Maximize2, Pin, RefreshCw, X, Clock, Link2 } from 'lucide-react'
 import { api, tabContentUrl, type ChatTab } from '../api'
 import { useChatStore } from '../stores/chatStore'
 import { useTabsStore } from '../stores/tabsStore'
@@ -37,7 +37,6 @@ interface Props {
   /** Done: put a thread away. */
   onThreadDone?: (id: string) => void
   /** Shown instead of the chat (a phone): the way back to it, first in the strip. */
-  onBack?: () => void
 }
 
 /**
@@ -48,7 +47,7 @@ interface Props {
  * is in italics, as in an editor's preview tab; double-click or the pin keeps
  * it. A thread's tab is its title: double-click renames it.
  */
-export default function SidePanel({ conversationId, tabs, active, onActivate, app, topicId, threads = [], renderThread, onCloseThread, onThreadDone, onBack }: Props) {
+export default function SidePanel({ conversationId, tabs, active, onActivate, app, topicId, threads = [], renderThread, onCloseThread, onThreadDone }: Props) {
   const navigate = useNavigate()
   const setTabs = useTabsStore((s) => s.setTabs)
   const bump = useTabsStore((s) => s.bump)
@@ -118,11 +117,6 @@ export default function SidePanel({ conversationId, tabs, active, onActivate, ap
     <div className='flex flex-col flex-1 min-h-0 bg-bg'>
       {/* box-content: 48px plus its border, like the title bar beside it (ContentTitle). */}
       <div className='flex items-center gap-1 border-b border-border h-12 box-content shrink-0 pl-1.5 pr-2'>
-        {onBack && (
-          <button type='button' onClick={onBack} aria-label='Back to the chat' className={ACTION}>
-            <ArrowLeft size={16} />
-          </button>
-        )}
         <div
           ref={strip}
           role='tablist'

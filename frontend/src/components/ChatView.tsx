@@ -1063,7 +1063,9 @@ export default function ChatView({
     )}
     <div className='flex flex-col h-full'>
       {/* Mobile title bar + toggle — above both panes */}
-      {title && !embedded && !(threadPanel && !isDesktop) && (
+      {/* Kept whatever the pane shows — app, document or thread — so switching
+          tabs never moves the page under the finger; the chat button is the way back. */}
+      {title && !embedded && (
         <div className='md:hidden'>
           <ContentTitle
             action={conversationId && !shared ? (
@@ -1343,8 +1345,6 @@ export default function ChatView({
                 threads={threadBeside ? [] : threadTabs}
                 onCloseThread={closeThreadTab}
                 onThreadDone={(id) => archiveThread(id, true)}
-                // A phone shows the thread instead of the chat, title bar included: the way back is in the strip.
-                onBack={!isDesktop && threadKey ? () => (threadKey === 'thread:new' ? setNewThread(null) : openThread(null)) : undefined}
                 renderThread={renderThread}
                 app={hasApp ? {
                   onRefresh: bumpApp,

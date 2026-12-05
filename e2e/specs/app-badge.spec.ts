@@ -60,24 +60,20 @@ test.describe('a chat badge set by its app', () => {
   })
 
   test('with unread replies too: the unread count on top, the app\'s behind it without its number', async ({ page }) => {
-    const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.E2E_TOKEN}` }
-    type Conv = { id: string; title: string; unread_count: number; messages?: { id: string; role: string; type: string | null; result: string | null }[] }
-    const list = await (await page.request.get('api/conversations', { headers })).json() as Conv[]
-    const chat = list.find((c) => c.title.includes('Pasta water'))!
-    const full = await (await page.request.get(`api/conversations/${chat.id}`, { headers })).json() as Conv
-    const answer = full.messages!.filter((m) => m.role === 'assistant' && !m.type && m.result).pop()!
-    // Whatever read it before: its last answer is unread again.
-    await page.request.post(`api/conversations/${chat.id}/unread`, { headers, data: { message_id: answer.id } })
+    // "Unread thread" has three answers nobody read; only an app count is
+    // added, and taken away — its read state is left alone (chat.spec reads it).
+    const headers = { Authorization: `Bearer ${process.env.E2E_TOKEN}` }
+    const list = await (await page.request.get('api/conversations', { headers })).json() as { id: string; title: string }[]
+    const chat = list.find((c) => c.title === 'Unread thread')!
     try {
       await setBadge(4, chat.id)
       await page.goto('')
-      const row = rowOf(page, chat.title)
-      await expect(row.getByTestId('chat-badge-unread')).toHaveText('1')
+      const row = rowOf(page, 'Unread thread')
+      await expect(row.getByTestId('chat-badge-unread')).toHaveText('3')
       await expect(row.getByTestId('chat-badge-app')).toHaveText('')
-      await expect(row.getByTestId('chat-badge')).toHaveText('1')
+      await expect(row.getByTestId('chat-badge')).toHaveText('3')
     } finally {
       await setBadge(null, chat.id)
-      if (!chat.unread_count) await page.request.post(`api/conversations/${chat.id}/read`, { headers })
     }
   })
 })
