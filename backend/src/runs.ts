@@ -15,7 +15,7 @@
 import { getDb, uuid } from './db.js'
 import { emitConversationEvent , emitGlobalEvent } from './sse.js'
 import { interruptConversation } from './engine.js'
-import { reportRun } from './threads.js'
+import { reportRun, revealRunThread, settleRunThread } from './threads.js'
 import { ACTIVE_RUN_STATUSES, type ConvRow, type RunRow, type RunKind, type RunStatus } from './types.js'
 
 const ACTIVE_SQL = `(${ACTIVE_RUN_STATUSES.map((s) => `'${s}'`).join(', ')})`
@@ -119,6 +119,9 @@ export function finishRun(
     .run(status, detail?.result ?? null, detail?.error ?? null, quiet, id)
   if (quiet) markQuietMessages(id)
   emitRuns(run.conversation_id)
+  // A thread opened for this run: shown if it had something to say, else
+  // deleted, the run's line kept on the chat (threads.ts).
+  if (settleRunThread(getRun(id)!, quiet === 1)) return quiet === 1
   reportRun(getRun(id)!, quiet === 1)
   if (quiet) putAwayIfEmpty(getRun(id)!)
   return quiet === 1
@@ -216,6 +219,8 @@ export function setRunWaiting(id: string, waiting: boolean): void {
   getDb()
     .prepare(`UPDATE runs SET status = ?, asked = MAX(asked, ?) WHERE id = ? AND status IN ${ACTIVE_SQL}`)
     .run(status, waiting ? 1 : 0, id)
+  // Waiting on the person: its thread shows now, not once the run ends.
+  if (waiting) revealRunThread(run.conversation_id)
   emitRuns(run.conversation_id)
 }
 
@@ -370,6 +375,8 @@ export function reconcileStaleRuns(): void {
   console.log(`[runs] marked ${stale.length} stale run(s) as interrupted`)
   for (const run of stale) {
     const closed = getRun(run.id)
+    // A thread opened for it shows: the run failed.
+    if (closed) revealRunThread(closed.conversation_id)
     if (closed) reportRun(closed, false)
   }
   for (const conversationId of new Set(stale.map((r) => r.conversation_id))) {

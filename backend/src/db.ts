@@ -259,6 +259,16 @@ export function initDb(): void {
     db.exec(`UPDATE ${table} SET model = NULL WHERE model = 'claude-sonnet-4-6'`)
   }
 
+  // Migration: a model choice names a class, not a version (models.ts →
+  // LATEST). Rows saved with a version in it — `claude-opus-5` — become their
+  // class, so they follow new releases and the picker shows them as chosen.
+  // Messages keep theirs: there it records which model actually answered.
+  for (const table of ['conversations', 'crons', 'webhooks']) {
+    for (const cls of ['fable', 'opus', 'sonnet', 'haiku']) {
+      db.prepare(`UPDATE ${table} SET model = ? WHERE model GLOB ?`).run(cls, `claude-${cls}-*`)
+    }
+  }
+
   // Migration: replace the boolean `thinking` flag with a granular effort level
   // (low | medium | high | xhigh | max). Backfill preserves behaviour: the old
   // "extended thinking" ON state mapped to `--effort max`, everything else to
@@ -581,6 +591,16 @@ export function initDb(): void {
     db.exec(`ALTER TABLE conversations ADD COLUMN fire_key TEXT`)
   } catch { /* already exists */ }
   db.exec('CREATE INDEX IF NOT EXISTS idx_conversations_fire_key ON conversations(fire_key) WHERE fire_key IS NOT NULL')
+  // A routine under a chat has no conversation to read (threads.ts): its own
+  // is kept only to hold its settings, never listed (`hidden`). Each run opens
+  // a thread under the chat, unlisted while it works (`run_pending`) and
+  // deleted if it had nothing to say; `routine_of` names the routine a thread
+  // reports for ("cron:<id>" / "webhook:<id>").
+  for (const col of ['hidden INTEGER NOT NULL DEFAULT 0', 'run_pending INTEGER NOT NULL DEFAULT 0', 'routine_of TEXT']) {
+    try {
+      db.exec(`ALTER TABLE conversations ADD COLUMN ${col}`)
+    } catch { /* already exists */ }
+  }
   // A routine paused because its conversation was archived (archive.ts):
   // bringing the conversation back resumes it — one paused by hand stays so.
   for (const table of ['crons', 'webhooks']) {

@@ -367,7 +367,7 @@ export function processMessage(
     // to stay quiet, and its thread takes over the run's session afterwards.
     // Who hears about it is decided when the run closes (threads.ts reportRun),
     // not by the notify prompt.
-    routine?: { name: string; kind: 'cron' | 'webhook' }
+    routine?: { name: string; kind: 'cron' | 'webhook'; id?: string }
     // A routine's run that goes on in a thread rather than starting fresh: a
     // webhook call back into the thread its key opened (webhooks.ts). Still
     // its own one-shot session, but resumed from the thread's, so it knows
@@ -415,7 +415,7 @@ export function processMessage(
     const parent = conv.parent_id
       ? (getDb().prepare('SELECT id, title FROM conversations WHERE id = ?').get(conv.parent_id) as { id: string; title: string } | undefined)
       : undefined
-    claudePrompt = `${routineRunPrompt(options.routine.name, options.routine.kind, parent, conv.notify)}\n${claudePrompt}`
+    claudePrompt = `${routineRunPrompt(options.routine.name, options.routine.kind, parent, conv.notify, options.routine.id)}\n${claudePrompt}`
   } else if (!options?.runId && !isCommand) {
     const threadNote = threadContextPrompt(conv)
     if (threadNote) claudePrompt = `${threadNote}\n${claudePrompt}`
@@ -1943,6 +1943,9 @@ function messageModel(
  * The routine that runs in this conversation, as `cron:<id>` or
  * `webhook:<id>`; NULL when none does.
  */
+// The routines that belong to a chat: their runs report there, as threads.
+const ROUTINE_COUNT_SQL = `(SELECT COUNT(*) FROM crons WHERE conversation_id = c.id) + (SELECT COUNT(*) FROM webhooks WHERE conversation_id = c.id) AS routine_count`
+
 const THREAD_OF_SQL = `COALESCE(
           (SELECT 'cron:' || id FROM crons WHERE thread_id = c.id),
           (SELECT 'webhook:' || id FROM webhooks WHERE thread_id = c.id)
@@ -1976,8 +1979,12 @@ export async function conversationRoutes(app: FastifyInstance) {
         ${THREAD_OF_SQL},
         ${privateSql('c')} AS is_private,
         (SELECT COUNT(*) > 0 FROM runs WHERE conversation_id = c.id) AS has_runs,
-        EXISTS (SELECT 1 FROM dossiers d WHERE d.conversation_id = c.id) AS is_dossier
+        EXISTS (SELECT 1 FROM dossiers d WHERE d.conversation_id = c.id) AS is_dossier,
+        ${ROUTINE_COUNT_SQL}
        FROM conversations c
+       -- A routine's settings holder, and a run's thread while the run works:
+       -- neither is a conversation to list (threads.ts).
+       WHERE c.hidden = 0 AND c.run_pending = 0
        ORDER BY c.updated_at DESC`,
       )
       .all()
@@ -2085,7 +2092,8 @@ export async function conversationRoutes(app: FastifyInstance) {
           ${THREAD_OF_SQL},
         ${privateSql('c')} AS is_private,
           (SELECT COUNT(*) > 0 FROM runs WHERE conversation_id = c.id) AS has_runs,
-          EXISTS (SELECT 1 FROM dossiers d WHERE d.conversation_id = c.id) AS is_dossier
+          EXISTS (SELECT 1 FROM dossiers d WHERE d.conversation_id = c.id) AS is_dossier,
+          ${ROUTINE_COUNT_SQL}
          FROM conversations c WHERE c.id = ?`,
         )
         .get(req.params.id)

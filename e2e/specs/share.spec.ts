@@ -65,9 +65,13 @@ test.describe('share sheet', () => {
     const attachment = await upload.json()
     expect(attachment.filename.startsWith(`${thread_id}/`)).toBe(true)
     const shared = await page.request.post(`api/webhooks/${hook.id}/share`, { headers, data: { attachments: [attachment] } })
-    expect((await shared.json()).thread_id).toBe(thread_id)
+    // Under a chat, the run has a thread of its own there, shown at once: a
+    // share is the person's own message.
+    const runThread = (await shared.json()).thread_id as string
+    const list = await (await page.request.get('api/conversations', { headers })).json() as { id: string; parent_id: string | null }[]
+    expect(list.find((c) => c.id === runThread)?.parent_id).toBe(hook.conversation_id)
     await expect.poll(async () => {
-      const conv = await (await page.request.get(`api/conversations/${thread_id}`, { headers })).json()
+      const conv = await (await page.request.get(`api/conversations/${runThread}`, { headers })).json()
       return conv.messages.some((m: { role: string; metadata: string | null }) =>
         m.role === 'user' && (m.metadata ?? '').includes('memo.m4a'))
     }).toBe(true)

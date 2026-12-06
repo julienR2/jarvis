@@ -20,9 +20,11 @@ export function webhookUrl(token: string): string {
 
 export const ROUTINE_CHANGED_EVENT = 'jarvis:routine-changed'
 
-/** Where a routine is seen and edited: its thread (settings open, if asked). */
+/** Where a routine is seen and edited: its own chat (settings open, if asked), or the Routines page. */
 export function routinePath(r: Routine, open = true): string {
-  return r.row.thread_id ? `/c/${r.row.thread_id}${open ? '?routine=open' : ''}` : '/routines'
+  // Under a chat its conversation only holds its settings: they open on the Routines page.
+  if (r.row.conversation_id || !r.row.thread_id) return `/routines?edit=${r.row.id}`
+  return `/c/${r.row.thread_id}${open ? '?routine=open' : ''}`
 }
 
 export async function listRoutines(): Promise<Routine[]> {
@@ -55,28 +57,29 @@ export function updateRoutine(r: Routine, patch: Partial<CronInput & WebhookInpu
 }
 
 /**
- * Create a routine from the composer (RoutineStrip): in the conversation it
- * was started in (`threadId`, an empty chat), or in a new one under `parentId`
- * — or at the top level. Answers with its conversation.
+ * Create a routine from the composer (RoutineStrip). A routine belongs to a
+ * chat: its runs that have something to say become threads there, and it has
+ * no conversation of its own to show. Started in a chat (or one of its
+ * threads), it is that chat's; from Today, a new chat named after it is made
+ * for it. Answers with the chat.
  */
 export async function createRoutine(
   r: NewRoutine,
-  where: { parentId?: string | null; threadId?: string; model?: string; effort?: Effort },
+  where: { chatId?: string | null; model?: string; effort?: Effort },
 ): Promise<string> {
+  const chatId = where.chatId ?? (await api.createConversation(r.name)).id
   const common = {
     name: r.name,
     prompt: r.prompt,
     model: where.model,
     effort: where.effort,
-    conversation_id: where.parentId ?? null,
-    ...(where.threadId ? { thread_id: where.threadId } : {}),
+    conversation_id: chatId,
   }
-  const row = r.kind === 'cron'
-    ? await api.createCron({ ...common, schedule: r.schedule })
-    : await api.createWebhook({ ...common, thread_per_fire: r.thread_per_fire })
+  if (r.kind === 'cron') await api.createCron({ ...common, schedule: r.schedule })
+  else await api.createWebhook({ ...common, thread_per_fire: r.thread_per_fire })
   await useChatStore.getState().loadConversations()
   window.__jarvisToast?.info(r.kind === 'cron'
-    ? `${r.name} is set. Its settings are behind the chip at the top.`
-    : `${r.name} is set. Its link is behind the chip at the top.`)
-  return row.thread_id ?? where.threadId ?? ''
+    ? `${r.name} is set. What its runs have to say comes here as threads; its settings are under Routines, in the # list.`
+    : `${r.name} is set. Its link and settings are under Routines, in the # list.`)
+  return chatId
 }

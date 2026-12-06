@@ -163,6 +163,14 @@ createServer((req, res) => {
     res.end(`data: ${JSON.stringify({ type: 'done', result: ASK_ANSWER })}\n\ndata: {"type":"end"}\n\n`)
     return
   }
+  // A cron's run (key `cron-…`): answer it with nothing worth telling, so a
+  // routine's quiet run can be checked end to end (its thread goes, its line
+  // stays). Other runs still end with the session, as interrupted.
+  if (path.startsWith('/stream/cron-')) {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+    res.end(`data: ${JSON.stringify({ type: 'done', result: 'Nothing new.' })}\n\ndata: {"type":"end"}\n\n`)
+    return
+  }
   // A dossier's tidy-up (backend dossier-tidy.ts): read the refs out of the
   // prompt it was sent, retire the open point about the draft deed as done
   // and add one dated decision.

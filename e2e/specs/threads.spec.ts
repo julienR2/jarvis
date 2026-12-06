@@ -1,42 +1,57 @@
 import { test, expect, signIn } from '../helpers'
 
 /**
- * Routines run in conversations of their own. Fixtures: surf-watch runs under
- * "🏄 Surf" — three runs with nothing to say, then one with news, unread;
- * price-watch hangs under nothing and had news; backup-check hangs under
- * nothing and only ever said nothing.
+ * A routine belongs to a chat; a run with something to say becomes a thread
+ * there, the others only a line in its log. Fixtures: surf-watch belongs to
+ * "🏄 Surf" — three quiet runs (log only), then one with news, in the thread
+ * "Go now — 1.6 m at 12 s", unread; price-watch hangs under nothing (a chat of
+ * its own) and had news; backup-check hangs under nothing and only ever said
+ * nothing.
  */
 const SURF = '00000000-0000-4000-8000-00000000000f'
 const SURF_THREAD = '00000000-0000-4000-8000-000000000010'
 const PRICE_THREAD = '00000000-0000-4000-8000-000000000011'
 
 test.describe('threads', () => {
-  // In order: the first reads the badges before anything opens the routine.
+  // In order: the first reads the badges before anything opens the report.
   test.describe.configure({ mode: 'serial' })
   test.beforeEach(async ({ page }) => {
     await signIn(page)
   })
 
-  test('a routine’s news stays in its own conversation, shown under its chat with its mark', async ({ page }) => {
+  test('a routine\'s news is a thread under its chat; the routine itself is not listed', async ({ page }) => {
     await page.goto('')
     const sidebar = page.locator('aside')
     // The chat itself has nothing new: nothing was written into it.
     const surf = sidebar.getByText('🏄 Surf', { exact: true }).locator('..')
     await expect(surf.getByText('1', { exact: true })).toHaveCount(0)
-    // Its routine has, and shows under it — a schedule's mark beside it.
-    const routine = sidebar.getByText('surf-watch', { exact: true }).locator('..')
-    await expect(routine.getByText('1', { exact: true })).toBeVisible()
-    await expect(routine.getByTestId('routine-mark')).toHaveAttribute('title', 'Runs on a schedule')
+    // The run that had news is a thread under it, unread…
+    const report = sidebar.getByText('Go now — 1.6 m at 12 s', { exact: true }).locator('..')
+    await expect(report.getByText('1', { exact: true })).toBeVisible()
+    // …and the routine is no row of its own.
+    await expect(sidebar.getByText('surf-watch', { exact: true })).toHaveCount(0)
 
     await page.goto(`c/${SURF}`)
     await expect(page.getByText('Go now.')).toHaveCount(0)
-    // The # list has it, one list with the chat's side chats.
     await page.locator('[data-testid="threads-pill"]:visible').click()
     const popover = page.getByTestId('threads-popover')
-    const row = popover.getByTestId('thread-row').filter({ hasText: 'surf-watch' })
+    await expect(popover.getByTestId('thread-row').filter({ hasText: 'surf-watch' })).toHaveCount(0)
+    const row = popover.getByTestId('thread-row').filter({ hasText: 'Go now' })
     await expect(row.getByText('1', { exact: true })).toBeVisible()
-    await row.getByRole('button', { name: /^surf-watch/ }).click()
+    await row.getByRole('button', { name: /^Go now/ }).click()
     await expect(page.getByText('Go now.')).toBeVisible()
+  })
+
+  test('a report thread names its routine; its chip opens the routine\'s settings and log', async ({ page }) => {
+    await page.goto(`c/${SURF_THREAD}`)
+    const chip = page.locator('[data-testid="routine-chip"]:visible')
+    await expect(chip).toContainText('surf-watch')
+    await chip.click()
+    const card = page.getByTestId('routine-card').locator('visible=true')
+    await expect(card.getByLabel('Prompt')).toHaveValue('Check the Guincho forecast.')
+    await card.getByTestId('routine-log').click()
+    // Four runs: the one with news, and three that only left their line.
+    await expect(card.getByTestId('routine-runs').getByRole('button')).toHaveCount(4)
   })
 
   test('a routine under no chat is a chat like any other; one that never had news is too, without a badge', async ({ page }) => {
@@ -84,11 +99,35 @@ test.describe('threads', () => {
     const patch = (id: string, body: object) => page.request.patch(`api/conversations/${id}`, { headers, data: body })
     // Under its own thread: a loop, refused.
     expect((await patch(SURF, { parent_id: SURF_THREAD })).status()).toBe(400)
-    // Under price-watch, and back: the routine follows.
+    // A report moved under price-watch, and back: an ordinary thread — the
+    // routine stays with its chat.
     expect((await patch(SURF_THREAD, { parent_id: PRICE_THREAD })).ok()).toBe(true)
-    const hooks = await (await page.request.get('api/crons', { headers })).json() as { name: string; conversation_id: string | null }[]
-    expect(hooks.find((c) => c.name === 'surf-watch')?.conversation_id).toBe(PRICE_THREAD)
+    const crons = await (await page.request.get('api/crons', { headers })).json() as { name: string; conversation_id: string | null }[]
+    expect(crons.find((c) => c.name === 'surf-watch')?.conversation_id).toBe(SURF)
     expect((await patch(SURF_THREAD, { parent_id: SURF })).ok()).toBe(true)
+  })
+})
+
+test.describe('a routine\'s runs', () => {
+  test('a run with nothing to say leaves no thread, only its line in the log, kept on the chat', async ({ page }) => {
+    await signIn(page)
+    const headers = { Authorization: `Bearer ${process.env.E2E_TOKEN}`, 'Content-Type': 'application/json' }
+    const chat = await (await page.request.post('api/conversations', { headers, data: { title: 'Quiet routine home' } })).json() as { id: string }
+    const cron = await (await page.request.post('api/crons', {
+      headers, data: { name: 'e2e-quiet', schedule: '0 0 1 1 *', prompt: 'Check, say nothing.', conversation_id: chat.id, enabled: false },
+    })).json() as { id: string; thread_id: string }
+    const children = async () => ((await (await page.request.get('api/conversations', { headers })).json()) as { id: string; parent_id: string | null }[])
+      .filter((c) => c.parent_id === chat.id)
+    // Its own conversation holds its settings: not listed.
+    expect(await children()).toHaveLength(0)
+    expect((await page.request.post(`api/crons/${cron.id}/trigger`, { headers: { Authorization: headers.Authorization } })).ok()).toBe(true)
+    await expect.poll(async () => {
+      const runs = await (await page.request.get(`api/runs?source_id=${cron.id}`, { headers })).json() as { status: string; conversation_id: string; quiet: number }[]
+      return runs.map((r) => `${r.status}:${r.quiet}:${r.conversation_id === chat.id}`).join()
+    }).toBe('done:1:true')
+    expect(await children()).toHaveLength(0)
+    await page.request.delete(`api/crons/${cron.id}`, { headers: { Authorization: headers.Authorization } })
+    await page.request.patch(`api/conversations/${chat.id}`, { headers, data: { archived: true } })
   })
 })
 
@@ -101,7 +140,8 @@ test.describe('a webhook with a thread per call', () => {
     const headers = { Authorization: `Bearer ${process.env.E2E_TOKEN}`, 'Content-Type': 'application/json' }
     const chat = await (await page.request.post('api/conversations', { headers, data: { title: 'Per-call home' } })).json() as { id: string }
     const hook = await (await page.request.post('api/webhooks', {
-      headers, data: { name: 'e2e-per-call', prompt: 'Handle it.', conversation_id: chat.id, thread_per_fire: true },
+      // Always: every call has something to say, so its thread stays (a quiet one goes).
+      headers, data: { name: 'e2e-per-call', prompt: 'Handle it.', conversation_id: chat.id, thread_per_fire: true, notify: 'always' },
     })).json() as { id: string; token: string; thread_id: string }
     const fire = (data: object) => page.request.post(`api/hooks/${hook.token}/trigger`, { headers: { 'Content-Type': 'application/json' }, data })
     const threads = async () => ((await (await page.request.get('api/conversations', { headers })).json()) as { id: string; parent_id: string | null }[])

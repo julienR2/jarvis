@@ -1,10 +1,8 @@
-import { getDb, uuid } from './db.js'
+import { getDb } from './db.js'
 import { processMessage, type Attachment } from './routes/conversations.js'
 import { startRun } from './runs.js'
-import { chatOf, ensureThread, threadNotifyOf } from './threads.js'
+import { ensureThread, revealRunThread, runTarget, threadNotifyOf } from './threads.js'
 import { unarchiveConversation } from './archive.js'
-import { emitGlobalEvent } from './sse.js'
-import { UNTITLED } from './titles.js'
 import type { ConvRow, WebhookRow } from './types.js'
 
 /** The key a call names its thread by: `thread_key` in its payload. */
@@ -14,36 +12,13 @@ function threadKeyOf(payload: unknown): string | null {
 }
 
 /**
- * Where a call runs. Usually the routine's own conversation, every call one
- * after the other. A webhook set to open a thread per call (an email
- * processor: one thread per email) gets a new conversation each time, under
- * the chat it is attached to — or under its own conversation when it is
- * attached to none — titled from what the run says. A call with a
- * `thread_key` already seen goes back into that thread instead (a reply in
- * the same email exchange), brought back from the Archive if need be, and
- * resumes its session: the run knows what was said there before.
+ * Where a call runs (threads.ts runTarget): the routine's own conversation, or
+ * a thread of its own under its chat — the one its `thread_key` opened before,
+ * when a call names one (a reply in the same email exchange).
  */
 function fireTarget(entry: WebhookRow, payload: unknown): { conv: ConvRow; resume: boolean } {
   const home = ensureThread('webhooks', entry, threadNotifyOf(entry.notify))
-  if (!entry.thread_per_fire) return { conv: home, resume: false }
-  const db = getDb()
-  const key = threadKeyOf(payload)
-  const fireKey = key ? `${entry.id}:${key}` : null
-  if (fireKey) {
-    const existing = db.prepare('SELECT * FROM conversations WHERE fire_key = ? ORDER BY created_at DESC LIMIT 1').get(fireKey) as ConvRow | undefined
-    if (existing) {
-      if (existing.archived_at) unarchiveConversation(existing.id)
-      return { conv: { ...existing, archived_at: null }, resume: !!existing.claude_session_id }
-    }
-  }
-  const parentId = chatOf(entry.conversation_id) ?? home.id
-  const id = uuid()
-  db.prepare(
-    `INSERT INTO conversations (id, title, model, effort, last_read_at, notify, parent_id, fire_key)
-     VALUES (?, ?, NULL, 'default', unixepoch(), ?, ?, ?)`,
-  ).run(id, UNTITLED, home.notify, parentId, fireKey)
-  emitGlobalEvent({ type: 'conversation_changed', conversation_id: id })
-  return { conv: db.prepare('SELECT * FROM conversations WHERE id = ?').get(id) as ConvRow, resume: false }
+  return runTarget('webhooks', entry, home, threadKeyOf(payload), unarchiveConversation)
 }
 
 export function fireWebhook(entry: WebhookRow, payload?: unknown): void {
@@ -108,6 +83,11 @@ function _fireWebhook(
     }
   }
 
+  // A run that opens with the person's own message (a share, a dictated
+  // note) answers them, so it is never quiet: its thread shows from the start
+  // — they are usually sent straight to it.
+  if (shared || displayMessage) revealRunThread(conversationId)
+
   // See crons.ts: a fresh session per trigger, in the routine's thread.
   const runKey = `hook-${entry.id}-${Date.now()}`
 
@@ -138,7 +118,7 @@ function _fireWebhook(
     effort: entry.effort,
     runKey,
     runId: run.id,
-    routine: { name: entry.name, kind: 'webhook' as const },
+    routine: { name: entry.name, id: entry.id, kind: 'webhook' as const },
     resumeSession: resume,
   }
 

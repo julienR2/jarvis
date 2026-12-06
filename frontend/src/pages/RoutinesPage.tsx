@@ -6,7 +6,7 @@ import { SidebarToggle } from '../components/ContentLayout'
 import NeedsYouCard from '../components/NeedsYouCard'
 import Popover from '../components/Popover'
 import RoutineRuns from '../components/RoutineRuns'
-import { Switch } from '../components/RoutineCard'
+import { RoutineCard, Switch } from '../components/RoutineCard'
 import { listRoutines, routinePath, webhookUrl, type Routine } from '../lib/routines'
 import { api, pendingQuestionOf, type Conversation, type RunListItem } from '../api'
 import { describeSchedule, firstLine, relative, RUNS_NUDGE_EVENT } from '../lib/runs'
@@ -55,18 +55,21 @@ export default function RoutinesPage() {
 
   useEffect(() => { load() }, [load])
 
-  // ?edit=<id> → the routine's thread; ?new=<kind> → a new routine.
+  // ?edit=<id> → the routine's card, here — or its own chat, for one under
+  // no chat; ?new=<kind> → a new routine.
+  const editId = params.get('edit')
+  const editing = editId && items ? items.find((r) => r.row.id === editId) ?? null : null
   useEffect(() => {
-    const editId = params.get('edit')
     const newKind = params.get('new')
     if (newKind === 'cron' || newKind === 'webhook') {
       navigate(newRoutinePath(newKind), { replace: true })
     } else if (editId && items) {
       const target = items.find((r) => r.row.id === editId)
-      if (target) navigate(routinePath(target), { replace: true })
-      else setParams((p) => { p.delete('edit'); return p }, { replace: true })
+      if (!target) setParams((p) => { p.delete('edit'); return p }, { replace: true })
+      else if (!target.row.conversation_id && target.row.thread_id) navigate(routinePath(target), { replace: true })
     }
-  }, [items, params, setParams, filterConvId, navigate])
+  }, [items, params, setParams, editId, navigate])
+  const closeEdit = () => setParams((p) => { p.delete('edit'); return p }, { replace: true })
 
   async function toggle(r: Routine) {
     if (r.kind === 'cron') await api.updateCron(r.row.id, { enabled: !r.row.enabled })
@@ -152,8 +155,9 @@ export default function RoutinesPage() {
           <section className='rounded-xl bg-surface2/70 px-4 py-3 text-[13.5px] leading-relaxed text-text-secondary' data-testid='routines-intro'>
             <strong className='font-semibold text-text-primary'>What Jarvis does on its own.</strong>{' '}
             A routine runs by itself — on a schedule (every morning, every hour…) or when something arrives (an email
-            forwarded to it, a link being called). Each has its own chat where every run happens, which can sit under
-            one of your chats as a thread. Ask for one in any chat, or press New routine.
+            forwarded to it, a link being called). It belongs to one of your chats: a run with something for you —
+            a report, a question, a failure — becomes a thread there; the others are only a line in its log. Ask for
+            one in any chat, or press New routine.
           </section>
 
           {filterLabel && (
@@ -203,7 +207,7 @@ export default function RoutinesPage() {
               // (its chat, its runs, the menu, the switch) keeps its own click.
               <div
                 key={`${r.kind}-${r.row.id}`}
-                onClick={() => navigate(routinePath(r, false))}
+                onClick={() => (r.row.conversation_id ? setParams((p) => { p.set('edit', r.row.id); return p }) : navigate(routinePath(r, false)))}
                 className='group -mx-2 flex cursor-pointer items-start gap-3 rounded-lg px-2 py-3 transition-colors hover:bg-surface2/60'
                 data-testid='routine-row'
               >
@@ -259,6 +263,21 @@ export default function RoutinesPage() {
           </section>
         </div>
       </div>
+      {/* A routine's settings: on this page, over the list — under a chat it
+          has no conversation of its own to open them in. */}
+      {editing && (
+        <div className='fixed inset-0 z-[200] flex items-start justify-center overflow-y-auto bg-black/40 p-3 pt-[8vh]' onClick={closeEdit} data-testid='routine-edit'>
+          <div className='w-[min(480px,100%)] rounded-2xl border border-border bg-surface shadow-xl' onClick={(e) => e.stopPropagation()}>
+            <RoutineCard
+              routine={editing}
+              // Its own conversation (hidden: not in the store) — what it may not hang under.
+              thread={({ id: editing.row.thread_id ?? editing.row.id } as Conversation)}
+              onChanged={load}
+              compact
+            />
+          </div>
+        </div>
+      )}
     </div>
   )
 }

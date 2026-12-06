@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { FileText, X } from 'lucide-react'
+import { useChatStore } from '../stores/chatStore'
 import { api, type Attachment } from '../api'
 import { PinnedTargets, ShareTree, useShareCatalogue, type ShareDestination } from './ShareTargets'
 
@@ -115,12 +116,15 @@ export default function ShareHandler({
           return
         }
         case 'webhook': {
-          // Uploaded into the routine's thread, so the files go with it.
+          // Uploaded under the routine's own conversation, so the files go
+          // with it; the run itself may land in a thread of its own (under a
+          // chat, every run does): that is where the share opens.
           const { thread_id } = await api.webhookThread(dest.webhook.id)
           const attachments: Attachment[] = []
           for (const f of files) attachments.push(await api.uploadFile(f, thread_id))
-          await api.shareToWebhook(dest.webhook.id, { ...intent, attachments })
-          onAutoSent(thread_id)
+          const sent = await api.shareToWebhook(dest.webhook.id, { ...intent, attachments })
+          await useChatStore.getState().loadConversations()
+          onAutoSent(sent.thread_id || thread_id)
           return
         }
       }

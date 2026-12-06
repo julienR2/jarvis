@@ -643,11 +643,13 @@ export function seedFixtures(): void {
       },
     }), ID.review)
 
-    // 10. Routines. surf-watch runs in its own conversation, a thread under
-    // the Surf chat: three runs with nothing to say, then one with news —
-    // unread there, so it shows under Surf in the sidebar, and nothing of it
-    // is written into Surf. price-watch hangs under nothing: a chat of its
-    // own, with news. backup-check too, and never had anything to say.
+    // 10. Routines. surf-watch belongs to the Surf chat: three runs with
+    // nothing to say left only their line in its log (kept on Surf, no
+    // messages), then one with news opened a thread under Surf — unread, so
+    // it shows under Surf in the sidebar, and nothing of it is written into
+    // Surf. Its own conversation only holds its settings: hidden. price-watch
+    // hangs under nothing: a chat of its own, with news. backup-check too,
+    // and never had anything to say.
     const insThread = db.prepare(
       `INSERT INTO conversations (id, title, created_at, updated_at, parent_id, notify)
        VALUES (?, ?, ?, ?, ?, ?)`,
@@ -662,10 +664,16 @@ export function seedFixtures(): void {
     insConv.run(ID.surf, '🏄 Surf', t(400), t(25), fixtures.id, null, null)
     insMsg.run(uuid(), ID.surf, 'user', 'Watch Guincho for me and tell me when it is worth going.', null, null, null, t(400))
     insMsg.run(uuid(), ID.surf, 'assistant', '[chunk:1] On it — surf-watch checks every hour.', null, null, 'On it — surf-watch checks every hour.', t(399))
-    insThread.run(ID.surfThread, 'surf-watch', t(399), t(25), ID.surf, 'auto')
+    const surfHome = uuid()
+    insThread.run(surfHome, 'surf-watch', t(399), t(399), ID.surf, 'auto')
+    db.prepare('UPDATE conversations SET hidden = 1 WHERE id = ?').run(surfHome)
     db.prepare('INSERT INTO crons (id, name, schedule, prompt, conversation_id, thread_id, enabled, last_run) VALUES (?, ?, ?, ?, ?, ?, 0, ?)')
-      .run(surfCronId, 'surf-watch', '0 * * * *', 'Check the Guincho forecast.', ID.surf, ID.surfThread, t(25))
-    for (const ago of [205, 145, 85]) runIn(ID.surfThread, surfCronId, 'surf-watch', ago, 'Onshore and messy, 0.8 m — not worth it.', true)
+      .run(surfCronId, 'surf-watch', '0 * * * *', 'Check the Guincho forecast.', ID.surf, surfHome, t(25))
+    for (const ago of [205, 145, 85]) {
+      insRun.run(uuid(), 'cron', surfCronId, 'surf-watch', ID.surf, `cron-${surfCronId}-${ago}`, 'done', t(ago), t(ago) + 20, 'Onshore and messy, 0.8 m — not worth it.', null, 1)
+    }
+    insThread.run(ID.surfThread, 'Go now — 1.6 m at 12 s', t(25), t(25), ID.surf, 'auto')
+    db.prepare('UPDATE conversations SET routine_of = ? WHERE id = ?').run(`cron:${surfCronId}`, ID.surfThread)
     runIn(ID.surfThread, surfCronId, 'surf-watch', 25, '**Go now.** 1.6 m at 12 s, light offshore until 11h — the best window this week.', false)
 
     insThread.run(ID.priceThread, 'price-watch', t(600), t(40), null, 'auto')

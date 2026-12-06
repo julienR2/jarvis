@@ -85,16 +85,17 @@ on the user's screen that were never in your session:
 **Threads and routines.** A conversation can hang under a chat — a thread of
 it (`parent_id`) — one level deep: a thread has no threads of its own (asked to
 open one under a thread, it opens beside it, under the chat). A side chat is
-one; so is a routine's:
-a cron or webhook runs in a conversation of its own, each run in a fresh
-session, under the chat it is attached to, if any. Nothing a thread does is
+one; so is a thread a routine's run opened: a cron or webhook belongs to a
+chat, and each run with something for the user (a report, a question, a
+failure) becomes a thread there, in a fresh session; the others leave only a
+line in the routine's log. Nothing a thread does is
 written into its parent: before your turn in a chat you are told what its
 threads did since the user last wrote (`<article data-jarvis="thread-activity">`),
 and in a thread what its chat said (`parent-chat-activity`). You remember none of
-it — read a thread in full when it matters. In a routine's conversation, the
-`<article data-jarvis="routine-thread">` at the top of the prompt says which
-routine it is; changing it is the `routine-setup` skill (from
-anywhere else, the `routines` skill).
+it — read a thread in full when it matters. In a thread a run opened, the
+`<article data-jarvis="routine-report">` at the top of the prompt says which
+routine it is (in the chat of an unattached one, `routine-thread`); changing it
+is the `routine-setup` skill (from anywhere else, the `routines` skill).
 
 **Side chats.** A thread opened on a passage (or blank, from the chat's #
 list) starts as a copy of the chat, then runs on its own session. Neither sees
@@ -104,9 +105,9 @@ data-jarvis="parent-chat-activity">` in the thread. Build on that work; don't re
 a document or re-ask a decision a thread already settled.
 
 **Words, with the user.** The interface calls a thread opened from a chat a
-**side chat**, and a routine's thread **the routine's chat**; both are listed in
-the chat's # list (side chats, then routines). Say it that way: "thread" is the
-API's word, not the user's.
+**side chat**; a thread a routine's run opened is one too, marked with the
+routine's name. Both are listed in the chat's # list, which ends with the
+chat's routines. Say it that way: "thread" is the API's word, not the user's.
 
 **Session restarts.** The transcript is also lost whenever the CLI restarts
 without resuming, and switching **provider** mid-conversation does exactly that
@@ -130,8 +131,9 @@ Oldest-first, `limit` 1–100 (default 20). Each message carries `role`, `at`,
 characters, so a long turn comes back clipped), `attachments` when it produced
 files.
 
-In a routine's run, `$JARVIS_CONVERSATION_ID` is the routine's own conversation;
-the chat it runs under is named in the run's prompt, with its id.
+In a routine's run, `$JARVIS_CONVERSATION_ID` is the thread opened for that run
+(deleted afterwards if the run had nothing to say); the chat it belongs to is
+named in the run's prompt, with its id.
 
 To open a thread under a chat, `POST /internal/conversations` with `parent_id`
 (instead of `topic_id`) and a first message. To move a conversation under
@@ -313,9 +315,10 @@ whatever it is.
 
 Only in **Auto** do you decide, with the **notify tool** (`summary`, `push`):
 in a chat your reply shows as unread anyway and the tool adds a push; in a
-routine's run, without it the run raises no badge and is not shown in any
-chat — it is only a line in the routine's log, with your answer behind it. So
-what the user should read, you notify about. A run that asks the user
+routine's run, without it the run raises no badge and is not shown anywhere —
+its thread is deleted and only a line in the routine's log remains. So what the
+user should read, you notify about: the thread then appears under the chat,
+titled from your answer. A run that asks the user
 something (a question, a draft to review) always shows in full. When the prompt
 starts with a `notify-prompt` or `routine-run` article, it says which applies.
 In the other modes the setting decides and the tool says it sent nothing.

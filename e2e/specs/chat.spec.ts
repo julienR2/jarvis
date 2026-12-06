@@ -135,11 +135,12 @@ test.describe('chat rendering', () => {
     await expect(page.getByText(/· Opus/)).toHaveCount(0)
   })
 
-  test('background run: the gear opens the routine, in its thread', async ({ page }) => {
+  test('background run: the gear opens the routine\'s settings', async ({ page }) => {
     await openConversation(page, 'Morning brief')
     await page.getByTestId('run-card').getByTitle('Open this routine').click()
-    await expect(page).toHaveURL(/\/c\/.+\?routine=open/)
-    await expect(page.getByTestId('routine-card').locator('visible=true').first().getByLabel('Prompt')).toHaveValue('Write the morning brief.')
+    // Under a chat a routine has no conversation of its own: its card opens on the Routines page.
+    await expect(page).toHaveURL(/\/routines\?edit=/)
+    await expect(page.getByTestId('routine-edit').getByLabel('Prompt')).toHaveValue('Write the morning brief.')
   })
 
   test('the # list: the way to start a thread, and the chat\'s routines a link away — not rows to go through', async ({ page }) => {
@@ -202,10 +203,11 @@ test.describe('chat rendering', () => {
     await expect(page.getByRole('complementary').getByText('Archive me', { exact: true })).toHaveCount(0)
     expect((await cron()).enabled).toBeFalsy()
 
-    // In the Archive once, its routine's conversation counted under it.
+    // In the Archive once — its routine's own conversation, a settings
+    // holder, goes with it but is no thread to count.
     await page.goto('archive')
     const row = page.getByTestId('archive-row').filter({ hasText: 'Archive me' })
-    await expect(row).toContainText('with 1 thread')
+    await expect(row).not.toContainText('thread')
     await expect(row).toContainText('deleted in 7 days')
     // Opened, it says so; Bring back there restores it and resumes the routine.
     await row.getByRole('button', { name: /^Archive me/ }).click()

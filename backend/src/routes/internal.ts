@@ -229,7 +229,7 @@ export async function internalRoutes(app: FastifyInstance) {
       .prepare(
         `SELECT c.id, c.title, c.parent_id, s.name AS topic, c.updated_at FROM conversations c
            LEFT JOIN sections s ON s.id = c.section_id
-          WHERE c.archived_at IS NULL AND NOT ${privateSql('c')} ORDER BY c.updated_at DESC LIMIT ?`,
+          WHERE c.archived_at IS NULL AND c.hidden = 0 AND c.run_pending = 0 AND NOT ${privateSql('c')} ORDER BY c.updated_at DESC LIMIT ?`,
       )
       .all(limit)
   })
@@ -349,7 +349,7 @@ export async function internalRoutes(app: FastifyInstance) {
           .prepare(
             `SELECT c.id, c.title, c.parent_id, s.name AS topic, c.updated_at FROM conversations c
                LEFT JOIN sections s ON s.id = c.section_id
-              WHERE c.title LIKE ? ESCAPE '\\' AND NOT ${privateSql('c')} ORDER BY c.updated_at DESC LIMIT ?`,
+              WHERE c.title LIKE ? ESCAPE '\\' AND c.hidden = 0 AND c.run_pending = 0 AND NOT ${privateSql('c')} ORDER BY c.updated_at DESC LIMIT ?`,
           )
           .all(like, limit)
 
@@ -793,6 +793,35 @@ export async function internalRoutes(app: FastifyInstance) {
 
   // ── Connectors (for skills) ────────────────────────────────────────────────
   // Skills fetch credentials on demand instead of reading injected env vars.
+
+  // GET /runs?source_id=<routine id>&contains=<text>&limit=20 — a routine's
+  // log, newest first: what each run was sent (prompt and payload) and what it
+  // answered. A run starts from nothing and its thread is deleted when it had
+  // nothing to say, so this is how one knows what earlier runs saw and did.
+  app.get<{ Querystring: { source_id?: string; contains?: string; limit?: string } }>('/runs', async (req, reply) => {
+    if (!checkSecret(req, reply)) return
+    if (!req.query.source_id) return reply.code(400).send({ error: 'source_id is required: the routine\'s id' })
+    const asked = Number(req.query.limit)
+    const limit = Math.min(Math.max(Number.isFinite(asked) ? asked : 20, 1), 200)
+    const like = req.query.contains ? `%${req.query.contains.replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null
+    const rows = getDb()
+      .prepare(
+        `SELECT r.id, r.started_at, r.status, r.quiet, r.conversation_id, r.result, r.error, t.prompt AS trigger
+           FROM runs r LEFT JOIN run_triggers t ON t.run_id = r.id
+          WHERE r.source_id = ?
+            ${like ? "AND (COALESCE(t.prompt, '') LIKE @like ESCAPE '\\' OR COALESCE(r.result, '') LIKE @like ESCAPE '\\')" : ''}
+          ORDER BY r.started_at DESC, r.rowid DESC LIMIT ?`,
+      )
+      .all(...(like ? [{ like }] : []), req.query.source_id, limit) as Record<string, unknown>[]
+    const clip = (v: unknown, n: number) => (typeof v === 'string' && v.length > n ? `${v.slice(0, n)}…` : v)
+    return rows.map((r) => ({
+      ...r,
+      started_at: new Date((r.started_at as number) * 1000).toISOString(),
+      quiet: !!r.quiet,
+      result: clip(r.result, 1500),
+      trigger: clip(r.trigger, 3000),
+    }))
+  })
 
   // GET /connectors — inventory: every connector + its field labels, NO values.
   // Connections made through One are listed too, as `source: 'one'`: they hold

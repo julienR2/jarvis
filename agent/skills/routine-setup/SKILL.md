@@ -1,21 +1,22 @@
 ---
 name: routine-setup
-description: Change a routine from inside its own conversation, or make the current conversation a routine. Use when an `<article data-jarvis="routine-thread">` says this conversation is a routine and the user wants to change, pause, re-target or delete it — or when the user asks to turn this very chat into a routine.
+description: Set up a routine from the current conversation, or change one from a thread it opened or its own chat. Use when the user asks for something to run on its own from this chat, when an `<article data-jarvis="routine-report">` or `routine-thread` names a routine and the user wants to change, pause, re-target or delete it.
 allowed-tools: Bash, Read, AskUserQuestion
 ---
 
 # Routine setup
 
 A **routine** is a prompt Jarvis runs without the user: on a schedule (a cron) or
-when something calls its link (a webhook). Every routine lives in a
-conversation of its own where each run happens — usually you are in it now,
-and the `<article data-jarvis="routine-thread">` at the top of the message gives
-its current settings. (The user can also start one from the composer of an
-empty chat or a new thread, with its "Every…" / "When called" pills.)
+when something calls its link (a webhook). It belongs to a chat: a run with
+something for the user opens a thread there, titled from its answer; a run with
+nothing leaves only a line in its log. It is not a conversation of its own.
+(The user can also start one from the composer of an empty chat or a new
+thread, with its "Every…" / "When called" pills.)
 
-Its settings are behind a chip in the conversation's title bar. Whatever you
-change through the API shows up there at once, so don't re-describe every
-setting in your answer: confirm what changed in a line.
+Its settings are on the Routines page and behind Routines in the chat's # list
+— in a thread one of its runs opened, behind the chip in the title bar.
+Whatever you change through the API shows up there at once, so don't
+re-describe every setting in your answer: confirm what changed in a line.
 
 Keep the exchange short and friendly. This is setup, not a project.
 
@@ -58,8 +59,7 @@ curl -s -X POST "$BACKEND_URL/internal/crons" \
     "name": "<name>",
     "schedule": "<cron expression>",
     "prompt": "<the run prompt>",
-    "thread_id": "'"$JARVIS_CONVERSATION_ID"'",
-    "conversation_id": "<the chat id from the routine-thread article, or omit>",
+    "conversation_id": "<this chat's id: $JARVIS_CONVERSATION_ID, or its chat's when this is a thread>",
     "notify": "auto"
   }'
 ```
@@ -70,11 +70,13 @@ then deletes itself.
 ### Create a webhook
 
 Same call against `$BACKEND_URL/internal/webhooks`, without `schedule`. Its
-link (where to POST, with an optional JSON body handed to the prompt) shows on
-the routine's bar at the top of this thread. Point the user there.
+link (where to POST, with an optional JSON body handed to the prompt) is in its
+settings, under Routines in the chat's # list. Point the user there.
 
-Always pass `"thread_id": "'"$JARVIS_CONVERSATION_ID"'"`, so the routine runs in
-**this** thread rather than opening another one.
+Always pass the chat as `conversation_id`: what the runs have to say comes back
+there, as threads. Only a routine the user's own share starts (a share target)
+goes without one, in a chat of its own: then pass `"thread_id":
+"'"$JARVIS_CONVERSATION_ID"'"` instead, to run in this conversation.
 
 After creating it, say in two lines what it will do and when, and offer to run
 it once now so they can see a first result:

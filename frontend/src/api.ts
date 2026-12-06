@@ -724,6 +724,10 @@ export interface Conversation {
   parent_id?: string | null
   /** The routine that runs here, as `cron:<id>` or `webhook:<id>`. */
   thread_of?: string | null
+  /** How many routines belong to it (their runs report here as threads). */
+  routine_count?: number
+  /** A thread a routine's run opened to report: "cron:<id>" / "webhook:<id>". */
+  routine_of?: string | null
   /** A side chat started from another thread of its chat: that thread. */
   from_id?: string | null
   /** Any routine ever ran here. With neither this nor a routine, a "New routine" is a setup draft. */

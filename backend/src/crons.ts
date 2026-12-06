@@ -3,7 +3,7 @@ import { getDb } from './db.js'
 import { config } from './config.js'
 import { processMessage } from './routes/conversations.js'
 import { startRun } from './runs.js'
-import { ensureThread } from './threads.js'
+import { ensureThread, runTarget } from './threads.js'
 import type { CronRow } from './types.js'
 
 const tasks = new Map<string, ScheduledTask>()
@@ -20,11 +20,13 @@ export function fireCron(entry: CronRow): void {
     unschedule(entry.id)
   }
 
-  const thread = ensureThread('crons', entry)
+  // Under a chat, a thread of its own for this run (threads.ts runTarget);
+  // under none, the routine's own conversation.
+  const thread = runTarget('crons', entry, ensureThread('crons', entry), null).conv
 
-  // Every fire starts a fresh session in the routine's thread, under a key of
-  // its own so two fires never share one. The thread then resumes the latest
-  // run's session, so replying in it picks up where that run left off.
+  // Every fire starts a fresh session, under a key of its own so two fires
+  // never share one. Its conversation then resumes the latest run's session,
+  // so replying there picks up where that run left off.
   const runKey = `cron-${entry.id}-${Date.now()}`
 
   // Recorded before the prompt is sent, so the run is stoppable from the very
@@ -44,7 +46,7 @@ export function fireCron(entry: CronRow): void {
     effort: entry.effort,
     runKey,
     runId: run.id,
-    routine: { name: entry.name, kind: 'cron' },
+    routine: { name: entry.name, id: entry.id, kind: 'cron' },
     onDone: (text) => {
       getDb()
         .prepare('UPDATE crons SET last_result = ? WHERE id = ?')

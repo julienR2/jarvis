@@ -5,12 +5,12 @@ import ShareDialog from './ShareDialog'
 import DossierDialog from './DossierDialog'
 import { useChatStore } from '../stores/chatStore'
 
-type NotifyMode = 'subscribe' | 'unsubscribe' | 'auto' | 'silent'
+export type NotifyMode = 'subscribe' | 'unsubscribe' | 'auto' | 'silent'
 
 // Auto first — the default, and the only one where Jarvis decides — then the
 // fixed ones from loudest to quietest. Whatever the mode, a failed run and a
 // question waiting on the person get through (backend notify.ts).
-const NOTIFY_OPTIONS: { value: NotifyMode; label: string; icon: typeof Bell; hint: string }[] = [
+export const NOTIFY_OPTIONS: { value: NotifyMode; label: string; icon: typeof Bell; hint: string }[] = [
   { value: 'auto', label: 'Auto', icon: Sparkles, hint: 'Jarvis decides: a badge, a push, or nothing' },
   { value: 'subscribe', label: 'Always', icon: Bell, hint: 'A badge and a push for every answer' },
   { value: 'unsubscribe', label: 'Badge', icon: CircleDot, hint: 'A badge for every answer, never a push' },

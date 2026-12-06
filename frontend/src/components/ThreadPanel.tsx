@@ -99,7 +99,7 @@ function NewThread({ parentId, quote, onOpened }: { parentId: string; quote: Rep
         placeholder='Write in the side chat…'
         model={model}
         effort={effort}
-        onCreateRoutine={async (r) => onOpened(await createRoutine(r, { parentId, model, effort }))}
+        onCreateRoutine={async (r) => { await createRoutine(r, { chatId: parentId, model, effort }) }}
         onModelChange={(m) => setPicked((p) => ({ ...p, model: m }))}
         onEffortChange={(e) => setPicked((p) => ({ ...p, effort: e }))}
       />

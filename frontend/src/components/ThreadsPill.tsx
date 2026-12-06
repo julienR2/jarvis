@@ -12,6 +12,8 @@ interface Props {
   threads: Conversation[]
   /** The chat they hang under. */
   chatId?: string | null
+  /** Its routines, behind "Routines". */
+  routineCount?: number
   activeId: string | null
   onOpen: (id: string) => void
   onNew: () => void
@@ -25,16 +27,16 @@ interface Props {
  * a schedule, a webhook); the chat's routines themselves are a link away;
  * archived, they fold under Archived until the Archive deletes them. Ends with the way to start one.
  */
-export default function ThreadsPill({ threads, chatId, activeId, onOpen, onNew, onArchive }: Props) {
+export default function ThreadsPill({ threads, chatId, routineCount = 0, activeId, onOpen, onNew, onArchive }: Props) {
   const [open, setOpen] = useState(false)
   const [showArchived, setShowArchived] = useState(false)
   const btnRef = useRef<HTMLButtonElement>(null)
   const navigate = useNavigate()
 
   const byRecent = (a: Conversation, b: Conversation) => b.updated_at - a.updated_at
-  // A routine's conversation is listed with something for you (or while it is
-  // the one open); otherwise the routine is one of "Routines", below.
-  const routines = threads.filter((t) => isActiveThread(t) && routineKindOf(t))
+  // A routine's own conversation (one from before routines reported in
+  // threads) is listed with something for you, or while it is the one open;
+  // the chat's routines themselves are behind "Routines", below.
   const hasNews = (t: Conversation) => t.unread_count > 0 || !!t.pending_question || t.id === activeId
   const active = threads.filter((t) => isActiveThread(t) && (!routineKindOf(t) || hasNews(t))).sort(byRecent)
   const archived = threads.filter((t) => !isActiveThread(t)).sort(byRecent)
@@ -97,11 +99,11 @@ export default function ThreadsPill({ threads, chatId, activeId, onOpen, onNew, 
               </button>
             )}
             <button
-              onClick={() => { close(); navigate(routines.length && chatId ? `/routines?conversation_id=${chatId}` : '/routines') }}
+              onClick={() => { close(); navigate(chatId && routineCount ? `/routines?conversation_id=${chatId}` : '/routines') }}
               data-testid='threads-routines'
               className='ml-auto flex items-center gap-1 rounded-lg px-1.5 py-1.5 text-[11.5px] text-text-muted hover:bg-surface2 hover:text-text-primary'
             >
-              {routines.length ? `Routines (${routines.length})` : 'All routines'} <ChevronRight size={12} />
+              {routineCount ? `Routines (${routineCount})` : 'All routines'} <ChevronRight size={12} />
             </button>
           </div>
           {showArchived && archived.map((t) => row(t, true))}

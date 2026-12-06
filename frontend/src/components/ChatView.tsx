@@ -618,7 +618,9 @@ export default function ChatView({
   // A routine's thread: the routine's card is its first "message" (the form,
   // in a new one), with a chip in the title bar for when the top is far up.
   // Jarvis can change it too, which shows up through ROUTINE_CHANGED_EVENT.
-  const threadOf = conv?.thread_of ?? null
+  // Or a thread a routine's run opened to report: the same chip, naming it.
+  const threadOf = conv?.thread_of ?? conv?.routine_of ?? null
+  const reportOf = !conv?.thread_of && !!conv?.routine_of
   const [routine, setRoutine] = useState<Routine | null>(null)
   const routineHome = !!routineKindOf(conv)
   const transcript = useMemo(
@@ -970,10 +972,11 @@ export default function ChatView({
     </button>
   ) : null
   // The way back to this chat's threads, whatever was said since.
-  const threadsPill = isThread ? archiveButton : !shared && !embedded && conversationId && (messages.length > 0 || threads.length > 0) ? (
+  const threadsPill = isThread ? archiveButton : !shared && !embedded && conversationId && (messages.length > 0 || threads.length > 0 || !!conv?.routine_count) ? (
     <ThreadsPill
       threads={threads}
       chatId={conversationId}
+      routineCount={conv?.routine_count ?? 0}
       activeId={openThreadId}
       onOpen={openThread}
       onNew={() => setNewThread({ convId: conversationId, quote: null })}
@@ -989,7 +992,7 @@ export default function ChatView({
     <ContentTitle
       action={conversationId && !shared ? (
         <span className='flex items-center gap-2'>
-          {routine && conv && <RoutineChip routine={routine} thread={conv} onChanged={reloadRoutine} defaultOpen={routineOpen} />}{threadsPill}<RunsPill conversationId={conversationId} />
+          {routine && conv && <RoutineChip routine={routine} thread={conv} onChanged={reloadRoutine} defaultOpen={routineOpen} report={reportOf} />}{threadsPill}<RunsPill conversationId={conversationId} />
           <ShareIcon shareMode={shareMode} />
           <ContextGauge tokens={contextTokens} windowTokens={contextWindow} />
           <ConversationMenu onArchive={handleArchive} onRename={startRename} notify={notify} onNotifyChange={handleNotifyChange} conversationId={conversationId} onMove={() => setMoving(true)} onRefreshApp={hasApp ? bumpApp : undefined} appUrl={hasApp ? appShareUrl : undefined} onRotateAppToken={hasApp && conversationId ? async () => { const { token } = await api.rotateAppToken(conversationId); setAppShare({ id: conversationId, token }) } : undefined} />
@@ -1077,7 +1080,7 @@ export default function ChatView({
           <ContentTitle
             action={conversationId && !shared ? (
               <span className='flex items-center gap-2'>
-                {routine && conv && <RoutineChip routine={routine} thread={conv} onChanged={reloadRoutine} defaultOpen={routineOpen} />}{threadsPill}<RunsPill conversationId={conversationId} />
+                {routine && conv && <RoutineChip routine={routine} thread={conv} onChanged={reloadRoutine} defaultOpen={routineOpen} report={reportOf} />}{threadsPill}<RunsPill conversationId={conversationId} />
                 <ShareIcon shareMode={shareMode} />
                 <ContextGauge tokens={contextTokens} windowTokens={contextWindow} />
                 <ConversationMenu onArchive={handleArchive} onRename={startRename} notify={notify} onNotifyChange={handleNotifyChange} conversationId={conversationId} onMove={() => setMoving(true)} onRefreshApp={hasApp ? bumpApp : undefined} appUrl={hasApp ? appShareUrl : undefined} onRotateAppToken={hasApp && conversationId ? async () => { const { token } = await api.rotateAppToken(conversationId); setAppShare({ id: conversationId, token }) } : undefined} />
@@ -1292,8 +1295,7 @@ export default function ChatView({
             // schedule or by a webhook.
             onCreateRoutine={conv && !shared && !routine && messages.length === 0 && loaded
               ? async (r) => {
-                  await createRoutine(r, { threadId: conv.id, parentId: conv.parent_id ?? null, model, effort })
-                  reloadRoutine()
+                  await createRoutine(r, { chatId: conv.parent_id ?? conv.id, model, effort })
                 }
               : undefined}
             routineKind={routineAsked}

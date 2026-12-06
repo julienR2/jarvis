@@ -10,6 +10,7 @@ import { buildSchedule, parseSchedule, type Schedule } from '../lib/schedule'
 import ModelSelector, { DEFAULT_EFFORT, useModelCatalogue } from './ModelSelector'
 import Popover from './Popover'
 import RoutineRuns from './RoutineRuns'
+import { NOTIFY_OPTIONS, type NotifyMode } from './ConversationMenu'
 import Select from './Select'
 import ScheduleFields from './ScheduleFields'
 
@@ -83,6 +84,21 @@ export function RoutineCard({
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [runsOpen, setRunsOpen] = useState(false)
+  // How its runs reach the person: the mode of its own conversation, which
+  // under a chat is a settings holder nobody opens — so it is set here.
+  const homeId = routine.row.thread_id
+  const [notify, setNotify] = useState<NotifyMode | null>(null)
+  useEffect(() => {
+    if (!homeId) return
+    let alive = true
+    api.getConversation(homeId, 1).then((c) => alive && setNotify(c.notify as NotifyMode)).catch(() => {})
+    return () => { alive = false }
+  }, [homeId])
+  async function changeNotify(mode: NotifyMode) {
+    if (!homeId) return
+    setNotify(mode)
+    await api.updateConversation(homeId, { notify: mode }).catch((e: Error) => setError(e.message))
+  }
   const set = (patch: Partial<Draft>) => {
     setError('')
     setDraft((d) => ({ ...d, ...patch }))
@@ -220,6 +236,20 @@ export function RoutineCard({
           )}
         </div>
 
+        {notify && (
+          <div className='mt-2.5 grid grid-cols-[88px_1fr] items-center gap-x-3 px-4 text-[13px]'>
+            <span className='text-text-muted'>Tells you</span>
+            <div className='min-w-0'>
+              <Select
+                aria-label='Tells you'
+                value={notify}
+                options={NOTIFY_OPTIONS.map(({ value, label, hint }) => ({ value, label, hint }))}
+                onChange={(v: string) => changeNotify(v as NotifyMode)}
+              />
+            </div>
+          </div>
+        )}
+
         {/* What it is asked, drawn like the message it is: sent on every run. */}
         <div className='mt-4 px-4'>
           <div className='mb-1.5 text-[11.5px] text-text-muted'>Each run, Jarvis is asked</div>
@@ -289,11 +319,13 @@ export function RoutineCard({
  * Quick access from the title bar: the routine's state at a glance, opening to
  * the same card — for when the top of a long thread isn't on screen.
  */
-export function RoutineChip({ routine, thread, onChanged, defaultOpen }: {
+export function RoutineChip({ routine, thread, onChanged, defaultOpen, report }: {
   routine: Routine
   thread: Conversation
   onChanged: () => void
   defaultOpen?: boolean
+  /** In a thread one of its runs opened: the chip names the routine. */
+  report?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const btnRef = useRef<HTMLButtonElement>(null)
@@ -310,12 +342,14 @@ export function RoutineChip({ routine, thread, onChanged, defaultOpen }: {
         ref={btnRef}
         type='button'
         onClick={() => setOpen((o) => !o)}
-        title='The routine'
+        title={report ? `Opened by the routine ${r.name}` : 'The routine'}
         data-testid='routine-chip'
         className={`inline-flex max-w-[220px] items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12px] transition-colors ${open ? 'border-accent/40 bg-surface2 text-text-primary' : 'border-border text-text-secondary hover:bg-surface2'}`}
       >
-        <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${r.enabled ? 'bg-success' : 'bg-border'}`} />
-        <span className='truncate'>{when}{r.enabled ? '' : ' · paused'}</span>
+        {report
+          ? (routine.kind === 'cron' ? <Clock size={11} className='shrink-0 text-text-muted' /> : <Link2 size={11} className='shrink-0 text-text-muted' />)
+          : <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${r.enabled ? 'bg-success' : 'bg-border'}`} />}
+        <span className='truncate'>{report ? r.name : when}{r.enabled ? '' : ' · paused'}</span>
       </button>
       <Popover anchor={btnRef} open={open} onClose={() => setOpen(false)} className='w-[min(460px,calc(100vw-24px))] rounded-2xl border border-border bg-surface shadow-xl'>
         <RoutineCard routine={routine} thread={thread} onChanged={onChanged} compact onNavigate={() => setOpen(false)} />

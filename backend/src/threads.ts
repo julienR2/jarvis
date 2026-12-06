@@ -6,9 +6,12 @@
 // has something for you, and the parent's # list keeps all of them. Nesting
 // goes as deep as it goes: a thread can have threads.
 //
-// A routine (cron or webhook) runs in a conversation of its own — the
-// routine's `thread_id` — which may hang under a chat: the routine's
-// `conversation_id`, mirrored as that conversation's `parent_id`.
+// A routine (cron or webhook) has a conversation of its own — the routine's
+// `thread_id`. Under no chat, that is where it runs: a chat of its own (a
+// share target, say). Under a chat (the routine's `conversation_id`), it is
+// only where its settings live — `hidden`, never listed — and every run opens
+// a thread of its own under the chat (runTarget): unlisted while it works,
+// shown if the run has something to say, deleted if not (settleRunThread).
 //
 // Nothing a conversation does is written into its parent. Each counts its own
 // unread, asks its own questions and pushes under its own notify mode. A
@@ -145,6 +148,12 @@ export function ensureThread(
   // A routine belongs to a chat: attached to a thread, it runs under that thread's chat.
   const parentId = chatOf(entry.conversation_id)
   const existing = getConv(entry.thread_id)
+  // Under a chat the routine's own conversation only holds its settings.
+  const hidden = parentId ? 1 : 0
+  if (existing && existing.hidden !== hidden) {
+    getDb().prepare('UPDATE conversations SET hidden = ? WHERE id = ?').run(hidden, existing.id)
+    existing.hidden = hidden
+  }
   if (existing) {
     if (existing.parent_id !== parentId && !wouldCycle(existing.id, parentId)) {
       if (parentId) getDb().prepare('UPDATE conversations SET parent_id = ? WHERE parent_id = ?').run(parentId, existing.id)
@@ -160,10 +169,10 @@ export function ensureThread(
       // Explicit NULL model: the column default is a stale id, and NULL means
       // "the instance default" — what talking in it should use. The routine's
       // own model is passed per run.
-      `INSERT INTO conversations (id, title, model, effort, last_read_at, notify, parent_id)
-       VALUES (?, ?, NULL, 'default', unixepoch(), ?, ?)`,
+      `INSERT INTO conversations (id, title, model, effort, last_read_at, notify, parent_id, hidden)
+       VALUES (?, ?, NULL, 'default', unixepoch(), ?, ?, ?)`,
     )
-    .run(id, entry.name, notify, parentId)
+    .run(id, entry.name, notify, parentId, hidden)
   getDb().prepare(`UPDATE ${table} SET thread_id = ? WHERE id = ?`).run(id, entry.id)
   entry.thread_id = id
   return getConv(id)!
@@ -182,6 +191,125 @@ export function syncThreadParent(threadId: string | null, parentId: string | nul
 }
 
 /**
+ * Where a run of a routine happens. Under no chat: the routine's own
+ * conversation, run after run. Under a chat: a new thread there, unlisted
+ * (`run_pending`) until the run says something — or, for a call whose `key`
+ * was seen before (a reply in the same email exchange), the thread that key
+ * opened, brought back from the Archive if need be, its session resumed.
+ * A webhook under no chat set to open a thread per call gets the same, under
+ * its own conversation.
+ */
+export function runTarget(
+  table: RoutineTable,
+  entry: RoutineRef & { thread_per_fire?: number },
+  home: ConvRow,
+  key: string | null,
+  /** archive.ts's, passed in: it imports from here. */
+  unarchive?: (id: string) => unknown,
+): { conv: ConvRow; resume: boolean } {
+  const perRun = !!home.hidden || (table === 'webhooks' && !!entry.thread_per_fire)
+  if (!perRun) return { conv: home, resume: false }
+  const db = getDb()
+  const fireKey = key ? `${entry.id}:${key}` : null
+  if (fireKey) {
+    const existing = db.prepare('SELECT * FROM conversations WHERE fire_key = ? ORDER BY created_at DESC LIMIT 1').get(fireKey) as ConvRow | undefined
+    if (existing) {
+      if (existing.archived_at) unarchive?.(existing.id)
+      return { conv: { ...existing, archived_at: null }, resume: !!existing.claude_session_id }
+    }
+  }
+  const parentId = chatOf(entry.conversation_id) ?? home.id
+  const id = uuid()
+  db.prepare(
+    `INSERT INTO conversations (id, title, model, effort, last_read_at, notify, parent_id, fire_key, run_pending, routine_of)
+     VALUES (?, ?, NULL, 'default', unixepoch(), ?, ?, ?, 1, ?)`,
+  ).run(id, UNTITLED, home.notify, parentId, fireKey, `${table === 'crons' ? 'cron' : 'webhook'}:${entry.id}`)
+  return { conv: getConv(id)!, resume: false }
+}
+
+/** A run's thread is shown: it asked, reported or failed. */
+export function revealRunThread(conversationId: string): void {
+  const r = getDb().prepare('UPDATE conversations SET run_pending = 0 WHERE id = ? AND run_pending = 1').run(conversationId)
+  if (r.changes) emitGlobalEvent({ type: 'conversation_changed', conversation_id: conversationId })
+}
+
+/**
+ * A run closed in a thread opened for it. With something to say (or a
+ * failure), the thread shows. With nothing — quiet, or stopped by the person —
+ * it goes: the run's line stays in the routine's log, kept on the chat, and
+ * the thread and its messages are deleted. Returns true when it went.
+ */
+export function settleRunThread(run: RunRow, quiet: boolean): boolean {
+  const conv = getConv(run.conversation_id)
+  if (!conv?.run_pending) return false
+  // Another run still working here (a follow-up landed meanwhile): leave it.
+  const others = getDb()
+    .prepare(`SELECT 1 FROM runs WHERE conversation_id = ? AND id != ? AND status IN ('running', 'needs_you') LIMIT 1`)
+    .get(conv.id, run.id)
+  if (others) return false
+  if (!quiet && run.status !== 'stopped') {
+    revealRunThread(conv.id)
+    return false
+  }
+  const db = getDb()
+  const chat = conv.parent_id
+  if (!chat) {
+    revealRunThread(conv.id)
+    return false
+  }
+  db.transaction(() => {
+    db.prepare('UPDATE runs SET conversation_id = ? WHERE conversation_id = ?').run(chat, conv.id)
+    db.prepare('DELETE FROM conversations WHERE id = ?').run(conv.id)
+  })()
+  emitGlobalEvent({ type: 'conversations_removed', ids: [conv.id] })
+  return true
+}
+
+/**
+ * Boot: what changed on 2026-12-05. A routine under a chat used to run in its
+ * own conversation, listed under the chat; it is now only where its settings
+ * live. What it said there moves to a conversation of its own, put away in
+ * the Archive (which deletes it after a week), and it is hidden. Threads left
+ * unlisted by a run the restart cut short are shown: that run failed.
+ */
+export function retireRoutineConversations(): void {
+  const db = getDb()
+  let moved = 0
+  for (const table of ['crons', 'webhooks'] as const) {
+    const rows = db
+      .prepare(
+        `SELECT r.id, r.name, r.thread_id, c.parent_id FROM ${table} r JOIN conversations c ON c.id = r.thread_id
+          WHERE r.conversation_id IS NOT NULL AND c.hidden = 0`,
+      )
+      .all() as { id: string; name: string; thread_id: string; parent_id: string | null }[]
+    for (const r of rows) {
+      db.transaction(() => {
+        const has = db.prepare('SELECT 1 FROM messages WHERE conversation_id = ? LIMIT 1').get(r.thread_id)
+        if (has) {
+          const id = uuid()
+          db.prepare(
+            `INSERT INTO conversations (id, title, model, effort, last_read_at, notify, parent_id, archived_at, routine_of)
+             SELECT ?, ?, NULL, 'default', unixepoch(), notify, parent_id, unixepoch(), ? FROM conversations WHERE id = ?`,
+          ).run(id, `${r.name} — earlier runs`, `${table === 'crons' ? 'cron' : 'webhook'}:${r.id}`, r.thread_id)
+          db.prepare('UPDATE messages SET conversation_id = ? WHERE conversation_id = ?').run(id, r.thread_id)
+          db.prepare('UPDATE runs SET conversation_id = ? WHERE conversation_id = ?').run(id, r.thread_id)
+          db.prepare('UPDATE conversations SET claude_session_id = NULL, pending_question = NULL WHERE id = ?').run(r.thread_id)
+          moved++
+        }
+        db.prepare('UPDATE conversations SET hidden = 1 WHERE id = ?').run(r.thread_id)
+      })()
+    }
+  }
+  const stale = db
+    .prepare(
+      `UPDATE conversations SET run_pending = 0 WHERE run_pending = 1
+         AND NOT EXISTS (SELECT 1 FROM runs WHERE conversation_id = conversations.id AND status IN ('running', 'needs_you'))`,
+    )
+    .run()
+  if (moved || stale.changes) console.log(`[threads] routine conversations retired: ${moved}; run threads shown after a restart: ${stale.changes}`)
+}
+
+/**
  * The prompt block a routine's run starts with. A run is nobody's message, so
  * the model is told what it is and, by its chat's notify mode, how the user
  * hears about it (notify.ts) — in Auto, a routine that fires hourly stays
@@ -192,6 +320,7 @@ export function routineRunPrompt(
   kind: 'cron' | 'webhook',
   parent: { id: string; title: string } | null | undefined,
   mode: ConvRow['notify'],
+  id?: string,
 ): string {
   // The run's own session starts empty: without this it could not know which
   // chat it works for, let alone read what was said there.
@@ -205,6 +334,17 @@ export function routineRunPrompt(
     '<article data-jarvis="routine-run">',
     `This is a run of the routine "${name}" (${kind === 'cron' ? 'on a schedule' : 'triggered by a webhook'}), not a message typed by the user.`,
     ...attached,
+    // Each run starts from nothing, in a thread of its own: what earlier runs
+    // saw and did is in the routine's log, not in a conversation to read.
+    ...(id
+      ? [
+          'You do not remember earlier runs, and they are not in this conversation. Their log is — what each was sent and what it answered, newest first; `contains` searches both (an email\'s messageId, say, to tell whether it was already handled):',
+          `curl -s -H "X-Internal-Secret: $INTERNAL_SECRET" "$BACKEND_URL/internal/runs?source_id=${id}&limit=20"`,
+        ]
+      : []),
+    ...(parent
+      ? ['If this run has something for the user, it becomes a thread under that chat, titled from your answer: make its first line the outcome, in a few words.']
+      : []),
     ...routineNotifyLines(mode),
     '</article>',
   ].join('\n')
@@ -409,7 +549,7 @@ export function routineOfThread(threadId: string):
  */
 export function threadContextPrompt(conv: ConvRow): string | null {
   const found = routineOfThread(conv.id)
-  if (!found) return null
+  if (!found) return reportContextPrompt(conv)
   const parent = getConv(conv.parent_id)
   const where = parent
     ? `It hangs under the chat "${parent.title}" (conversation ${parent.id}).`
@@ -432,6 +572,19 @@ export function threadContextPrompt(conv: ConvRow): string | null {
     'Its current settings:',
     JSON.stringify(settings, null, 2),
     'If the user asks to change, pause, re-target or delete it, use the `routine-setup` skill. Otherwise this is an ordinary conversation about its runs.',
+    '</article>',
+  ].join('\n')
+}
+
+/** A thread a routine's run opened: the person is answering a report. */
+function reportContextPrompt(conv: ConvRow): string | null {
+  const [kind, id] = (conv.routine_of ?? '').split(':')
+  if (!id) return null
+  const row = getDb().prepare(`SELECT id, name FROM ${kind === 'cron' ? 'crons' : 'webhooks'} WHERE id = ?`).get(id) as { id: string; name: string } | undefined
+  if (!row) return null
+  return [
+    '<article data-jarvis="routine-report">',
+    `This thread was opened by a run of the routine "${row.name}" (id ${row.id}), to report or ask something; the user is now answering it. Its earlier runs: GET /internal/runs?source_id=${row.id}. To change the routine itself, use the \`routine-setup\` skill.`,
     '</article>',
   ].join('\n')
 }
@@ -465,7 +618,10 @@ export function afterRoutineWrite(
   body: { thread_id?: string; notify?: string },
 ): Record<string, unknown> & RoutineRef {
   const db = getDb()
-  if (body.thread_id) db.prepare(`UPDATE ${table} SET thread_id = ? WHERE id = ?`).run(body.thread_id, id)
+  const attached = (db.prepare(`SELECT conversation_id FROM ${table} WHERE id = ?`).get(id) as { conversation_id: string | null } | undefined)?.conversation_id
+  // Under a chat, the routine's own conversation is a hidden settings holder:
+  // never one the person was writing in, which would vanish from their list.
+  if (body.thread_id && !attached) db.prepare(`UPDATE ${table} SET thread_id = ? WHERE id = ?`).run(body.thread_id, id)
   const row = db.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(id) as Record<string, unknown> & RoutineRef
   const notify = body.notify !== undefined ? validNotify(body.notify) : undefined
   const thread = ensureThread(table, row, notify ?? (table === 'webhooks' ? threadNotifyOf(row.notify) : 'auto'))

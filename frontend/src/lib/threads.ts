@@ -13,7 +13,8 @@ export function routineKindOf(conv: Conversation | undefined): 'cron' | 'webhook
  * whose row is gone (the list is capped) is taken for the conversation's own.
  */
 export function isForeignRun(conv: Conversation | undefined, sourceId: string | null | undefined): boolean {
-  const own = conv?.thread_of?.split(':')[1]
+  // Its own conversation, or a thread one of its runs opened.
+  const own = (conv?.thread_of ?? conv?.routine_of)?.split(':')[1]
   if (!own) return true
   return !!sourceId && sourceId !== own
 }

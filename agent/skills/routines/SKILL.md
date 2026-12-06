@@ -12,17 +12,24 @@ the ⟳ control in a chat's title bar lists those reporting into that chat.
 
 ## The model, in four facts
 
-1. **Every routine has a conversation of its own** (its `thread_id`) where
-   each run happens, in a **fresh session**. A run remembers nothing of
-   earlier runs or of the chat where it was set up. So the prompt must be
-   self-contained: what to check, where the context lives (a memory file, a
-   CopyParty path), what counts as worth saying.
-2. **It can hang under a chat** (`conversation_id`, a chat — never a thread:
-   a thread's id is taken as its chat's): its conversation shows
-   nested under that chat, which hears what the runs said before the user's
-   next turn there — nothing is posted into it.
-3. **Unattached**, its conversation is a chat of its own in the sidebar.
-   Attached or not, its `notify` mode decides how the user hears about a run:
+1. **Each run is a fresh session** that remembers nothing of earlier runs or
+   of the chat where it was set up. So the prompt must be self-contained: what
+   to check, where the context lives (a memory file, a CopyParty path), what
+   counts as worth saying. What earlier runs were sent and answered is in the
+   routine's log: `GET /internal/runs?source_id=<id>&limit=20`, with
+   `contains=<text>` to search it (an email's `messageId`, to tell whether it
+   was already handled). That log, or a state file, is the routine's memory —
+   never a conversation.
+2. **It belongs to a chat** (`conversation_id`, a chat — never a thread: a
+   thread's id is taken as its chat's). Each run opens a **thread of its own**
+   under that chat, unlisted while it works. A run with something for the user
+   (a report, a question, a draft, a failure) shows as that thread, titled from
+   its answer — make the first line the outcome. A run with nothing leaves only
+   its line in the log; its thread is deleted. The routine itself is settings
+   (the Routines page, the chat's # list), not a conversation.
+3. **Unattached** (no `conversation_id`) — only for one the user's own share
+   starts, like a share target — it runs in a chat of its own, every run there.
+   Either way, its `notify` mode decides how the user hears about a run:
    `auto` (Jarvis decides: the run tells the user with the notify tool, silent otherwise), `subscribe` (Always: a badge and a push every run), `unsubscribe` (Badge: a badge every run, no push), `silent` (nothing; failures and questions still get through).
    In `auto` every run is told, without you writing it, to call the **notify
    tool** when something deserves attention (`push: true` for a phone
@@ -45,7 +52,7 @@ Crons and webhooks share the same shape; swap `crons` ↔ `webhooks`.
 | Create / update | `POST /internal/crons` · `POST /internal/webhooks` — upsert, see below |
 | Run now | `POST /internal/crons/<id or name>/trigger` · `POST /internal/webhooks/<id or name>/trigger` — a JSON body is the webhook's payload; `?sync=1` waits for its answer |
 | Delete | `DELETE /internal/crons/<name>` · `DELETE /internal/webhooks/<name>` — by **name**; the thread and its history stay |
-| Its thread | `GET /internal/conversations/<thread_id>` (includes `routine`), `…/messages` for past runs |
+| Its log | `GET /internal/runs?source_id=<id>&limit=20` (`contains=` searches what each run was sent and answered) |
 
 ### Create or update
 
@@ -75,13 +82,13 @@ changes; what you leave out is kept. The response is `{created|updated, cron|web
 | `schedule` | cron, create | 5-field cron expression, in `$TZ` |
 | `once` | cron | `true` = fires once then deletes itself — reminders, one-offs |
 | `conversation_id` | | the chat to hang under (a thread's id means its chat: routines belong to chats, and reach their threads from there); `null` detaches. Its own conversation is refused |
-| `thread_id` | | an existing conversation to become its home (used by `routine-setup`); else one is created |
+| `thread_id` | | unattached only: an existing conversation to run in (used by `routine-setup`). Ignored for a routine under a chat, whose own conversation only holds its settings |
 | `notify` | | `auto` \| `subscribe` \| `unsubscribe` \| `silent` (fact 3) |
 | `enabled` | | `false` pauses without deleting |
 | `model` | | a model id; `null` = the instance default. Pin a cheap one for frequent, simple runs |
 | `effort` | | `high` = think hard; else the default |
 | `user_message_key` | webhook | a payload field shown as the run's message in the thread (e.g. `message` for dictation) |
-| `thread_per_fire` | webhook | `true` = each call opens a **thread of its own** — under the chat in `conversation_id`, else under the routine's conversation — titled from what the run says. A call whose payload has a `thread_key` (an email's thread id, say) goes back into the thread that key opened, which resumes its session: a reply in the same exchange is handled with what was said before. One thread per email, per order, per ticket |
+| `thread_per_fire` | webhook | under a chat, every call opens a thread already; this is for an unattached webhook, whose calls then get threads under its own chat. Either way a call whose payload has a `thread_key` (an email's thread id, say) goes back into the thread that key opened, which resumes its session: a reply in the same exchange is handled with what was said before. One thread per email, per order, per ticket |
 
 **Which chat?** From inside a chat, `$JARVIS_CONVERSATION_ID` is that chat —
 use it unless the user names another. From inside a thread or a routine's run,

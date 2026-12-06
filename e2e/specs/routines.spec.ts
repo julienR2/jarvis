@@ -53,7 +53,7 @@ test.describe('routines', () => {
     await expect(page.getByRole('switch', { name: 'Pause new-year-wish' })).toBeVisible()
   })
 
-  test('a new routine starts in the composer: its settings above, its message below; the chip edits it after', async ({ page }) => {
+  test('a new routine starts in the composer: its settings above, its message below; its card edits it after', async ({ page }) => {
     await page.goto('routines')
     await page.getByRole('button', { name: 'New routine' }).click()
     // Today's composer, the schedule open.
@@ -70,16 +70,22 @@ test.describe('routines', () => {
     await expect(strip.getByRole('alert')).toHaveText('Say what Jarvis should do on each run.')
     await box.fill('Tidy up.')
     await box.press('Enter')
-    // Its own chat now, named after it, the chip in the title bar.
+    // A chat now, named after it, which its runs report into; the routine
+    // itself is under Routines in its # list.
     await expect(page).toHaveURL(/\/c\/[0-9a-f-]+$/)
     await expect(page.getByRole('heading', { name: 'e2e-nightly' }).first()).toBeAttached()
-    const chip = page.getByTestId('routine-chip').locator('visible=true')
-    await expect(chip).toContainText('weekdays at 03:00')
+    await expect(page.getByTestId('routine-chip')).toHaveCount(0)
+    await page.locator('[data-testid="threads-pill"]:visible').click()
+    await page.getByTestId('threads-popover').getByTestId('threads-routines').click()
+    await expect(page).toHaveURL(/\/routines\?conversation_id=/)
+    const row = page.getByTestId('routine-row').filter({ hasText: 'e2e-nightly' })
+    await expect(row).toContainText('weekdays at 03:00')
 
-    // Edited from the chip's card: Save appears with a change, and a dropdown
-    // opened inside it doesn't close it.
-    await chip.click()
-    const edit = page.getByTestId('routine-card')
+    // Edited from its card: Save appears with a change, and a dropdown opened
+    // inside it doesn't close it.
+    // The name, not the chat beside it (named after the routine too).
+    await row.getByText('e2e-nightly', { exact: true }).first().click()
+    const edit = page.getByTestId('routine-edit')
     await edit.getByRole('button', { name: 'Under' }).click()
     await page.getByRole('option', { name: /Surf/ }).first().click()
     await edit.getByLabel('Prompt').fill('Tidy up the downloads.')
@@ -90,7 +96,7 @@ test.describe('routines', () => {
     page.once('dialog', (d) => d.accept())
     await edit.getByRole('button', { name: 'More' }).click()
     await page.getByRole('button', { name: 'Delete routine' }).click()
-    await expect(page.getByTestId('routine-chip')).toHaveCount(0)
+    await expect(page.getByTestId('routine-row').filter({ hasText: 'e2e-nightly' })).toHaveCount(0)
   })
 
   test('a new thread can be a routine too: it hangs under the chat, a webhook with a thread per call', async ({ page }) => {
@@ -105,11 +111,11 @@ test.describe('routines', () => {
     const box = panel.getByPlaceholder('What should Jarvis do on each run?')
     await box.fill('Sort what comes in.')
     await box.press('Enter')
-    // Opened beside its chat, as a thread of it.
-    await expect(page).toHaveURL(/\?thread=[0-9a-f-]+/)
+    // The chat's routine: no conversation of its own is opened for it.
     const headers = { Authorization: `Bearer ${process.env.E2E_TOKEN}` }
     const hooks = await (await page.request.get('api/webhooks', { headers })).json() as { id: string; name: string; conversation_id: string | null; thread_per_fire: number }[]
-    const hook = hooks.find((h) => h.name === 'e2e-inbox')!
+    await expect.poll(async () => ((await (await page.request.get('api/webhooks', { headers })).json()) as { name: string }[]).some((h) => h.name === 'e2e-inbox')).toBe(true)
+    const hook = (await (await page.request.get('api/webhooks', { headers })).json() as typeof hooks).find((h) => h.name === 'e2e-inbox')!
     expect(hook.conversation_id).toBe('00000000-0000-4000-8000-00000000000f')
     expect(hook.thread_per_fire).toBe(1)
     await page.request.delete(`api/webhooks/${hook.id}`, { headers })

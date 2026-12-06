@@ -48,6 +48,12 @@ export interface ConvRow {
   updated_at: number
   /** Put away (Done); cleared by its next message. */
   archived_at: number | null
+  /** A routine's own conversation, kept only for its settings: never listed (threads.ts). */
+  hidden?: number
+  /** A run's thread, unlisted while the run works: it shows if the run reports, asks or fails. */
+  run_pending?: number
+  /** The routine a thread reports for: "cron:<id>" / "webhook:<id>". */
+  routine_of?: string | null
 }
 
 /**
