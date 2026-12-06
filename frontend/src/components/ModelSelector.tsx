@@ -7,6 +7,8 @@ import type { Effort } from '../api'
 export interface ModelOption {
   id: string
   name: string
+  /** The version a Claude class runs on right now (`5.5`); the id is the class. */
+  version?: string
   desc: string
   /** Whether the model supports the effort parameter. Haiku before 5 does not. */
   effort?: boolean
@@ -30,11 +32,30 @@ export interface ModelOption {
  * before that resolves, and if it fails.
  */
 export const MODELS: ModelOption[] = [
-  { id: 'claude-fable-5-1', name: 'Fable 5.1', desc: 'Most capable, for long-running agents' },
-  { id: 'claude-opus-5-5', name: 'Opus 5.5', desc: 'Most capable — long-running agentic coding & knowledge work' },
-  { id: 'claude-sonnet-5-5', name: 'Sonnet 5.5', desc: 'Best mix of speed and intelligence' },
-  { id: 'claude-haiku-5-5', name: 'Haiku 5.5', desc: 'Fastest, for high-volume quick tasks' },
+  { id: 'fable', name: 'Fable', desc: 'Most capable, for long-running agents' },
+  { id: 'opus', name: 'Opus', desc: 'Most capable — long-running agentic coding & knowledge work' },
+  { id: 'sonnet', name: 'Sonnet', desc: 'Best mix of speed and intelligence' },
+  { id: 'haiku', name: 'Haiku', desc: 'Fastest, for high-volume quick tasks' },
 ]
+
+/**
+ * The Claude class of a bare id: `opus`, and `claude-opus-4-6` too.
+ *
+ * A choice names a class and the backend runs its newest version
+ * (backend/src/models.ts → LATEST). A row saved with a version in it — by the
+ * agent, or from before — is the same choice, so the picker matches by class.
+ */
+export function modelClass(id?: string | null): string | null {
+  const m = id ? /^(?:claude-)?(fable|opus|sonnet|haiku)(?:-.*)?$/i.exec(id) : null
+  return m ? m[1].toLowerCase() : null
+}
+
+/** Whether two ids are the same choice in the picker. */
+export function sameModel(a?: string | null, b?: string | null): boolean {
+  if (!a || !b) return false
+  const ca = modelClass(a)
+  return ca ? ca === modelClass(b) : a === b
+}
 
 // Fetched from the server, then read synchronously by the pickers (which live
 // in menus that can't easily be async).
@@ -43,7 +64,7 @@ export const MODELS: ModelOption[] = [
 // swaps an Anthropic shortlist for a gateway's hundreds, and a picker still
 // showing the old list would be wrong in a way the user can see.
 /** Fallback default; the server's answer replaces it once loaded. */
-export const DEFAULT_MODEL = 'claude-opus-5-5'
+export const DEFAULT_MODEL = 'opus'
 
 let liveModels: ModelOption[] = MODELS
 let liveAllowCustom = false
@@ -221,9 +242,13 @@ export function EffortSwitch({
 
 /** Haiku before 5 uses classic extended thinking, not the effort parameter. */
 export function modelSupportsEffort(id: string): boolean {
-  return getModels().find((m) => m.id === id)?.effort !== false && !/haiku(?!-[5-9])/i.test(id)
+  return getModels().find((m) => sameModel(m.id, id))?.effort !== false && !/haiku-[0-4]([.-]|$)/i.test(id)
 }
 
+/**
+ * A readable name. A class reads as itself (`Opus`); an id with a version in
+ * it — what a message records it was answered by — keeps the version.
+ */
 export function modelName(id: string): string {
   const known = getModels().find(m => m.id === id)
   if (known) return known.name
@@ -263,7 +288,7 @@ export default function ModelSelector({ model, effort, onModelChange, onEffortCh
   const anthropic = localOnly ? [] : catalogueAll.anthropic
   const gateway = localOnly ? [] : catalogueAll.gateway
   const [picking, setPicking] = useState(false)
-  const selectedModel = catalogue.find(m => m.id === model) || { id: model, name: modelName(model), desc: '' }
+  const selectedModel: ModelOption = catalogue.find(m => sameModel(m.id, model)) || { id: model, name: modelName(model), desc: '' }
   const isLocal = isLocalModel(model)
   const supportsEffort = modelSupportsEffort(model)
 
@@ -279,7 +304,8 @@ export default function ModelSelector({ model, effort, onModelChange, onEffortCh
           : 'flex items-center gap-1.5 min-w-0 max-w-[260px] whitespace-nowrap px-2.5 py-1.5 rounded-xl text-xs font-medium text-text-secondary bg-bg hover:bg-border/60 transition-colors disabled:opacity-30'}
       >
         {isLocal && <Lock size={11} className='shrink-0 text-green-600 dark:text-green-500' aria-label='Local model — stays on this machine' />}
-        <span className={`truncate ${subtle ? '' : 'text-text-primary font-semibold'}`} title={selectedModel.name}>{selectedModel.name}</span>
+        <span className={`truncate ${subtle ? '' : 'text-text-primary font-semibold'}`} title={selectedModel.version ? `${selectedModel.name} ${selectedModel.version}` : selectedModel.name}>{selectedModel.name}</span>
+        {selectedModel.version && <span className='shrink-0 text-[10px] text-text-muted font-normal'>{selectedModel.version}</span>}
         {supportsEffort && effort === 'high' && (
           <Brain size={11} className="shrink-0 text-accent" />
         )}
@@ -296,21 +322,24 @@ export default function ModelSelector({ model, effort, onModelChange, onEffortCh
       >
           {/* Models list */}
           <div className="p-1">
-            {anthropic.map((m, i) => (
+            {anthropic.map((m) => (
               <button
                 key={m.id}
                 onClick={() => { onModelChange(m.id); setShowMenu(false) }}
                 className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-lg transition-colors text-left ${
-                  model === m.id
+                  sameModel(model, m.id)
                     ? 'bg-selected'
                     : 'hover:bg-surface2'
                 }`}
               >
                 <div className="flex-1 min-w-0">
-                  <div className={`text-sm ${model === m.id ? 'text-accent' : 'text-text-primary'}`}>{m.name}</div>
+                  <div className={`text-sm ${sameModel(model, m.id) ? 'text-accent' : 'text-text-primary'}`}>
+                    {m.name}
+                    {m.version && <span className='ml-1.5 text-[11px] text-text-muted'>{m.version}</span>}
+                  </div>
                   <div className="text-[11px] text-text-muted truncate">{m.desc}</div>
                 </div>
-                {model === m.id && <Check size={13} className="text-accent shrink-0" />}
+                {sameModel(model, m.id) && <Check size={13} className="text-accent shrink-0" />}
               </button>
             ))}
             {gateway.length > 0 && (

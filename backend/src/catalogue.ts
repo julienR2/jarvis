@@ -11,6 +11,7 @@
  */
 import { readFileSync } from 'fs'
 import { isLocalModel, LOCAL_PREFIX, listLocalModels, localConfig } from './local-llm.js'
+import { LATEST } from './models.js'
 
 /**
  * What a model produces, which decides how a message to it is handled.
@@ -32,6 +33,8 @@ export function kindOf(outputs?: string[]): ModelKind {
 export interface ModelOption {
   id: string
   name: string
+  /** The version a Claude class runs on right now (`5.5`); the id is the class. */
+  version?: string
   desc: string
   /** Anthropic's effort parameter; gateways don't take it. */
   effort?: boolean
@@ -50,11 +53,18 @@ export interface ModelOption {
   contextWindow?: number
 }
 
+/** `claude-opus-5-5` → `5.5`, for the picker's small print. */
+function versionOf(id: string): string {
+  return id.replace(/^claude-[a-z]+-/, '').replace(/-/g, '.')
+}
+
+// Classes, not versions: picking Opus means the newest Opus, today and after
+// the next release (models.ts → LATEST). The version is shown, not chosen.
 const ANTHROPIC_MODELS: ModelOption[] = [
-  { id: 'claude-fable-5-1', name: 'Fable 5.1', desc: 'Most capable, for long-running agents' },
-  { id: 'claude-opus-5-5', name: 'Opus 5.5', desc: 'Most capable — long-running agentic coding & knowledge work' },
-  { id: 'claude-sonnet-5-5', name: 'Sonnet 5.5', desc: 'Best mix of speed and intelligence' },
-  { id: 'claude-haiku-5-5', name: 'Haiku 5.5', desc: 'Fastest, for high-volume quick tasks' },
+  { id: 'fable', name: 'Fable', version: versionOf(LATEST.fable), desc: 'Most capable, for long-running agents' },
+  { id: 'opus', name: 'Opus', version: versionOf(LATEST.opus), desc: 'Most capable — long-running agentic coding & knowledge work' },
+  { id: 'sonnet', name: 'Sonnet', version: versionOf(LATEST.sonnet), desc: 'Best mix of speed and intelligence' },
+  { id: 'haiku', name: 'Haiku', version: versionOf(LATEST.haiku), desc: 'Fastest, for high-volume quick tasks' },
 ]
 
 /** Below this a model cannot hold one Jarvis turn. See the filter below. */

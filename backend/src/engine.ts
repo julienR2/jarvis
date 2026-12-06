@@ -10,7 +10,7 @@
 
 import type { EffortLevel } from './types.js'
 import { config } from './config.js'
-import { defaultSubagentModel } from './models.js'
+import { concreteModel, defaultSubagentModel } from './models.js'
 import { sandboxVars } from './agent-sandbox.js'
 
 // The engine authenticates every request against the shared internal secret
@@ -78,6 +78,9 @@ export async function sendMessage(
   // claude process environment.
   const body = {
     ...opts,
+    // Every turn reaches the engine through here — chat, routines, titles — so
+    // this is where a stored class (`opus`) becomes the model that runs.
+    model: opts.model ? concreteModel(opts.model) : undefined,
     // 'default' means no --effort flag at all: the model decides.
     effort: opts.effort === 'high' ? 'high' : undefined,
     envVars: {

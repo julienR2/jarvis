@@ -505,7 +505,7 @@ function ProviderDefaults({
             // different one as current.
             options={[
               ...(choices.some((m) => m.id === defaultModel) ? [] : [{ value: defaultModel, label: modelName(defaultModel) }]),
-              ...choices.map((m) => ({ value: m.id, label: m.name })),
+              ...choices.map((m) => ({ value: m.id, label: m.version ? `${m.name} (${m.version})` : m.name })),
             ]}
           />
         )}

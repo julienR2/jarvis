@@ -4,12 +4,47 @@
 // chosen — that null is the "use the global default" marker. resolveModel()
 // turns it into a concrete id at invocation time.
 //
-// The `update-claude-cli` skill edits these constants automatically when a new
-// model generation ships. Nothing else in the backend should hardcode a model id.
+// The `update-claude-cli` skill edits LATEST automatically when a new model
+// generation ships. Nothing else in the backend should hardcode a model id.
 import { readFileSync } from 'fs'
 import { isLocalModel } from './local-llm.js'
 
-export const DEFAULT_MODEL = 'claude-opus-5-5'
+/**
+ * The newest Claude model of each class.
+ *
+ * A model choice names a class — `opus`, `sonnet` — never a version: nobody
+ * picks Opus 4.6 on purpose, they pick Opus and mean the current one. So a
+ * conversation, routine or default stores the class, and the version is only
+ * decided here, when a turn starts. A new release is one line in this table and
+ * every chat on that class moves with it. An id with a version in it (written
+ * by the agent, or from before classes) resolves the same way.
+ */
+export const LATEST = {
+  fable: 'claude-fable-5-2',
+  opus: 'claude-opus-5-5',
+  sonnet: 'claude-sonnet-5-5',
+  haiku: 'claude-haiku-5-5',
+} as const
+
+export type ModelClass = keyof typeof LATEST
+
+/** The class of a bare Anthropic id (`opus`, `claude-opus-4-6`), or null for anything else. */
+export function modelClass(id?: string | null): ModelClass | null {
+  if (!id) return null
+  const m = /^(?:claude-)?(fable|opus|sonnet|haiku)(?:-.*)?$/i.exec(id)
+  return m ? (m[1].toLowerCase() as ModelClass) : null
+}
+
+/**
+ * The id a turn actually runs on: a Claude class becomes its newest model.
+ * Gateway, local and unknown ids pass through untouched.
+ */
+export function concreteModel(id: string): string {
+  const cls = modelClass(id)
+  return cls ? LATEST[cls] : id
+}
+
+export const DEFAULT_MODEL: string = 'opus'
 
 // The gateway's own default, for an instance whose new conversations should
 // start on a gateway model. Not an Anthropic id behind `anthropic/`: someone
@@ -21,12 +56,13 @@ export const GATEWAY_DEFAULT_MODEL = 'google/gemini-3.8-flash'
 // They do scoped, disposable work, so a cheaper tier than the main loop is
 // fine. Applied via the CLAUDE_CODE_SUBAGENT_MODEL env var at spawn time;
 // agents whose definition pins an explicit model still win over this default.
-export const SUBAGENT_MODEL = 'claude-sonnet-5-5'
+// A concrete id: the CLI reads it from an env var, past resolveModel().
+export const SUBAGENT_MODEL = LATEST.sonnet
 
 // Model for short housekeeping conversations — setting up or changing a
 // routine: a few questions and an API call, where a quick answer matters more
-// than depth.
-export const FAST_MODEL = 'claude-haiku-5-5'
+// than depth. Concrete, because the gateway route prefixes it.
+export const FAST_MODEL = LATEST.haiku
 
 // The same models reached through a gateway. A namespaced id routes to the
 // gateway (see the engine's providerEnv), so these are what the defaults have
@@ -95,7 +131,9 @@ export function defaultModelFor(provider: Provider): string {
   const stored = secrets()[
     provider === 'gateway' ? 'defaultModelGateway' : 'defaultModelAnthropic'
   ]
-  if (typeof stored === 'string' && stored.trim()) return stored.trim()
+  // A Claude default saved with a version in it reads as its class, so the
+  // picker shows it as the class the rest of the instance follows.
+  if (typeof stored === 'string' && stored.trim()) return modelClass(stored.trim()) ?? stored.trim()
   return BUILTIN_DEFAULT[provider]
 }
 
@@ -142,5 +180,5 @@ export function fastModel(): string {
 
 /** Resolve a stored/optional model id, falling back to the instance default. */
 export function resolveModel(model?: string | null): string {
-  return model ?? defaultModel()
+  return concreteModel(model ?? defaultModel())
 }
