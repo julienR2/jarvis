@@ -142,9 +142,20 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
       return send(res, 409, { received: d?.received ?? 0 })
     }
     d.touched = Date.now()
+    const fresh = !d.result
+    const asked = Date.now()
     d.result ??= d.segmenter.finish()
     try {
-      return send(res, 200, { transcript: await d.result })
+      const transcript = await d.result
+      // What the person waits after letting go of the button: the end of the
+      // audio left to transcribe. With the length of the dictation, and the
+      // process's memory, which grows with long dictations (onnxruntime keeps
+      // its buffers). `docker compose logs stt | grep latency`.
+      if (fresh) {
+        const rss = Math.round(process.memoryUsage().rss / 1048576)
+        console.log(`[latency] dictation ${(d.received / 2 / SAMPLE_RATE).toFixed(1)}s finish ${Date.now() - asked}ms rss ${rss}MB`)
+      }
+      return send(res, 200, { transcript })
     } catch (err) {
       dictations.delete(id)
       throw err

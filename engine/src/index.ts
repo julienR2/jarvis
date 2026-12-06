@@ -3,6 +3,7 @@ import { forkSession, query } from '@anthropic-ai/claude-agent-sdk'
 import { WORKSPACE_DIR, internalSecret, isLocalModel, secureEquals } from './shared.js'
 import {
   ensureSession,
+  warmSession,
   getSession,
   isBusy,
   listSessions,
@@ -73,6 +74,26 @@ app.post<{
   })
   const queued = sendUserMessage(sess, prompt)
   return { ok: true, queued }
+})
+
+// POST /warm — spawn a conversation's session ahead of its next message (see
+// warmSession). Best effort: never evicts, never touches a live session.
+app.post<{
+  Body: {
+    sessionId?: string | null
+    conversationId: string
+    model?: string
+    effort?: string
+    envVars?: Record<string, string>
+    sandboxVars?: MaskedVar[]
+  }
+}>('/warm', async (req, reply) => {
+  const { sessionId, conversationId, model, effort, envVars, sandboxVars } = req.body || ({} as any)
+  if (!conversationId) return reply.code(400).send({ error: 'conversationId is required' })
+  // Same guard as /message: a local model's conversation never reaches the CLI.
+  if (isLocalModel(model)) return reply.code(400).send({ error: 'Local models are not run by the engine' })
+  const state = warmSession({ conversationId, resumeSessionId: sessionId ?? null, model, effort, envVars, sandboxVars })
+  return { ok: true, state }
 })
 
 // POST /fork — copy a session's transcript into a new one, for a thread that

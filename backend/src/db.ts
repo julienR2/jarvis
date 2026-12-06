@@ -191,7 +191,7 @@ export function initDb(): void {
   } catch { /* already exists */ }
 
   // Migration: context gauge. Persisted (rather than kept in the engine
-  // session) because sessions are reaped after 15 min idle — without this, a
+  // session) because sessions are reaped after an idle hour — without this, a
   // conversation would show no gauge until its next turn.
   try {
     db.exec(`ALTER TABLE conversations ADD COLUMN context_tokens INTEGER`)

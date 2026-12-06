@@ -13,7 +13,7 @@
 // so any death is recoverable — the next message simply resumes.
 
 import { randomUUID } from 'crypto'
-import { chmodSync, existsSync, readFileSync, writeFileSync } from 'fs'
+import { chmodSync, closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import {
@@ -27,6 +27,7 @@ import {
   type SDKUserMessage,
 } from '@anthropic-ai/claude-agent-sdk'
 import { z } from 'zod'
+import { recordLatency } from './latency.js'
 import { AGENT_SANDBOX, sandboxEnv, sandboxSettings, type MaskedVar } from './agent-sandbox.js'
 import {
   type ClaudeEvent,
@@ -135,6 +136,18 @@ export interface Session {
   // Last usage figure actually reported, so unchanged ones can be skipped —
   // see recordUsage.
   lastUsage: { tokens: number; window: number | null } | null
+  // For the `[latency]` log (see markLatency): when the turn in flight was
+  // written, which of its milestones are already logged, how many turns this
+  // process has answered (0 = the next one pays the cold start), and whether
+  // the CLI's readiness was logged.
+  turnStartedAt: number | null
+  latencyMarks: Set<string>
+  turnsAnswered: number
+  readyLogged: boolean
+  // Main-loop tool calls in flight (tool_use id → name, start), and the
+  // turn's finished ones, for the `[latency] … tool` and `… turn` lines.
+  toolStarts: Map<string, { name: string; at: number }>
+  turnTools: { count: number; ms: number }
 }
 
 // Known context windows, matched on the full model id. Anything not listed
@@ -163,7 +176,11 @@ function windowForModel(model?: string): number | null {
   return MODEL_WINDOWS.find(([pattern]) => pattern.test(model))?.[1] ?? null
 }
 
-const IDLE_TTL_MS = parseInt(process.env.ENGINE_IDLE_TTL_MS || '') || 15 * 60 * 1000
+// An hour, the prompt cache's TTL: a session reaped sooner makes the next
+// message pay a cold spawn and a transcript resume for a prefix the API would
+// still have served from cache. Memory stays bounded by MAX_SESSIONS (a CLI is
+// ~250 MB), and idle sessions are what eviction takes first.
+const IDLE_TTL_MS = parseInt(process.env.ENGINE_IDLE_TTL_MS || '') || 60 * 60 * 1000
 const MAX_SESSIONS = parseInt(process.env.ENGINE_MAX_SESSIONS || '') || 8
 // How long an interrupt or graceful close waits before closing the query.
 const KILL_GRACE_MS = 8000
@@ -343,10 +360,34 @@ function createSession(opts: EnsureOptions): Session {
     stderrTail: '',
     contextWindow: windowForModel(opts.model),
     lastUsage: null,
+    turnStartedAt: null,
+    latencyMarks: new Set(),
+    turnsAnswered: 0,
+    readyLogged: false,
+    toolStarts: new Map(),
+    turnTools: { count: 0, ms: 0 },
   }
   sessions.set(sess.conversationId, sess)
   startQuery(sess, opts.resumeSessionId ?? null)
   return sess
+}
+
+/**
+ * Spawn a conversation's session ahead of its next message, so the CLI's
+ * start, its MCP connections and the transcript resume happen while the person
+ * is still reading or typing rather than after they hit send.
+ *
+ * Never at the expense of another conversation: an existing session is left as
+ * it is (the message itself applies any model switch), and at the cap nothing
+ * is spawned rather than evicting someone's idle session for a maybe.
+ */
+export function warmSession(opts: EnsureOptions): 'existing' | 'started' | 'skipped' {
+  const existing = sessions.get(opts.conversationId)
+  if (existing && !existing.closing) return 'existing'
+  if (sessions.size >= MAX_SESSIONS) return 'skipped'
+  console.log(`[session] ${opts.conversationId}: warming`)
+  createSession(existing ? { ...opts, inheritSubscribers: existing.subscribers } : opts)
+  return 'started'
 }
 
 /**
@@ -363,13 +404,35 @@ function lastAnswerId(sessionId: string): string | null {
   // /jarvis/agent/workspace → -jarvis-agent-workspace.
   const path = `${projects}/${WORKSPACE_DIR.replace(/\//g, '-')}/${sessionId}.jsonl`
   if (!existsSync(path)) return null
-  let lines: string[]
+  // This runs on the engine's event loop before every resume, and transcripts
+  // reach tens of MB. The answer is nearly always in the last few lines, so
+  // read the tail first and the whole file only when the tail has none.
   try {
-    lines = readFileSync(path, 'utf8').split('\n')
+    return lastAnswerIn(readTail(path, TRANSCRIPT_TAIL_BYTES)) ?? lastAnswerIn(readFileSync(path, 'utf8'))
   } catch (err) {
     console.error(`[session] could not read transcript ${path}:`, err)
     return null
   }
+}
+
+const TRANSCRIPT_TAIL_BYTES = 512 * 1024
+
+/** The last `bytes` of a file. Its first line may be cut — a cut line fails JSON.parse and is skipped. */
+function readTail(path: string, bytes: number): string {
+  const fd = openSync(path, 'r')
+  try {
+    const size = fstatSync(fd).size
+    const length = Math.min(size, bytes)
+    const buf = Buffer.alloc(length)
+    readSync(fd, buf, 0, length, size - length)
+    return buf.toString('utf8')
+  } finally {
+    closeSync(fd)
+  }
+}
+
+function lastAnswerIn(text: string): string | null {
+  const lines = text.split('\n')
   // From the end: the first real assistant message wins, so the scan stops
   // within a few lines on a healthy transcript.
   for (let i = lines.length - 1; i >= 0; i--) {
@@ -436,6 +499,13 @@ function mcpConfigArg(path: string): string | null {
   return ONE_MCP_CONFIG
 }
 
+const UNUSED_HARNESS_TOOLS = [
+  'ScheduleWakeup', 'ReportFindings', 'ShareOnboardingGuide', 'Workflow', 'ListAgents',
+  'SendMessage', 'CronCreate', 'CronDelete', 'CronList', 'EnterPlanMode', 'ExitPlanMode',
+  'EnterWorktree', 'ExitWorktree', 'RemoteTrigger', 'DesignSync', 'PushNotification',
+  'NotebookEdit',
+]
+
 function startQuery(sess: Session, resumeSessionId: string | null): void {
   const BASE_TOOLS = ['Bash', 'Read', 'Write', 'Edit', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'Skill']
   // mcp__jarvis is in-process (jarvisServer): its review tool asks the person
@@ -482,6 +552,11 @@ function startQuery(sess: Session, resumeSessionId: string | null): void {
       systemPrompt: { type: 'preset', preset: 'claude_code' },
       // settingSources unset = load every source, as `claude -p` does.
       allowedTools: [...BASE_TOOLS, ...MCP_TOOLS],
+      // Harness tools Jarvis has no use for, out of every request's prompt
+      // (docs/token-overhead.md, cut #2): Jarvis has its own routines, so no
+      // in-session crons or wake-ups; no plan mode, worktrees or notebooks.
+      // Monitor and TaskStop stay — watching a background job is real work.
+      disallowedTools: UNUSED_HARNESS_TOOLS,
       // Token-level stream events, or text only lands once a message is done.
       includePartialMessages: true,
       // Permission prompts come to us instead of being denied on the spot.
@@ -510,6 +585,10 @@ function startQuery(sess: Session, resumeSessionId: string | null): void {
         // the model: a namespaced id (openai/gpt-…) goes to the gateway, a bare
         // one to Anthropic. See shared.ts.
         ...providerEnv(sess.model),
+        // With the tools above gone, the Workflow machinery is dead weight in
+        // the prompt (token-overhead.md, cut #3). Bundled skills stay: never
+        // disable them without this, which inlines Workflow's whole reference.
+        CLAUDE_CODE_DISABLE_WORKFLOWS: '1',
         // Before sess.envVars, so a caller can override it. An isolated run
         // (cron/webhook with inherit_context = 0) keys its session by a
         // throwaway `cron-*`/`hook-*` id, but its output lands in a real
@@ -633,29 +712,34 @@ function recordUsage(sess: Session, usage: any): void {
 function toolLabel(name: string, input: any): string {
   if (input?.description) return input.description
 
+  // Read by the person next to the loader, so plain words, not tool names:
+  // "Browsing the web", not "playwright: browser navigate".
   switch (name) {
     case 'Skill':
-      return input?.skill ? `Skill: ${input.skill}` : 'Running a skill'
+      return input?.skill ? `Using ${String(input.skill).replace(/[-_]/g, ' ')}` : 'Working on it'
     case 'Task':
-      return input?.subagent_type
-        ? `Agent: ${input.subagent_type}`
-        : 'Delegating to an agent'
+    case 'Agent':
+      return 'Working on it in the background'
     case 'WebSearch':
       return input?.query ? `Searching: ${input.query}` : 'Searching the web'
     case 'WebFetch':
-      return input?.url ? `Fetching ${hostOf(input.url)}` : 'Fetching a page'
+      return input?.url ? `Reading ${hostOf(input.url)}` : 'Reading a page'
     case 'TodoWrite':
-      return 'Updating the todo list'
+      return 'Planning the steps'
   }
 
   if (name === REVIEW_TOOL) return input?.note ? `Text for you to review: ${input.note}` : 'Text for you to review'
 
-  // MCP tools arrive as mcp__<server>__<action> — the raw id is noise, the
-  // server and action are not.
+  // MCP tools arrive as mcp__<server>__<action>.
   const mcp = /^mcp__([^_]+(?:_[^_]+)*?)__(.+)$/.exec(name)
-  if (mcp) return `${mcp[1]}: ${mcp[2].replace(/_/g, ' ')}`
+  if (mcp) {
+    const [, server, action] = mcp
+    if (server === 'playwright' || server === 'browser') return 'Browsing the web'
+    if (server === 'one') return 'Using a connected app'
+    return `Using ${server}: ${action.replace(/_/g, ' ')}`
+  }
 
-  return `Using ${name}`
+  return 'Working on it'
 }
 
 function hostOf(url: string): string {
@@ -664,6 +748,100 @@ function hostOf(url: string): string {
   } catch {
     return url.slice(0, 60)
   }
+}
+
+/**
+ * Log one latency milestone of the turn in flight, once per turn:
+ *
+ *   [latency] <conv> cold|warm first-byte 3120ms (spawned 2900ms before; cache read 31k, write 0, fresh 1.2k)
+ *   [latency] <conv> cold|warm first-text 5480ms
+ *
+ * first-byte is the API's message_start (the CLI's own start, MCP connections,
+ * resume and prefill are all behind it); first-text is the first answer token
+ * the person sees, so the gap between the two is mostly thinking. `cold` is the
+ * first turn of a process: spawn plus resume. Measured from the moment the
+ * message was written to the session. `docker compose logs engine | grep latency`.
+ */
+function markLatency(sess: Session, mark: 'first-byte' | 'first-text', usage?: any): void {
+  if (sess.turnStartedAt === null || sess.latencyMarks.has(mark)) return
+  sess.latencyMarks.add(mark)
+  const cold = sess.turnsAnswered === 0
+  const k = (n: unknown) => (typeof n === 'number' ? (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n)) : '?')
+  const extra: string[] = []
+  if (cold) extra.push(`spawned ${sess.turnStartedAt - sess.startedAt}ms before`)
+  if (usage) {
+    extra.push(
+      `cache read ${k(usage.cache_read_input_tokens)}, write ${k(usage.cache_creation_input_tokens)}, fresh ${k(usage.input_tokens)}`,
+    )
+  }
+  console.log(
+    `[latency] ${sess.conversationId} ${cold ? 'cold' : 'warm'} ${mark} ${Date.now() - sess.turnStartedAt}ms` +
+      (extra.length ? ` (${extra.join('; ')})` : '') +
+      ` model=${sess.model ?? 'default'}`,
+  )
+  recordLatency({
+    conv: sess.conversationId,
+    kind: mark,
+    ms: Date.now() - sess.turnStartedAt,
+    cold,
+    model: sess.model ?? 'default',
+    ...(cold ? { spawnedBefore: sess.turnStartedAt - sess.startedAt } : {}),
+    ...(usage
+      ? { cacheRead: usage.cache_read_input_tokens, cacheWrite: usage.cache_creation_input_tokens, fresh: usage.input_tokens }
+      : {}),
+  })
+}
+
+/**
+ * One main-loop tool call, once its result is back:
+ *
+ *   [latency] <conv> tool mcp__playwright__browser_navigate 2140ms
+ */
+function logToolTime(sess: Session, toolUseId: string): void {
+  const start = sess.toolStarts.get(toolUseId)
+  if (!start) return
+  sess.toolStarts.delete(toolUseId)
+  const ms = Date.now() - start.at
+  sess.turnTools.count++
+  sess.turnTools.ms += ms
+  console.log(`[latency] ${sess.conversationId} tool ${start.name} ${ms}ms`)
+  recordLatency({ conv: sess.conversationId, kind: 'tool', ms, tool: start.name })
+}
+
+/**
+ * The whole turn, at its result, from the message being written to the answer
+ * being complete — what the person waited — with the CLI's own split:
+ *
+ *   [latency] <conv> warm turn 14210ms (api 9800ms; 3 tools 3900ms; 4 api calls) model=…
+ *
+ * Turns the CLI starts on its own (a subagent's wake-up) have no start and are
+ * not logged. Tools run in parallel can add up to more than the turn.
+ */
+function logTurnTime(sess: Session, ev: any): void {
+  if (sess.turnStartedAt === null) return
+  const ms = Date.now() - sess.turnStartedAt
+  const cold = sess.turnsAnswered === 0
+  const extra: string[] = []
+  if (typeof ev.duration_api_ms === 'number') extra.push(`api ${ev.duration_api_ms}ms`)
+  if (sess.turnTools.count) extra.push(`${sess.turnTools.count} tools ${sess.turnTools.ms}ms`)
+  if (typeof ev.num_turns === 'number') extra.push(`${ev.num_turns} api calls`)
+  console.log(
+    `[latency] ${sess.conversationId} ${cold ? 'cold' : 'warm'} turn ${ms}ms` +
+      (extra.length ? ` (${extra.join('; ')})` : '') +
+      ` model=${sess.model ?? 'default'}`,
+  )
+  recordLatency({
+    conv: sess.conversationId,
+    kind: 'turn',
+    ms,
+    cold,
+    model: sess.model ?? 'default',
+    apiMs: ev.duration_api_ms,
+    tools: sess.turnTools.count,
+    toolMs: sess.turnTools.ms,
+    apiCalls: ev.num_turns,
+  })
+  sess.toolStarts.clear()
 }
 
 /** Translate one query's message stream into Jarvis events. */
@@ -707,10 +885,12 @@ function messageHandler(sess: Session): (msg: SDKMessage) => void {
     // off by default, so these normally never arrive at all.
     if (ev.parent_tool_use_id) return
     const inner = ev.event
+    if (inner?.type === 'message_start') markLatency(sess, 'first-byte', inner.message?.usage)
     if (!inner || inner.type !== 'content_block_delta') return
     const delta = inner.delta
 
     if (delta?.type === 'text_delta' && delta.text) {
+      markLatency(sess, 'first-text')
       // Same gate as `chunk`: while subagents run, main-loop text is narration
       // between agent results and belongs in the activity trail, not streamed
       // as answer text.
@@ -748,6 +928,12 @@ function messageHandler(sess: Session): (msg: SDKMessage) => void {
 
     if (ev.session_id) sess.claudeSessionId = ev.session_id
     sess.lastActivityAt = Date.now()
+
+    if (ev.type === 'system' && ev.subtype === 'init' && !sess.readyLogged) {
+      sess.readyLogged = true
+      console.log(`[latency] ${sess.conversationId} cli ready ${Date.now() - sess.startedAt}ms after spawn`)
+      recordLatency({ conv: sess.conversationId, kind: 'ready', ms: Date.now() - sess.startedAt })
+    }
 
     // Track sub-agent lifecycle for progress detection
     if (ev.type === 'system') {
@@ -797,6 +983,7 @@ function messageHandler(sess: Session): (msg: SDKMessage) => void {
         // removed — a chat reads as a conversation, not as a trail of
         // "let me check the skill first".
         if (block.type === 'tool_use') {
+          if (block.id && !ev.parent_tool_use_id) sess.toolStarts.set(block.id, { name: block.name, at: Date.now() })
           if ((QUIET_TOOLS.has(block.name) && !block.input?.description) || block.name === NOTIFY_TOOL) {
             console.log('[session] -> tool (quiet):', block.name)
           } else {
@@ -847,6 +1034,11 @@ function messageHandler(sess: Session): (msg: SDKMessage) => void {
     if (ev.type === 'user' && ev.tool_use_result) {
       pushEvent(sess, { type: 'thinking' })
     }
+    if (ev.type === 'user' && Array.isArray(ev.message?.content)) {
+      for (const block of ev.message.content) {
+        if (block?.type === 'tool_result' && block.tool_use_id) logToolTime(sess, block.tool_use_id)
+      }
+    }
 
     if (ev.type === 'result') {
       // modelUsage is keyed by model id and can hold more than one entry
@@ -880,6 +1072,9 @@ function messageHandler(sess: Session): (msg: SDKMessage) => void {
       // must re-attach to it.
       sess.status = runningTasks.size > 0 ? 'busy' : 'idle'
       sess.lastActivityAt = Date.now()
+      logTurnTime(sess, ev)
+      sess.turnsAnswered++
+      sess.turnStartedAt = null
       if (sess.killTimer) {
         clearTimeout(sess.killTimer)
         sess.killTimer = null
@@ -1154,6 +1349,9 @@ export function sendUserMessage(sess: Session, text: string): boolean {
     // turn in progress, never a stale finished one.
     sess.events.length = 0
     markBusy(sess)
+    sess.turnStartedAt = Date.now()
+    sess.latencyMarks.clear()
+    sess.turnTools = { count: 0, ms: 0 }
   }
   sess.unanswered.push(text)
   sess.lastActivityAt = Date.now()
