@@ -34,6 +34,16 @@ async function localRequests(): Promise<Array<{ messages: { role: string; conten
   return ((await (await fetch(`${ENGINE}/__local/requests`)).json()) as { requests: never[] }).requests
 }
 
+/**
+ * The streamed request whose last message contains `text`. The stub's log is
+ * shared by every worker, so "the latest request" can be another test's.
+ */
+async function localRequestEndingWith(text: string) {
+  const sent = (await localRequests()).filter((r) => r.stream && String(r.messages.at(-1)?.content ?? '').includes(text)).pop()
+  expect(sent, `a streamed request ending with "${text}"`).toBeTruthy()
+  return sent!
+}
+
 async function enginePrompt(conversationId: string): Promise<string | null> {
   return ((await (await fetch(`${ENGINE}/__prompt/${conversationId}`)).json()) as { prompt: string | null }).prompt
 }
@@ -105,7 +115,7 @@ test.describe('local models', () => {
     chatId = page.url().split('/c/')[1]
 
     // What the server got: a system prompt, then the file inline and the question.
-    const sent = (await localRequests()).filter((r) => r.stream).pop()!
+    const sent = await localRequestEndingWith('À quelle heure le rendez-vous ?')
     expect(sent.messages[0].role).toBe('system')
     expect(sent.messages[0].content).toContain('You have no tools')
     expect(sent.messages[1].content).toContain('<file name="chat.txt">')
@@ -136,7 +146,7 @@ test.describe('local models', () => {
     const follow = await api('POST', `/conversations/${chatId}/messages`, { content: 'Et qui confirme ?', model: MODEL })
     expect(follow.ok).toBe(true)
     await messagesWhen(chatId, (m) => m.filter((x) => x.role === 'assistant' && x.result).length >= 2)
-    const sent = (await localRequests()).filter((r) => r.stream).pop()!
+    const sent = await localRequestEndingWith('Et qui confirme ?')
     expect(sent.messages.map((m) => m.role)).toEqual(['system', 'user', 'assistant', 'user'])
     expect(sent.messages[1].content).toContain('devant la gare')
 
@@ -178,7 +188,6 @@ test.describe('local models', () => {
   })
 
   test('a message too long for the window is refused with numbers, not sent', async () => {
-    const before = (await localRequests()).length
     const long = Array.from({ length: 5000 }, (_, i) => `mot${i}`).join(' ')
     const res = await api('POST', `/conversations/${chatId}/messages`, { content: long, model: MODEL })
     expect(res.ok).toBe(true)
@@ -186,7 +195,8 @@ test.describe('local models', () => {
     const error = messages.filter((x) => x.type === 'error').pop()!
     expect(error.content).toContain('too long for the local model')
     expect(error.content).toContain('4,096')
-    expect((await localRequests()).length).toBe(before)
+    // Nothing reached the server (by its text: other workers share the log).
+    expect((await localRequests()).some((r) => r.messages.some((m) => String(m.content).includes('mot4999')))).toBe(false)
   })
 
   test('a thread opened from a private chat runs on its local model too', async () => {
