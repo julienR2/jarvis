@@ -88,7 +88,10 @@ export async function appRoutes(app: FastifyInstance) {
     return { ok: true }
   })
 
-  app.get('/*', async (req, reply) => {
+  // No X-Frame-Options: the interface frames these pages, and on an apps origin
+  // of its own (VITE_APPS_ORIGIN) it is another origin, where helmet's
+  // SAMEORIGIN leaves the pane blank. Opening a page still takes its token.
+  app.get('/*', { helmet: { frameguard: false } }, async (req, reply) => {
     const token = extractToken(req)
     if (!token) return reply.code(404).send('Not found')
 

@@ -784,12 +784,14 @@ const FIXTURE_BRIDGE_HTML = `<!doctype html><html><head><meta charset="utf-8"><t
 <body style="font-family:sans-serif;padding:16px">
 <h1>Bridge app</h1>
 <p id="available"></p>
+<p id="kept"></p>
 <button id="send">Send</button> <button id="ask">Ask</button> <button id="context">Context</button>
 <button id="run">Run</button> <button id="run-other">Run other</button> <button id="prefill">Prefill</button> <button id="badge">Badge</button> <button id="unbadge">Unbadge</button>
 <pre id="out"></pre>
 <script>
   var out = document.getElementById('out')
   document.getElementById('available').textContent = window.jarvis && window.jarvis.available ? 'bridge: on' : 'bridge: off'
+  document.getElementById('kept').textContent = 'kept: ' + (localStorage.getItem('fixture-score') || 'nothing')
   document.getElementById('send').onclick = function () { jarvis.send('Hello from the bridge app').then(function () { out.textContent = 'sent' }, function (e) { out.textContent = 'error: ' + e.message }) }
   document.getElementById('ask').onclick = function () { jarvis.ask('What is the answer?').then(function (a) { out.textContent = 'answer: ' + a }, function (e) { out.textContent = 'error: ' + e.message }) }
   document.getElementById('run').onclick = function () { jarvis.run('bridge-hook', { from: 'app' }).then(function () { out.textContent = 'ran' }, function (e) { out.textContent = 'error: ' + e.message }) }

@@ -108,9 +108,12 @@ stack_up() {
   # --configLoader native: vite otherwise bundles vite.config.ts into
   # node_modules/.vite-temp, which is read-only from this container (deploy.sh
   # needs the same flag for the same reason). VITE_CACHE_DIR covers the other
-  # write, the dependency scan.
+  # write, the dependency scan. Apps on an origin of their own, as in prod:
+  # the backend's port (the deploy container carries prod's apps origin, which
+  # the throwaway stack must never load).
   echo "· dev server on :$WEB_PORT" >&2
   setsid env \
+    VITE_APPS_ORIGIN="http://127.0.0.1:$API_PORT" \
     BACKEND_URL="http://127.0.0.1:$API_PORT" \
     VITE_CACHE_DIR="$RUN/vite" \
     "$REPO/frontend/node_modules/.bin/vite" "$REPO/frontend" \

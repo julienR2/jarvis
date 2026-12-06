@@ -75,14 +75,32 @@ export { expect }
 export async function signIn(page: Page): Promise<void> {
   const token = process.env.E2E_TOKEN
   if (!token) throw new Error('E2E_TOKEN missing — did globalSetup run?')
-  await page.context().addInitScript((t) => {
-    // Runs in every frame, sandboxed ones included, where storage is refused.
+  const origin = new URL(process.env.E2E_BASE_URL || 'http://127.0.0.1:5273/').origin
+  await page.context().addInitScript(([t, o]) => {
+    // Runs in every frame, of every origin: only the interface's is signed in,
+    // or an app on its own origin would find a session it never had.
+    if (location.origin !== o) return
+    // Sandboxed frames refuse storage.
     try {
       if (!localStorage.getItem('token')) localStorage.setItem('token', t)
     } catch { /* a sandboxed frame: nothing to sign in */ }
-  }, token)
+  }, [token, origin] as const)
   await page.goto('./')
   await expect(page.getByText('New chat')).toBeVisible()
+}
+
+/**
+ * The app beside the chat, once it can take a click. Apps run on an origin of
+ * their own, as in prod, and Chromium routes input into a cross-origin frame
+ * only once it has the frame's hit-test data: a click in the first tens of
+ * milliseconds after the app paints can land nowhere (no person clicks that
+ * fast). Waits for `ready` in the app, then a beat.
+ */
+export async function appFrame(page: Page, ready: string | RegExp = 'bridge: on') {
+  const app = page.frameLocator('iframe[title="App preview"]')
+  await expect(app.getByText(ready).first()).toBeVisible()
+  await page.waitForTimeout(300)
+  return app
 }
 
 /**

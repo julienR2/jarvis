@@ -1,6 +1,7 @@
-import { useRef, useEffect } from 'react'
+import { useRef, useEffect, useMemo } from 'react'
 import { ExternalLink, RefreshCw } from 'lucide-react'
 import { APPS_ORIGIN } from '../api'
+import { hasLegacyStorage } from '../lib/appStorageHandover'
 import { useChatStore } from '../stores/chatStore'
 import { isFinishedReply } from '../lib/transcript'
 import { BASE_PATH } from '../base'
@@ -71,8 +72,12 @@ export default function AppPreview({
   // the account credential shouldn't be reachable from inside the frame: this
   // token opens one app and nothing else.
   const appBase = `${APPS_ORIGIN || BASE_PATH}/api/apps/${appSlug}/index.html`
+  // First open on this device since apps moved to their own origin, with
+  // something of theirs left in this origin's storage: the app takes it over
+  // before it starts (lib/appStorageHandover). Decided once per app shown.
+  const handover = useMemo(() => hasLegacyStorage(appSlug), [appSlug])
   const src = appToken
-    ? `${appBase}?token=${appToken}&v=${refreshKey}${appHashRef.current}`
+    ? `${appBase}?token=${appToken}${handover ? '&handover=1' : ''}&v=${refreshKey}${appHashRef.current}`
     : ''
   const shareUrl = appToken ? `${appBase}?token=${appToken}` : ''
   const iframeRef = useRef<HTMLIFrameElement>(null)

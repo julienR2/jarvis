@@ -1,6 +1,6 @@
 import { readFileSync } from 'fs'
 import { dirname, join } from 'path'
-import { test, expect, signIn, openConversation } from '../helpers'
+import { test, expect, signIn, openConversation, appFrame } from '../helpers'
 
 /**
  * A chat's badge, set by its app: `jarvis.setBadge(n)` from the app, or the
@@ -50,7 +50,7 @@ test.describe('a chat badge set by its app', () => {
   test('from the app, through jarvis.setBadge — and it stays while the chat is open', async ({ page }) => {
     await openConversation(page, 'Bridge app')
     const row = rowOf(page, '◫ Bridge app')
-    const app = page.frameLocator('iframe[title="App preview"]')
+    const app = await appFrame(page)
     await app.getByRole('button', { name: 'Badge', exact: true }).click()
     await expect(app.getByText('badged', { exact: true })).toBeVisible()
     await expect(row.getByTestId('chat-badge')).toHaveText('6')

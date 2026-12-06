@@ -107,9 +107,12 @@ Being honest about the things that are not solved:
   session, so a misbehaving app can proxy through connectors but can't reach the
   rest of the API — but it could still read the session out of the shared
   storage. `VITE_APPS_ORIGIN` serves apps from a separate hostname and closes
-  this properly; it is worth doing if other people open your app links. Note
-  that moving origin gives apps a fresh, empty `localStorage`, so anything they
-  kept there starts over.
+  this properly; set it, one hostname per instance. Moving origin gives apps
+  a fresh, empty `localStorage`; the first time each app opens inside Jarvis
+  on a device, what it kept in the interface's storage is handed over once
+  (never the session or the interface's drafts), until 2027-03-01.
+  App pages carry no `X-Frame-Options`, so the interface can frame them from
+  its own origin; opening one still takes the app's token.
 - **A "can reply" share link spends your Claude usage** and runs your agent.
   Give those out deliberately.
 

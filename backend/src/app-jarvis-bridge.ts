@@ -21,6 +21,9 @@
  *                             total); null or 0 clears it — see app-badge.ts
  *
  * Calls return promises; they reject when the bridge is unavailable.
+ *
+ * On an apps origin of its own, the first open of an app inside Jarvis also
+ * takes over what the app kept in the interface's storage, then reloads.
  */
 const SCRIPT = `(function () {
   if (window.jarvis) return
@@ -66,6 +69,36 @@ const SCRIPT = `(function () {
       listeners.push(fn)
       return function () { listeners = listeners.filter(function (g) { return g !== fn }) }
     },
+  }
+
+  // First open on an origin of its own (VITE_APPS_ORIGIN): take over what this
+  // app kept in the interface's storage when it ran there, before the app
+  // starts (it reads its storage as it starts), then reload with it. Once per app and device; see the interface's
+  // lib/appStorageHandover.ts.
+  var MARK = 'jarvis:storage-handed'
+  var sameOrigin = false
+  try { sameOrigin = !inside || window.parent.location.origin === location.origin } catch (e) { sameOrigin = false }
+  var marked = true
+  try { marked = !!localStorage.getItem(MARK) } catch (e) { marked = true }
+  // The preview asks for it (handover=1) only when it holds something to give.
+  var asked = /[?&]handover=1(&|$)/.test(location.search)
+  if (inside && asked && !sameOrigin && !marked) {
+    // The rest of the page becomes inert, hidden text: none of the app's
+    // scripts run against the empty storage (window.stop() alone doesn't stop
+    // a page that has already arrived).
+    document.write('<plaintext style="display:none">')
+    var finished = false
+    var finish = function (items) {
+      if (finished) return
+      finished = true
+      try {
+        if (items) Object.keys(items).forEach(function (k) { localStorage.setItem(k, String(items[k])) })
+        localStorage.setItem(MARK, new Date().toISOString())
+      } catch (e) { /* storage full or blocked: the app starts as it is */ }
+      location.reload()
+    }
+    call('legacyStorage', {}).then(finish, function () { finish(null) })
+    setTimeout(function () { finish(null) }, 4000)
   }
 })()`
 

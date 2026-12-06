@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from 'fs'
 import { dirname, join } from 'path'
-import { test, expect, signIn, openConversation } from '../helpers'
+import { test, expect, signIn, openConversation, appFrame } from '../helpers'
 
 /**
  * Tabs beside a chat: documents and links in the side pane, next to the app.
@@ -170,8 +170,7 @@ test.describe('tabs beside a chat', () => {
 
   test('an app talks to its chat through window.jarvis: send, ask, run, context', async ({ page }) => {
     await openConversation(page, 'Bridge app')
-    const app = page.frameLocator('iframe[title="App preview"]')
-    await expect(app.getByText('bridge: on')).toBeVisible()
+    const app = await appFrame(page)
 
     await app.getByRole('button', { name: 'Ask' }).click()
     await expect(app.getByText('answer: Answer from the stub engine')).toBeVisible()
@@ -194,7 +193,7 @@ test.describe('tabs beside a chat', () => {
     // The app alone, the chat put away…
     await main.getByRole('radio', { name: 'App', exact: true }).click()
     await expect(composer).toBeHidden()
-    const app = page.frameLocator('iframe[title="App preview"]')
+    const app = await appFrame(page)
     await app.getByRole('button', { name: 'Prefill' }).click()
     await expect(app.getByText('prefilled')).toBeVisible()
     // …comes back, holding the app's quote and text, the cursor in it.
@@ -219,7 +218,7 @@ test.describe('tabs beside a chat', () => {
     const frame = page.locator('iframe[title="App preview"]')
     await expect(frame).toBeVisible()
     await expect(composer).toBeHidden()
-    await page.frameLocator('iframe[title="App preview"]').getByRole('button', { name: 'Prefill' }).click()
+    await (await appFrame(page)).getByRole('button', { name: 'Prefill' }).click()
     await expect(composer).toBeVisible()
     await expect(frame).toBeHidden()
     await expect(composer).toBeFocused()

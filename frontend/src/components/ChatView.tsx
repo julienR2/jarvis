@@ -1,5 +1,5 @@
 import { Fragment, useState, useEffect, useMemo, useRef, useCallback, useContext } from 'react'
-import { API_BASE, BASE_PATH } from '../base'
+import { BASE_PATH } from '../base'
 import { createPortal } from 'react-dom'
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import ReactMarkdown from 'react-markdown'
@@ -8,6 +8,7 @@ import remarkGfm from 'remark-gfm'
 import { Earth, Loader2, ArrowDown, EyeOff, FileText, Hash, Clock, Link2, Archive, AppWindow, Columns2, MessageSquare, Brain } from 'lucide-react'
 import {
   api,
+  APPS_ORIGIN,
   pendingQuestionOf,
   reviewOf,
   type Message,
@@ -22,6 +23,7 @@ import MessageBubble, { Markdown, liveStatus, markdownComponents } from './Messa
 import ChatInput, { type VoiceExtras } from './ChatInput'
 import { DEFAULT_EFFORT, modelName, useModelCatalogue } from './ModelSelector'
 import AppPreview from './AppPreview'
+import { legacyStorageFor } from '../lib/appStorageHandover'
 import SidePanel, { type PanelKey, type ThreadTab } from './SidePanel'
 import ThreadsPill from './ThreadsPill'
 import { useChatTabs, useTabsStore } from '../stores/tabsStore'
@@ -181,7 +183,7 @@ export default function ChatView({
   const appShareToken = appShare && appShare.id === conversationId ? appShare.token : ''
   const appShareUrl =
     hasApp && appShareToken
-      ? `${API_BASE}/apps/${conv!.app_path!.replace(/^apps\//, '')}/index.html?token=${appShareToken}`
+      ? `${APPS_ORIGIN || BASE_PATH}/api/apps/${conv!.app_path!.replace(/^apps\//, '')}/index.html?token=${appShareToken}`
       : undefined
   const notify: Conversation['notify'] = conv?.notify ?? 'auto'
   // `null` on the row means "the instance default", which depends on the
@@ -586,6 +588,10 @@ export default function ChatView({
       }
       case 'context':
         return { conversationId, title: conv?.title ?? '', topicId: conv?.section_id ?? null }
+      // An app on its own origin, opened here for the first time on this
+      // device, takes what it kept in this origin's storage (lib/appStorageHandover).
+      case 'legacyStorage':
+        return legacyStorageFor(conv?.app_path?.replace(/^apps\//, '') ?? '')
       case 'setBadge': {
         const count = args.count == null ? null : Number(args.count)
         await api.setAppBadge(conversationId, count)
@@ -594,7 +600,7 @@ export default function ChatView({
       default:
         throw new Error(`Unknown jarvis method: ${method}`)
     }
-  }, [conversationId, model, effort, openFile, conv?.title, conv?.section_id])
+  }, [conversationId, model, effort, openFile, conv?.title, conv?.section_id, conv?.app_path])
 
   // The threads started from each message, for the marks under them.
   const threadsByMessage = useMemo(() => {
