@@ -9,7 +9,9 @@
 export default function ChatBadge({ app, unread, small }: { app: number; unread: number; small?: boolean }) {
   if (app <= 0 && unread <= 0) return null
   const size = small ? 'min-w-[18px] h-[18px] px-1 text-[10.5px]' : 'min-w-[20px] h-5 px-1.5 text-[11px]'
-  const pill = `flex items-center justify-center rounded-full font-medium text-white ${size}`
+  // Digits sit on the baseline with the descender's room under them, so a
+  // centred line box draws them high: no line height, and that room given back on top.
+  const pill = `flex items-center justify-center rounded-full font-medium leading-none tabular-nums pt-px text-white ${size}`
   if (unread <= 0) {
     return <span className={`${pill} shrink-0 bg-warning`} title={`${app} in its app`} data-testid='chat-badge'><span data-testid='chat-badge-app'>{app}</span></span>
   }

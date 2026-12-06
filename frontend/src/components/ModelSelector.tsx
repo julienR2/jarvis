@@ -304,8 +304,11 @@ export default function ModelSelector({ model, effort, onModelChange, onEffortCh
           : 'flex items-center gap-1.5 min-w-0 max-w-[260px] whitespace-nowrap px-2.5 py-1.5 rounded-xl text-xs font-medium text-text-secondary bg-bg hover:bg-border/60 transition-colors disabled:opacity-30'}
       >
         {isLocal && <Lock size={11} className='shrink-0 text-green-600 dark:text-green-500' aria-label='Local model — stays on this machine' />}
-        <span className={`truncate ${subtle ? '' : 'text-text-primary font-semibold'}`} title={selectedModel.version ? `${selectedModel.name} ${selectedModel.version}` : selectedModel.name}>{selectedModel.name}</span>
-        {selectedModel.version && <span className='shrink-0 text-[10px] text-text-muted font-normal'>{selectedModel.version}</span>}
+        {/* Name and version on one baseline: centred, the smaller version sat high. */}
+        <span className='flex min-w-0 items-baseline gap-1' title={selectedModel.version ? `${selectedModel.name} ${selectedModel.version}` : selectedModel.name}>
+          <span className={`truncate ${subtle ? '' : 'text-text-primary font-semibold'}`}>{selectedModel.name}</span>
+          {selectedModel.version && <span className='shrink-0 text-[10px] text-text-muted font-normal tabular-nums'>{selectedModel.version}</span>}
+        </span>
         {supportsEffort && effort === 'high' && (
           <Brain size={11} className="shrink-0 text-accent" />
         )}
@@ -333,9 +336,9 @@ export default function ModelSelector({ model, effort, onModelChange, onEffortCh
                 }`}
               >
                 <div className="flex-1 min-w-0">
-                  <div className={`text-sm ${sameModel(model, m.id) ? 'text-accent' : 'text-text-primary'}`}>
-                    {m.name}
-                    {m.version && <span className='ml-1.5 text-[11px] text-text-muted'>{m.version}</span>}
+                  <div className={`flex items-baseline gap-1.5 text-sm ${sameModel(model, m.id) ? 'text-accent' : 'text-text-primary'}`}>
+                    <span>{m.name}</span>
+                    {m.version && <span className='text-[11px] text-text-muted tabular-nums'>{m.version}</span>}
                   </div>
                   <div className="text-[11px] text-text-muted truncate">{m.desc}</div>
                 </div>
