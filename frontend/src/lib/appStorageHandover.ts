@@ -13,7 +13,10 @@ import { APPS_ORIGIN } from '../api'
  * Never the session token, nor the interface's drafts or layout.
  */
 
-const HANDED = 'app-storage-handed:'
+// Versioned by the origin handed to: apps moved from jarvis-apps.nowmad.io to
+// apps.nowmad.io on 6 December, and those opened in between hand over again.
+const HANDED = 'app-storage-handed-2:'
+const HANDED_BEFORE = 'app-storage-handed:'
 const UNTIL = Date.parse('2027-03-01')
 
 const INTERFACE_KEYS = new Set([
@@ -32,7 +35,7 @@ const INTERFACE_KEYS = new Set([
   '__chats__',
   '__webhooks__',
 ])
-const INTERFACE_PREFIXES = ['review-edit:', HANDED]
+const INTERFACE_PREFIXES = ['review-edit:', HANDED, HANDED_BEFORE]
 
 export function isInterfaceKey(key: string): boolean {
   return INTERFACE_KEYS.has(key) || INTERFACE_PREFIXES.some((p) => key.startsWith(p))
