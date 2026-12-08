@@ -11,7 +11,7 @@ import type { Recording } from '../lib/dictation'
 
 export type ThreadPanelState =
   /** Not created until its first message: from a passage, or blank (no quote). */
-  | { kind: 'new'; quote: ReplyTo | null }
+  | { kind: 'new'; quote: ReplyTo | null; text?: string }
   | { kind: 'open'; id: string }
 
 /**
@@ -39,13 +39,13 @@ export default function ThreadPanel({
       {state.kind === 'open' ? (
         <ChatView key={state.id} conversationId={state.id} embedded />
       ) : (
-        <NewThread parentId={parentId} quote={state.quote} onOpened={onOpened} />
+        <NewThread parentId={parentId} quote={state.quote} text={state.text} onOpened={onOpened} />
       )}
     </div>
   )
 }
 
-function NewThread({ parentId, quote, onOpened }: { parentId: string; quote: ReplyTo | null; onOpened: (id: string) => void }) {
+function NewThread({ parentId, quote, text: initialText, onOpened }: { parentId: string; quote: ReplyTo | null; text?: string; onOpened: (id: string) => void }) {
   const parent = useChatStore((s) => s.conversations[parentId])
   const fallback = useModelCatalogue().default
   const [picked, setPicked] = useState<{ model?: string; effort?: Effort }>({})
@@ -79,7 +79,7 @@ function NewThread({ parentId, quote, onOpened }: { parentId: string; quote: Rep
           {quote && <blockquote
             className='cursor-pointer rounded-xl border-l-[3px] border-accent/60 bg-surface2/60 px-3.5 py-2.5 text-[13.5px] leading-relaxed text-text-secondary hover:bg-surface2'
             title='Show it in the chat'
-            onClick={() => document.querySelector(`[data-message-id="${CSS.escape(quote.message_id ?? '')}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })}
+            onClick={() => quote.message_id && document.querySelector(`[data-message-id="${CSS.escape(quote.message_id)}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })}
           >
             <span className='line-clamp-6 whitespace-pre-wrap'>{quote.text}</span>
           </blockquote>}
@@ -96,6 +96,7 @@ function NewThread({ parentId, quote, onOpened }: { parentId: string; quote: Rep
         onCancel={() => {}}
         isProcessing={sending}
         autoFocus
+        initialText={initialText}
         placeholder='Write in the side chat…'
         model={model}
         effort={effort}

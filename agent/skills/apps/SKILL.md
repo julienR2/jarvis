@@ -96,6 +96,8 @@ if (jarvis.available) {                                    // false when opened 
   await jarvis.prefill({ quote: emailText, text: '' })     // stages a message the user finishes and sends themselves
   await jarvis.run('evenings-note', { note })               // fire a routine of this chat ({sync: true} waits for its answer)
   await jarvis.openDoc('/jarvis/agent/workspace/memory/dossier/state.md')           // a tab beside the chat
+  const threadId = await jarvis.openThread({ quote: itemText, text: '' })   // a side chat about this item; its id once the user sends, null if closed
+  await jarvis.openConversation(threadId)                  // open it again later (a side chat beside the app, another chat in its place)
   const { conversationId, title, topicId } = await jarvis.context()
   const stop = jarvis.onMessage(({ id, text }) => render(text))   // each answer that finishes in the chat
   await jarvis.setBadge(unhandled.length)                  // the count on the chat; null or 0 clears it
@@ -114,6 +116,19 @@ if (jarvis.available) {                                    // false when opened 
   typed. The chat comes into view (a phone switches to it, a desktop with the
   chat hidden shows it beside the app) with the cursor in the input. Nothing
   is sent. Either field may be left out, not both.
+- `openThread` is `prefill` in a side chat of its own: for "discuss this"
+  on one item of many (a subject, an email, a task), so each keeps its own
+  conversation instead of all piling into the chat. The new side chat opens
+  beside the app (on a phone, over it), `quote` above its input, `text` in it.
+  Nothing exists until the user sends; the promise then resolves with the side
+  chat's id — store it on the item, and next time call
+  `openConversation(id)` instead of opening another. It resolves `null` if
+  the user closes it unsent. `{ text, quote, send: true }` starts it at once
+  with `text` as the first message (the side chat answers) and resolves with
+  its id straight away. A side chat is titled from its first exchange.
+- `openConversation(id)` opens a conversation inside Jarvis (never a browser
+  tab): a side chat of this chat beside the app, any other chat in place of
+  this one. It rejects for an id that doesn't exist (deleted).
 - `setBadge` is for an app with a count that matters — mail still to deal
   with, tasks due today. It shows on the chat in the sidebar in place of its
   unread replies, stays while the user is in the chat, and goes into the total

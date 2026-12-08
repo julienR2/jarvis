@@ -263,7 +263,18 @@ export default function ChatView({
   // message creates it.
   // `sourceId`: where it is started from — this conversation, or a thread
   // shown beside it (a passage of the thread, then).
-  const [newThread, setNewThread] = useState<{ convId: string; quote: ReplyTo | null; sourceId?: string } | null>(null)
+  const [newThread, setNewThread] = useState<{ convId: string; quote: ReplyTo | null; sourceId?: string; text?: string } | null>(null)
+  // A side chat the chat's app opened (`jarvis.openThread`), waiting on its
+  // first message: the app is answered with its id once sent, null if it is
+  // closed or replaced unsent.
+  const appThreadRef = useRef<{ thread: object; resolve: (id: string | null) => void } | null>(null)
+  useEffect(() => {
+    const waiter = appThreadRef.current
+    if (waiter && waiter.thread !== newThread) {
+      appThreadRef.current = null
+      waiter.resolve(null)
+    }
+  }, [newThread])
   const openThreadId = embedded ? null : searchParams.get('thread')
   const pendingNew = !!newThread && newThread.convId === conversationId
   const [savedThreadTabs, setSavedThreadTabs] = useState(() => ({ id: conversationId, ids: conversationId && !embedded ? readThreadTabs(conversationId) : [] }))
@@ -424,6 +435,9 @@ export default function ChatView({
       return p
     }, { replace: !id })
   }
+  // For the app's bridge, a stable callback reaching the latest openThread.
+  const openThreadRef = useRef(openThread)
+  openThreadRef.current = openThread
   function closeThreadTab(key: string) {
     if (key === 'thread:new') return setNewThread(null)
     const id = key.slice('thread:'.length)
@@ -586,6 +600,38 @@ export default function ChatView({
         setComposeFocus((n) => n + 1)
         return true
       }
+      // A side chat of this chat, from the app: shown beside it (on a phone,
+      // instead of the app) with the app's context quoted above its input and
+      // any text in it. Nothing is created until the person sends — the app
+      // is answered with the side chat's id then, or null if they close it.
+      // `send: true` starts it at once with `text` and answers with its id.
+      case 'openThread': {
+        const quoted = typeof args.quote === 'string' ? args.quote.trim() : ''
+        const text = typeof args.text === 'string' ? args.text : ''
+        if (args.send === true) {
+          if (!text.trim()) throw new Error('openThread with send needs a text')
+          const thread = await api.createThread(conversationId, { content: text, ...(quoted ? { reply_to: { text: quoted } } : {}), model, effort })
+          await useChatStore.getState().loadConversations()
+          openThreadRef.current(thread.id)
+          return thread.id
+        }
+        const next = { convId: conversationId, quote: quoted ? { text: quoted } : null, text: text || undefined }
+        return new Promise<string | null>((resolve) => {
+          appThreadRef.current?.resolve(null)
+          appThreadRef.current = { thread: next, resolve }
+          setNewThread(next)
+        })
+      }
+      // A conversation, opened in Jarvis: a side chat of this chat beside it,
+      // anything else in its place.
+      case 'openConversation': {
+        const id = String(args.id ?? '')
+        const target = useChatStore.getState().conversations[id]
+        if (!target) throw new Error(`No conversation ${id}`)
+        if (target.parent_id === conversationId) openThreadRef.current(id)
+        else navigate(`/c/${id}`)
+        return true
+      }
       case 'context':
         return { conversationId, title: conv?.title ?? '', topicId: conv?.section_id ?? null }
       // An app on its own origin, opened here for the first time on this
@@ -600,7 +646,7 @@ export default function ChatView({
       default:
         throw new Error(`Unknown jarvis method: ${method}`)
     }
-  }, [conversationId, model, effort, openFile, conv?.title, conv?.section_id, conv?.app_path])
+  }, [conversationId, model, effort, openFile, conv?.title, conv?.section_id, conv?.app_path, navigate])
 
   // The threads started from each message, for the marks under them.
   const threadsByMessage = useMemo(() => {
@@ -1036,8 +1082,13 @@ export default function ChatView({
     <ThreadPanel
       key={key}
       parentId={(key === 'thread:new' && newThread?.sourceId) || conversationId}
-      state={key === 'thread:new' ? { kind: 'new', quote: newThread?.quote ?? null } : { kind: 'open', id: key.slice('thread:'.length) }}
-      onOpened={(id) => openThread(id)}
+      state={key === 'thread:new' ? { kind: 'new', quote: newThread?.quote ?? null, text: newThread?.text } : { kind: 'open', id: key.slice('thread:'.length) }}
+      onOpened={(id) => {
+        const waiter = appThreadRef.current
+        appThreadRef.current = null
+        waiter?.resolve(id)
+        openThread(id)
+      }}
     />
   )
 

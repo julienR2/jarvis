@@ -225,6 +225,32 @@ test.describe('tabs beside a chat', () => {
     await expect(page.getByTestId('composer-quote')).toContainText('Invoice 42 from the bridge app')
   })
 
+  test('jarvis.openThread opens a side chat with the app\'s context, answers with its id once sent; openConversation brings it back', async ({ page }) => {
+    await openConversation(page, 'Bridge app')
+    const app = await appFrame(page)
+    await app.getByRole('button', { name: 'Discuss', exact: true }).click()
+    const input = page.getByPlaceholder('Write in the side chat…')
+    await expect(input).toBeVisible()
+    await expect(input).toHaveValue('What next')
+    await expect(page.getByText('Subject 7 from the bridge app')).toBeVisible()
+    await input.pressSequentially('?')
+    await input.press('Enter')
+    await expect(app.getByText(/^thread: [0-9a-f-]{36}$/)).toBeVisible()
+    await expect(page.locator('[data-message-id]').filter({ hasText: 'What next?' }).last()).toBeVisible()
+
+    const id = ((await app.locator('#out').textContent()) ?? '').replace('thread: ', '')
+    await expect(page).toHaveURL(new RegExp(`thread=${id}`))
+
+    // Back to the app, then the same side chat opened again from it — not a new one.
+    await page.getByRole('main').getByTitle('App', { exact: true }).click()
+    await expect(page).not.toHaveURL(/thread=/)
+    await (await appFrame(page)).getByRole('button', { name: 'Discuss again' }).click()
+    // The side chat takes the pane: the app is behind it, still answered.
+    await expect(app.locator('#out')).toHaveText('reopened')
+    await expect(page).toHaveURL(new RegExp(`thread=${id}`))
+    await expect(page.locator('[data-message-id]').filter({ hasText: 'What next?' }).last()).toBeVisible()
+  })
+
   test('opened on its own, as a share link is, an app has no bridge', async ({ page }) => {
     await page.goto(`${API}/api/apps/fixture-bridge/index.html?token=${process.env.E2E_TOKEN}`)
     await expect(page.getByText('bridge: off')).toBeVisible()

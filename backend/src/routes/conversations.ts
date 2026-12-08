@@ -2010,10 +2010,14 @@ export async function conversationRoutes(app: FastifyInstance) {
     // From a passage, or blank — a sub-chat started from the list. A blank
     // one still hangs off a message (the chat's latest), which is where its
     // fork happened and what keeps it a thread of this chat.
+    // A quote with no message (the chat's app opening a side chat with its
+    // own context, jarvis.openThread) opens like a blank one, the quote
+    // going along with the first message.
     let anchor: string
     let title: string
-    if (quote) {
-      if (!quote.message_id || !quote.text?.trim()) return reply.code(400).send({ error: 'reply_to needs message_id and text' })
+    if (quote && !quote.message_id && !quote.text?.trim()) return reply.code(400).send({ error: 'reply_to needs a text' })
+    if (quote?.message_id) {
+      if (!quote.text?.trim()) return reply.code(400).send({ error: 'reply_to needs message_id and text' })
       const source = getDb()
         .prepare('SELECT id FROM messages WHERE id = ? AND conversation_id = ?')
         .get(quote.message_id, parent.id)
@@ -2048,7 +2052,7 @@ export async function conversationRoutes(app: FastifyInstance) {
       .run(id, title, model ?? null, effort ?? 'default', chatOf(parent.id) ?? parent.id, anchor, forked)
     const conv = getDb().prepare('SELECT * FROM conversations WHERE id = ?').get(id) as ConvRow
     processMessage(id, conv, content, body.attachments ?? [], {
-      ...(quote ? { replyTo: { message_id: quote.message_id, text: quote.text.slice(0, QUOTE_MAX) } } : {}),
+      ...(quote ? { replyTo: { ...(quote.message_id ? { message_id: quote.message_id } : {}), text: quote.text.slice(0, QUOTE_MAX) } } : {}),
       model,
       effort,
     })

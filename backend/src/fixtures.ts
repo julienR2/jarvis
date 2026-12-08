@@ -787,6 +787,7 @@ const FIXTURE_BRIDGE_HTML = `<!doctype html><html><head><meta charset="utf-8"><t
 <p id="kept"></p>
 <button id="send">Send</button> <button id="ask">Ask</button> <button id="context">Context</button>
 <button id="run">Run</button> <button id="run-other">Run other</button> <button id="prefill">Prefill</button> <button id="badge">Badge</button> <button id="unbadge">Unbadge</button>
+<button id="thread">Discuss</button> <button id="thread-again">Discuss again</button>
 <pre id="out"></pre>
 <script>
   var out = document.getElementById('out')
@@ -799,6 +800,9 @@ const FIXTURE_BRIDGE_HTML = `<!doctype html><html><head><meta charset="utf-8"><t
   document.getElementById('badge').onclick = function () { jarvis.setBadge(6).then(function () { out.textContent = 'badged' }, function (e) { out.textContent = 'error: ' + e.message }) }
   document.getElementById('unbadge').onclick = function () { jarvis.setBadge(null).then(function () { out.textContent = 'unbadged' }, function (e) { out.textContent = 'error: ' + e.message }) }
   document.getElementById('prefill').onclick = function () { jarvis.prefill({ quote: 'Invoice 42 from the bridge app, due Friday', text: 'Can we pay it' }).then(function () { out.textContent = 'prefilled' }, function (e) { out.textContent = 'error: ' + e.message }) }
+  var threadId = null
+  document.getElementById('thread').onclick = function () { jarvis.openThread({ quote: 'Subject 7 from the bridge app', text: 'What next' }).then(function (id) { threadId = id; out.textContent = id ? 'thread: ' + id : 'thread: none' }, function (e) { out.textContent = 'error: ' + e.message }) }
+  document.getElementById('thread-again').onclick = function () { jarvis.openConversation(threadId).then(function () { out.textContent = 'reopened' }, function (e) { out.textContent = 'error: ' + e.message }) }
   document.getElementById('context').onclick = function () { jarvis.context().then(function (c) { out.textContent = 'chat: ' + c.title }) }
 </script>
 </body></html>
