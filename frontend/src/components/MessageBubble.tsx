@@ -1,5 +1,4 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useState, useRef } from 'react'
-import TidyCard, { parseTidy } from './TidyCard'
 import { API_BASE } from '../base'
 import ReactMarkdown from 'react-markdown'
 import { openablePath, usePanelOpener } from '../lib/panelOpener'
@@ -415,10 +414,7 @@ function MessageBubble({ msg, live, modelLabel, onMarkUnread, onThread, runPromp
     [msg.metadata],
   )
   const replyTo = useMemo(() => parseReplyTo(msg.metadata), [msg.metadata])
-  const tidy = useMemo(() => (isUser ? null : parseTidy(msg.metadata)), [isUser, msg.metadata])
   const cancelledDraft = useMemo(() => (isUser ? null : parseClosedDraft(msg.metadata)), [isUser, msg.metadata])
-  // A dossier's tidy-up posts its card as a message of the chat.
-  if (tidy) return <TidyCard conversationId={msg.conversation_id} summary={tidy} />
   // A draft the person cancelled: still Jarvis's, read only, marked not sent.
   if (cancelledDraft) {
     return (

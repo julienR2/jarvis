@@ -785,6 +785,14 @@ export function initDb(): void {
       memory TEXT NOT NULL
     )
   `)
+  // Once: the tidy-up no longer posts a card in the dossier's chat — what it
+  // did is a change under the memory's History, undoable there. The cards it
+  // left go.
+  if (version() < 6) {
+    const dropped = db.prepare(`DELETE FROM messages WHERE metadata LIKE '%"dossier_tidy"%'`).run().changes
+    if (dropped) console.log(`[db] ${dropped} tidy-up card(s) dropped from dossier chats`)
+    db.pragma('user_version = 6')
+  }
 
   // Connectors — one row per connector holding its definition AND its values.
   // Unified from the former three-way split (hardcoded catalog + custom_connectors

@@ -8,7 +8,8 @@ says what to do.
 
 - **Pass exactly the text that goes out** as `text`, and everything that goes
   with it in its own field, shown in full above the text: `to` (with the
-  address or number), `cc`, `subject`, `attachments` (one entry per file).
+  address or number), `cc`, `subject`, `attachments` (one entry per file, by its full
+  path, so the user can open it from the card).
   Fill each one that applies — what the user approves is the whole message.
   `note` is only a few words on what it is ("Reply to the accountant"); it is
   not the place for recipients, subject or files.

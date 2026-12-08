@@ -1,6 +1,7 @@
 import { getDb } from './db.js'
 import { processMessage, type Attachment } from './routes/conversations.js'
 import { startRun } from './runs.js'
+import { titleRunThread } from './titles.js'
 import { ensureThread, revealRunThread, runTarget, threadNotifyOf } from './threads.js'
 import { unarchiveConversation } from './archive.js'
 import type { ConvRow, WebhookRow } from './types.js'
@@ -21,9 +22,14 @@ function fireTarget(entry: WebhookRow, payload: unknown): { conv: ConvRow; resum
   return runTarget('webhooks', entry, home, threadKeyOf(payload), unarchiveConversation)
 }
 
-export function fireWebhook(entry: WebhookRow, payload?: unknown): void {
-  console.log(`[webhook] firing "${entry.name}"`)
-  _fireWebhook(entry, payload)
+/**
+ * `show`: someone asked for this run and will want to watch it (a chat
+ * handing an item over on the person's word) — its thread shows under its
+ * chat at once, titled, instead of once it has something to say.
+ */
+export function fireWebhook(entry: WebhookRow, payload?: unknown, opts: { show?: boolean } = {}): void {
+  console.log(`[webhook] firing "${entry.name}"${opts.show ? ' (shown)' : ''}`)
+  _fireWebhook(entry, payload, false, undefined, opts.show)
 }
 
 /** What the share sheet hands a webhook: the shared text and link, and files already uploaded into its thread. */
@@ -54,6 +60,7 @@ function _fireWebhook(
   payload?: unknown,
   sync?: boolean,
   shared?: SharedContent,
+  show?: boolean,
 ): { conversationId: string; done?: Promise<string> } {
   getDb()
     .prepare('UPDATE webhooks SET last_run = unixepoch() WHERE id = ?')
@@ -86,7 +93,7 @@ function _fireWebhook(
   // A run that opens with the person's own message (a share, a dictated
   // note) answers them, so it is never quiet: its thread shows from the start
   // — they are usually sent straight to it.
-  if (shared || displayMessage) revealRunThread(conversationId)
+  if (shared || displayMessage || show) revealRunThread(conversationId)
 
   // See crons.ts: a fresh session per trigger, in the routine's thread.
   const runKey = `hook-${entry.id}-${Date.now()}`
@@ -103,6 +110,8 @@ function _fireWebhook(
     runKey,
     trigger: prompt,
   })
+  // Shown from the start: titled from what it was sent, not after its turn.
+  if (show) void titleRunThread(conversationId)
 
   const recordDone = (text: string) => {
     getDb()

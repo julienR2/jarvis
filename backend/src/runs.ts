@@ -16,6 +16,7 @@ import { getDb, uuid } from './db.js'
 import { emitConversationEvent , emitGlobalEvent } from './sse.js'
 import { interruptConversation } from './engine.js'
 import { reportRun, revealRunThread, settleRunThread } from './threads.js'
+import { titleRunThread } from './titles.js'
 import { ACTIVE_RUN_STATUSES, type ConvRow, type RunRow, type RunKind, type RunStatus } from './types.js'
 
 const ACTIVE_SQL = `(${ACTIVE_RUN_STATUSES.map((s) => `'${s}'`).join(', ')})`
@@ -219,8 +220,12 @@ export function setRunWaiting(id: string, waiting: boolean): void {
   getDb()
     .prepare(`UPDATE runs SET status = ?, asked = MAX(asked, ?) WHERE id = ? AND status IN ${ACTIVE_SQL}`)
     .run(status, waiting ? 1 : 0, id)
-  // Waiting on the person: its thread shows now, not once the run ends.
-  if (waiting) revealRunThread(run.conversation_id)
+  // Waiting on the person: its thread shows now, not once the run ends — and
+  // titled now, not once its turn ends (after the person answered).
+  if (waiting) {
+    revealRunThread(run.conversation_id)
+    void titleRunThread(run.conversation_id)
+  }
   emitRuns(run.conversation_id)
 }
 

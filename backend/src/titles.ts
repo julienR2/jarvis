@@ -1,5 +1,6 @@
 import { invokeAndWait } from './engine.js'
 import { getDb } from './db.js'
+import { emitConversationEvent } from './sse.js'
 import { completeOnce, isLocalModel, localConfig } from './local-llm.js'
 import { isPrivateConversation, localModelOf } from './private.js'
 
@@ -182,4 +183,48 @@ export function mediaTitle(prompt: string): string | null {
   const words = prompt.replace(/\s+/g, ' ').trim().split(' ').filter(Boolean).slice(0, 3)
   if (words.length === 0) return null
   return `🎨 ${words.join(' ')}`.slice(0, 60)
+}
+
+/**
+ * Title a routine run's thread the moment it shows, from what the run was
+ * sent and what it has said so far. Otherwise it is titled only when its turn
+ * ends — and a run parked on a draft to review, or watched from the start,
+ * sits under its chat as "New conversation" all that time. Leaves a title
+ * already given alone; a private thread is left to its own titling.
+ */
+export async function titleRunThread(conversationId: string): Promise<void> {
+  const conv = getDb().prepare('SELECT title, model FROM conversations WHERE id = ?').get(conversationId) as { title: string; model: string | null } | undefined
+  if (!conv || conv.title !== PLACEHOLDER || isPrivateConversation(conversationId) || isLocalModel(conv.model)) return
+  const trigger = getDb()
+    .prepare(
+      `SELECT t.prompt FROM run_triggers t JOIN runs r ON r.id = t.run_id
+        WHERE r.conversation_id = ? ORDER BY r.started_at DESC LIMIT 1`,
+    )
+    .get(conversationId) as { prompt: string } | undefined
+  const said = getDb()
+    .prepare(
+      `SELECT COALESCE(result, content) AS text FROM messages
+        WHERE conversation_id = ? AND role = 'assistant' AND type IS NULL
+        ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+    )
+    .get(conversationId) as { text: string | null } | undefined
+  const lines = [
+    trigger && `User: ${trigger.prompt.replace(/\s+/g, ' ').trim().slice(0, 1500)}`,
+    said?.text?.trim() && `Assistant: ${said.text.replace(/\s+/g, ' ').trim().slice(0, 600)}`,
+  ].filter(Boolean).join('\n')
+  if (!lines) return
+  try {
+    const raw = await invokeAndWait({
+      prompt: `<transcript>\n${lines}\n</transcript>\n\n${instructions(true)}`,
+      sessionId: null,
+      conversationId: `title-${conversationId}`,
+      model: conv.model ?? undefined,
+    })
+    const title = acceptTitle(conversationId, raw)
+    if (!title) return
+    const r = getDb().prepare('UPDATE conversations SET title = ? WHERE id = ? AND title = ?').run(title, conversationId, PLACEHOLDER)
+    if (r.changes) emitConversationEvent(conversationId, { type: 'conversation', id: conversationId, title })
+  } catch (err) {
+    console.error(`[title] run thread ${conversationId.slice(0, 8)}: failed`, err)
+  }
 }

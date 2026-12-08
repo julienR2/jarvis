@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { History, Loader2, Pencil, Sparkles, Undo2 } from 'lucide-react'
+import { ChevronDown, Loader2, Pencil, Sparkles, Undo2 } from 'lucide-react'
 import { api, type Dossier, type DossierChange } from '../api'
 import { useTabsStore } from '../stores/tabsStore'
 import { useChatStore } from '../stores/chatStore'
@@ -47,7 +47,7 @@ export default function DossierMemory({ conversationId, dossierId }: { conversat
     setTidying(true)
     try {
       const r = await api.tidyDossier(dossierId)
-      if (r.status === 'done') window.__jarvisToast?.success('Memory tidied — the card in the chat says what changed.')
+      if (r.status === 'done') window.__jarvisToast?.success('Memory tidied — History says what changed.')
       else if (r.status === 'nothing') window.__jarvisToast?.success('Nothing to tidy.')
       else window.__jarvisToast?.error(`Tidy-up ${r.status}: ${r.reason ?? ''}`)
       load()
@@ -70,45 +70,61 @@ export default function DossierMemory({ conversationId, dossierId }: { conversat
   if (error) return <div className='p-6 text-sm text-text-muted'>Couldn't open the memory: {error}</div>
   if (!dossier) return <div className='flex-1' data-testid='doc-loading' />
 
-  const TOGGLE = (on: boolean) =>
-    `flex items-center gap-1 px-2 py-1 rounded-md text-xs transition-colors ${on ? 'bg-surface2 text-text-primary' : 'text-text-muted hover:text-text-primary hover:bg-surface2/60'}`
+  const SEGMENT = (on: boolean) =>
+    `px-2.5 py-1 rounded-md text-xs transition-colors ${on ? 'bg-bg text-text-primary shadow-sm' : 'text-text-muted hover:text-text-primary'}`
+  const ACTION = (on: boolean) =>
+    `flex items-center gap-1 px-2 py-1 rounded-md text-xs transition-colors disabled:opacity-40 ${on ? 'bg-surface2 text-text-primary' : 'text-text-muted hover:text-text-primary hover:bg-surface2/60'}`
 
   return (
     <div className='flex-1 min-h-0 flex flex-col' data-testid='dossier-memory'>
-      <div className='shrink-0 border-b border-border px-4 py-2 flex items-start gap-2'>
-        <button
-          type='button'
-          onClick={() => setEditingPurpose(true)}
-          title='Edit the purpose'
-          className='flex-1 min-w-0 text-left text-xs text-text-muted hover:text-text-primary transition-colors'
-        >
-          <span className='font-medium text-text-secondary'>Purpose · </span>
-          {dossier.purpose || <span className='italic'>none yet — click to write one</span>}
-        </button>
-        <button
-          type='button'
-          onClick={() => { if (mode === 'edit') setMode('view'); else { setDraft(dossier.memory); setMode('edit') } }}
-          className={TOGGLE(mode === 'edit')}
-        >
-          <Pencil size={12} /> Edit
-        </button>
+      {/* One line, whatever the width: what is shown on the left, what can be done on the right. */}
+      <div className='shrink-0 border-b border-border px-3 py-1.5 flex items-center gap-1'>
+        <div className='flex items-center gap-0.5 p-0.5 rounded-lg bg-surface2'>
+          <button type='button' onClick={() => setMode('view')} aria-pressed={mode !== 'history'} className={SEGMENT(mode !== 'history')}>
+            Memory
+          </button>
+          <button type='button' onClick={() => setMode('history')} aria-pressed={mode === 'history'} className={SEGMENT(mode === 'history')}>
+            History
+          </button>
+        </div>
+        <div className='flex-1' />
         <button
           type='button'
           onClick={tidy}
           disabled={tidying}
           title='Merge duplicates, retire what is done or stale — what the nightly tidy-up does, now'
-          className={TOGGLE(false)}
+          className={ACTION(false)}
         >
           {tidying ? <Loader2 size={12} className='animate-spin' /> : <Sparkles size={12} />} Tidy
         </button>
-        <button type='button' onClick={() => setMode(mode === 'history' ? 'view' : 'history')} className={TOGGLE(mode === 'history')}>
-          <History size={12} /> History
+        <button
+          type='button'
+          onClick={() => { if (mode === 'edit') setMode('view'); else { setDraft(dossier.memory); setMode('edit') } }}
+          className={ACTION(mode === 'edit')}
+        >
+          <Pencil size={12} /> Edit
         </button>
       </div>
 
       {mode === 'view' && (
         <div className='doc-view flex-1 overflow-y-auto' data-testid='doc-view'>
-          <Markdown text={dossier.memory} className='text-base leading-relaxed max-w-3xl mx-auto px-6 py-5' />
+          <div className='max-w-3xl mx-auto px-6 pt-5'>
+            <button
+              type='button'
+              onClick={() => setEditingPurpose(true)}
+              title='Edit the purpose'
+              className='group w-full text-left rounded-lg bg-surface2/60 hover:bg-surface2 px-3.5 py-2.5 transition-colors'
+            >
+              <span className='flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-text-muted'>
+                Purpose
+                <Pencil size={11} className='opacity-0 group-hover:opacity-100 transition-opacity' />
+              </span>
+              <span className='block mt-1 text-sm leading-relaxed text-text-secondary'>
+                {dossier.purpose || <span className='italic'>None yet — tap to write one</span>}
+              </span>
+            </button>
+          </div>
+          <Markdown text={dossier.memory} className='text-base leading-relaxed max-w-3xl mx-auto px-6 pb-5 pt-2' />
         </div>
       )}
 
@@ -160,26 +176,44 @@ function sourceLabel(source: string, threadTitle: string | undefined): string {
 function ChangeRow({ change, onUndo }: { change: DossierChange; onUndo: () => void; conversationId: string }) {
   const thread = useChatStore((s) => (change.conversation_id ? s.conversations[change.conversation_id]?.title : undefined))
   const { added, removed } = lineDiff(change.before, change.after)
+  const [open, setOpen] = useState(false)
   const when = new Date(change.created_at * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+  const counts = [added.length && `+${added.length}`, removed.length && `−${removed.length}`].filter(Boolean).join(' ')
+  // Long lines read as a wall: each shows its start, the whole on a tap.
+  const long = [...added, ...removed].some((l) => l.length > 160)
+  const Line = ({ text, mark, tone }: { text: string; mark: string; tone: string }) => (
+    <li className='flex gap-2'>
+      <span className={`shrink-0 w-3 text-center font-medium ${tone}`}>{mark}</span>
+      <span className={`min-w-0 break-words ${open ? '' : 'line-clamp-2'} ${mark === '−' ? 'text-text-muted' : 'text-text-primary'}`}>
+        {text.replace(/^[-*]\s+/, '')}
+      </span>
+    </li>
+  )
   return (
-    <div className={`rounded-lg border border-border p-2.5 ${change.undone_at ? 'opacity-50' : ''}`} data-testid='dossier-change'>
+    <div className={`rounded-lg border border-border px-3 py-2.5 ${change.undone_at ? 'opacity-50' : ''}`} data-testid='dossier-change'>
       <div className='flex items-center gap-2 text-xs text-text-muted'>
         <span className='font-medium text-text-secondary truncate'>{sourceLabel(change.source, thread)}</span>
-        <span className='shrink-0'>{when}</span>
+        {counts && <span className='shrink-0 tabular-nums'>{counts}</span>}
         <div className='flex-1' />
+        <span className='shrink-0'>{when}</span>
         {change.undone_at ? (
           <span className='shrink-0 italic'>undone</span>
         ) : (
-          <button type='button' onClick={onUndo} className='shrink-0 flex items-center gap-1 px-1.5 py-0.5 rounded hover:bg-surface2 hover:text-text-primary'>
+          <button type='button' onClick={onUndo} title='Put the memory back as it was before this change' className='shrink-0 flex items-center gap-1 px-1.5 py-0.5 rounded hover:bg-surface2 hover:text-text-primary'>
             <Undo2 size={12} /> Undo
           </button>
         )}
       </div>
-      <div className='mt-1.5 font-mono text-[11.5px] leading-snug space-y-0.5'>
-        {removed.map((l, i) => <div key={`r${i}`} className='text-red-600 dark:text-red-400 line-through break-words'>{l}</div>)}
-        {added.map((l, i) => <div key={`a${i}`} className='text-green-700 dark:text-green-400 break-words'>{l}</div>)}
-        {!added.length && !removed.length && <div className='text-text-muted'>Spacing only</div>}
-      </div>
+      <ul className='mt-2 text-[13px] leading-snug space-y-1.5'>
+        {removed.map((l, i) => <Line key={`r${i}`} text={l} mark='−' tone='text-red-600 dark:text-red-400' />)}
+        {added.map((l, i) => <Line key={`a${i}`} text={l} mark='+' tone='text-green-700 dark:text-green-400' />)}
+        {!added.length && !removed.length && <li className='text-text-muted'>Spacing only</li>}
+      </ul>
+      {long && (
+        <button type='button' onClick={() => setOpen(!open)} className='mt-1.5 ml-5 flex items-center gap-1 text-xs text-text-muted hover:text-text-primary'>
+          <ChevronDown size={12} className={open ? 'rotate-180' : ''} /> {open ? 'Less' : 'Whole lines'}
+        </button>
+      )}
     </div>
   )
 }

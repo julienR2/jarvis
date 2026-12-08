@@ -192,8 +192,9 @@ export async function internalRoutes(app: FastifyInstance) {
   // A JSON body is the run's payload, as on the public /api/hooks/<token>
   // route — so one routine can hand an item to another without fetching its
   // token and going out through the public URL. `?sync=1` waits for the run's
-  // answer.
-  app.post<{ Params: { id: string }; Querystring: { sync?: string } }>('/webhooks/:id/trigger', async (req, reply) => {
+  // answer. `?show=1`: the person asked for this run — its thread shows under
+  // its chat at once instead of once the run has something to say.
+  app.post<{ Params: { id: string }; Querystring: { sync?: string; show?: string } }>('/webhooks/:id/trigger', async (req, reply) => {
     if (!checkSecret(req, reply)) return
     const row = getDb().prepare('SELECT * FROM webhooks WHERE id = ? OR name = ?').get(req.params.id, req.params.id) as WebhookRow | undefined
     if (!row) return reply.code(404).send({ error: 'Webhook not found' })
@@ -215,7 +216,7 @@ export async function internalRoutes(app: FastifyInstance) {
         return reply.code(504).send({ error: 'Response timeout' })
       }
     }
-    fireWebhook(row, payload)
+    fireWebhook(row, payload, { show: req.query.show === 'true' || req.query.show === '1' })
     return { ok: true, webhook: row.name }
   })
 

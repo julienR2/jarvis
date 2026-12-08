@@ -48,27 +48,33 @@ test.describe('dossiers', () => {
     await latest.getByRole('button', { name: 'Undo' }).click()
     await expect(memory.getByTestId('dossier-change').first()).toContainText('Undo')
 
-    await memory.getByRole('button', { name: 'History' }).click()
+    await memory.getByRole('button', { name: 'Memory', exact: true }).click()
     await expect(memory.getByText('Keys handed over at the deed')).toHaveCount(0)
     await expect(memory.getByText('Offer accepted at 412,000 €')).toBeVisible()
   })
 
-  test('Tidy runs the tidy-up: its card in the chat says what changed, and one Undo takes it all back', async ({ page }) => {
+  test('Tidy runs the tidy-up: nothing in the chat, one change under History, and one Undo takes it all back', async ({ page }) => {
     await openConversation(page, 'House sale')
     await page.getByRole('radio', { name: 'Both' }).click()
     const memory = page.getByTestId('dossier-memory')
     await expect(memory.getByText('Notary to send the draft deed')).toBeVisible()
 
     await memory.getByRole('button', { name: 'Tidy' }).click()
-    const card = page.getByTestId('tidy-card')
-    await expect(card).toBeVisible()
-    await expect(card).toContainText('Notary to send the draft deed')
-    await expect(card).toContainText("Deed to be signed at the notary's office")
     await expect(memory.getByText("Deed to be signed at the notary's office")).toBeVisible()
     await expect(memory.getByText('Notary to send the draft deed')).toHaveCount(0)
+    await expect(page.getByRole('main').getByText('Memory tidied')).toHaveCount(0)
 
-    await card.getByRole('button', { name: 'Undo' }).click()
-    await expect(card).toContainText('undone')
+    await memory.getByRole('button', { name: 'History' }).click()
+    const change = memory.getByTestId('dossier-change').first()
+    await expect(change).toContainText('Tidy-up')
+    await expect(change).toContainText('Notary to send the draft deed')
+    await expect(change).toContainText("Deed to be signed at the notary's office")
+    await change.getByRole('button', { name: 'Undo' }).click()
+    // The undo is a change of its own, on top; the tidy-up below it, marked.
+    await expect(memory.getByTestId('dossier-change').first()).toContainText('Undo')
+    await expect(memory.getByTestId('dossier-change').nth(1)).toContainText('undone')
+
+    await memory.getByRole('button', { name: 'Memory', exact: true }).click()
     await expect(memory.getByText('Notary to send the draft deed')).toBeVisible()
     await expect(memory.getByText("Deed to be signed at the notary's office")).toHaveCount(0)
   })

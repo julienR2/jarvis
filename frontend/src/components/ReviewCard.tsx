@@ -5,6 +5,7 @@ import { reviewOf, type PendingQuestion, type ReviewDraft } from '../api'
 import { submitAnswer } from './AnswerCard'
 import DraftEnvelope from './DraftEnvelope'
 import { clearReviewEdit, getReviewEdit, setReviewEdit } from '../lib/reviewEdits'
+import { PanelOpenerContext, usePanelOpener } from '../lib/panelOpener'
 
 /** Below this width there is no room to edit in place beside a keyboard. */
 const PHONE = '(max-width: 767px)'
@@ -50,6 +51,7 @@ export default function ReviewCard({
   const [busy, setBusy] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const phone = usePhone()
+  const openFile = usePanelOpener()
   const edited = text.trim() !== draft.text.trim()
 
   function setText(value: string) {
@@ -176,7 +178,11 @@ export default function ReviewCard({
               <Send size={13} /> Send
             </button>
           </div>
-          <DraftEnvelope envelope={draft} className='mx-4 mt-3' />
+          {/* Folded to a line: under a phone's keyboard the text needs the room. A
+              file opened from here shows in the side pane, so the sheet steps aside. */}
+          <PanelOpenerContext.Provider value={openFile ? (path) => { setExpanded(false); openFile(path) } : null}>
+            <DraftEnvelope envelope={draft} className='mx-4 mt-3' collapsible />
+          </PanelOpenerContext.Provider>
           <textarea
             autoFocus
             value={text}
@@ -243,10 +249,16 @@ function Editor({ text, onChange, onSend, disabled, cap, className }: {
   const fit = useCallback(() => {
     const t = ref.current
     if (!t) return
+    // Measuring means letting the box shrink to nothing for an instant. The
+    // conversation around it would shrink too, and the browser pull its
+    // scroll position up to fit — the chat jumping on every keystroke, cut or
+    // paste. Its holder keeps its height while it is measured.
+    const holder = t.parentElement
+    if (holder) holder.style.minHeight = `${holder.offsetHeight}px`
     t.style.height = 'auto'
-    if (!t.scrollHeight) return
     const h = t.scrollHeight + 2
-    t.style.height = `${cap ? Math.min(h, Math.round(window.innerHeight * cap)) : h}px`
+    if (t.scrollHeight) t.style.height = `${cap ? Math.min(h, Math.round(window.innerHeight * cap)) : h}px`
+    if (holder) holder.style.minHeight = ''
   }, [cap])
   useLayoutEffect(fit, [text, fit])
   useEffect(() => {

@@ -8,7 +8,7 @@ These rules are mandatory. They apply to every email sent on the user's behalf
 - **Never send an email without displaying it first.** Show it with the
   `review_text` tool (see `sending.md`) — it is how the user edits and approves
   it: the full body as `text`, and the recipients (`to`, `cc`), the `subject`
-  and every attachment (`attachments`) in their fields.
+  and every attachment (`attachments`, by full path) in their fields.
 - **Wait for its answer.** No sending on an implicit or assumed go-ahead.
 
 ## 2. Re-display after any change

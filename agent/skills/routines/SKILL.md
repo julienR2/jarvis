@@ -50,7 +50,7 @@ Crons and webhooks share the same shape; swap `crons` ↔ `webhooks`.
 |---|---|
 | List | `GET /internal/crons` · `GET /internal/webhooks` (webhooks include `token`) |
 | Create / update | `POST /internal/crons` · `POST /internal/webhooks` — upsert, see below |
-| Run now | `POST /internal/crons/<id or name>/trigger` · `POST /internal/webhooks/<id or name>/trigger` — a JSON body is the webhook's payload; `?sync=1` waits for its answer |
+| Run now | `POST /internal/crons/<id or name>/trigger` · `POST /internal/webhooks/<id or name>/trigger` — a JSON body is the webhook's payload; `?sync=1` waits for its answer; `?show=1` (webhooks) when the user asked for the run: its thread shows under its chat at once, instead of only once it has something to say |
 | Delete | `DELETE /internal/crons/<name>` · `DELETE /internal/webhooks/<name>` — by **name**; the thread and its history stay |
 | Its log | `GET /internal/runs?source_id=<id>&limit=20` (`contains=` searches what each run was sent and answered) |
 
@@ -101,6 +101,9 @@ exact minute/hour/day/month with `once: true`.
 ### Webhook URLs
 
 From inside Jarvis (a chat, another routine), call it by name — no token needed:
+
+(Add `?show=1` when the user asked for it — "forward this to …" — so they can
+watch it work; leave it off when a routine hands an item over on its own.)
 
 ```bash
 curl -s -X POST "$BACKEND_URL/internal/webhooks/<name>/trigger" \

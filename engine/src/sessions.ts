@@ -1198,7 +1198,7 @@ function jarvisServer(sess: Session) {
           attachments: z
             .array(z.string())
             .optional()
-            .describe('The files that go with it, one entry each, by the name they will carry.'),
+            .describe('The files that go with it, one entry each, by their full path (e.g. "/jarvis/agent/workspace/Taxes/receipt-2026.pdf") so the person can open them from the card; the card shows the file name. A few words in parentheses after the path are fine.'),
         },
         async (args, extra) => {
           const signal = (extra as { signal?: AbortSignal } | undefined)?.signal ?? new AbortController().signal

@@ -16,15 +16,15 @@
 // at most six are added, the person's own rules ("always", "never", undated
 // lines) are never removed, and a memory that changed while the call ran is
 // left alone. Anything over a limit and nothing is written. The result is one
-// change in the history — undoable as a whole — and a card in the chat.
+// change in the history — undoable as a whole, under the memory's History —
+// and nothing in the chat: a tidy-up is housekeeping, not news.
 
 import cron from 'node-cron'
 import { appendFileSync, existsSync, writeFileSync } from 'fs'
 import { join } from 'path'
-import { getDb, uuid } from './db.js'
+import { getDb } from './db.js'
 import { config } from './config.js'
 import { invokeAndWait, listBusyConversations } from './engine.js'
-import { emitConversationEvent } from './sse.js'
 import { isPrivateConversation } from './private.js'
 import { dossierDir, getDossier, memoryPath, readMemory, reconcileMemory, recordChange, treeOf } from './dossiers.js'
 
@@ -40,7 +40,6 @@ export interface TidySummary {
   merged: { kept: string; dropped: string[] }[]
   confirmed: string[]
   added: string[]
-  undone?: boolean
 }
 
 export type TidyResult =
@@ -172,7 +171,6 @@ function transcriptSince(dossierId: string, since: number): string {
         WHERE m.conversation_id IN (${ids.map(() => '?').join(',')})
           AND m.created_at > ? AND m.type IS NULL
           AND COALESCE(m.metadata, '') NOT LIKE '%"run_id"%'
-          AND COALESCE(m.metadata, '') NOT LIKE '%"dossier_tidy"%'
         ORDER BY m.created_at ASC, m.rowid ASC`,
     )
     .all(...ids, since) as { role: string; content: string; result: string | null; created_at: number; title: string }[]
@@ -286,43 +284,13 @@ export async function tidyDossier(dossierId: string, opts: { force?: boolean } =
     const changeId = recordChange(dossierId, memory, applied.memory, 'tidy', null)
     stamp()
 
-    const full: TidySummary = { change_id: changeId, ...summary }
-    postCard(dossierId, full)
-    return { status: 'done', summary: full }
+    return { status: 'done', summary: { change_id: changeId, ...summary } }
   } catch (err) {
     console.error(`[tidy] ${dossierId.slice(0, 8)} failed:`, err)
     return { status: 'failed', reason: (err as Error).message }
   } finally {
     running.delete(dossierId)
   }
-}
-
-/** The tidy-up's card in the dossier's chat: quiet (no badge, no push), with what changed. */
-function postCard(dossierId: string, summary: TidySummary) {
-  const counts = [
-    summary.retired.length && `${summary.retired.length} retired`,
-    summary.merged.length && `${summary.merged.reduce((n, m) => n + m.dropped.length, 0)} merged`,
-    summary.confirmed.length && `${summary.confirmed.length} confirmed`,
-    summary.added.length && `${summary.added.length} added`,
-  ].filter(Boolean).join(', ')
-  const id = uuid()
-  getDb()
-    .prepare(`INSERT INTO messages (id, conversation_id, role, content, metadata, result) VALUES (?, ?, 'assistant', ?, ?, ?)`)
-    .run(id, dossierId, `Memory tidied: ${counts}.`, JSON.stringify({ quiet: true, dossier_tidy: summary }), `Memory tidied: ${counts}.`)
-  const row = getDb().prepare('SELECT m.*, m.rowid AS seq FROM messages m WHERE m.id = ?').get(id)
-  emitConversationEvent(dossierId, { type: 'message', message: row })
-}
-
-/** Undoing a tidy-up marks its card. */
-export function markCardUndone(dossierId: string, changeId: string) {
-  const row = getDb()
-    .prepare(`SELECT id, metadata FROM messages WHERE conversation_id = ? AND metadata LIKE ?`)
-    .get(dossierId, `%"change_id":"${changeId}"%`) as { id: string; metadata: string } | undefined
-  if (!row) return
-  const meta = JSON.parse(row.metadata)
-  meta.dossier_tidy.undone = true
-  getDb().prepare('UPDATE messages SET metadata = ? WHERE id = ?').run(JSON.stringify(meta), row.id)
-  emitConversationEvent(dossierId, { type: 'message', message: getDb().prepare('SELECT m.*, m.rowid AS seq FROM messages m WHERE m.id = ?').get(row.id) })
 }
 
 /**

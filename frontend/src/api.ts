@@ -313,7 +313,7 @@ export const api = {
     request<{ ok: boolean }>('DELETE', `/conversations/${conversationId}/dossier`),
   setDossierMemory: (conversationId: string, memory: string) =>
     request<{ dossier: Dossier }>('PUT', `/conversations/${conversationId}/dossier/memory`, { memory }),
-  /** The nightly tidy-up, now. Resolves once it is done (its card is in the chat). */
+  /** The nightly tidy-up, now. Resolves once it is done (it is then a change under History). */
   tidyDossier: (conversationId: string) =>
     request<{ status: 'done' | 'nothing' | 'skipped' | 'rejected' | 'failed'; reason?: string }>('POST', `/conversations/${conversationId}/dossier/tidy`),
   undoDossierChange: (conversationId: string, changeId: string) =>
