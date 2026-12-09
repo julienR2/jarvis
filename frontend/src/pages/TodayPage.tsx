@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { CheckCheck } from 'lucide-react'
 import ChatInput from '../components/ChatInput'
@@ -32,13 +32,29 @@ export default function TodayPage() {
   const navigate = useNavigate()
   // `?routine=cron|webhook` (the Routines page's New routine): the composer
   // opens on the routine's settings.
-  const asked = useSearchParams()[0].get('routine')
+  const [params] = useSearchParams()
+  const asked = params.get('routine')
   const routineKind = asked === 'cron' || asked === 'webhook' ? asked : null
   // Set by "New chat" — a fresh token each press, so the focus happens again.
   const navState = useLocation().state as { compose?: number; draft?: string } | null
   const composeKey = navState?.compose
   // A request started elsewhere ("Edit in chat" on a skill) lands in the composer.
   const draft = navState?.draft
+  // `?compose=text|voice|files[&text=…]`: a new chat's composer opened from
+  // outside the page — the Jarvis Launcher's bar (docs/launcher.md). Focused,
+  // or already recording, or (files) left for the launcher to tap Attach: a
+  // page can't open the file picker without a tap of its own. Taken once, then
+  // dropped from the address, so a reload doesn't start recording again.
+  // Nothing in Jarvis links here; without the parameter nothing changes.
+  const composeParam = params.get('compose')
+  const [launched, setLaunched] = useState<{ mode: 'text' | 'voice' | 'files'; text?: string; at: number } | null>(null)
+  useEffect(() => {
+    if (!composeParam) return
+    const mode = composeParam === 'voice' || composeParam === 'files' ? composeParam : 'text'
+    setLaunched({ mode, text: params.get('text') || undefined, at: Date.now() })
+    navigate('/', { replace: true })
+  }, [params])
+  const focusKey = Math.max(composeKey ?? 0, launched?.mode === 'text' ? launched.at : 0) || undefined
   const conversations = useChatStore((s) => s.conversations)
   const sections = useChatStore((s) => s.sections)
   // Since yesterday: a failure from last night still waits, a run started late
@@ -140,8 +156,9 @@ export default function TodayPage() {
               draftKey='today'
               onCancel={() => {}}
               isProcessing={false}
-              focusKey={composeKey}
-              initialText={draft}
+              focusKey={focusKey}
+              initialText={draft ?? launched?.text}
+              recordKey={launched?.mode === 'voice' ? launched.at : undefined}
               compact
               model={model}
               effort={effort}

@@ -321,6 +321,15 @@ export default function ChatView({
   // with the previous chat's panes would mount this one's composer hidden.
   if (pane.id !== conversationId) setPane({ id: conversationId, view: openingView() })
   const paneView = pane.id === conversationId ? pane.view : openingView()
+  // `?view=app|chat`: open on that pane, this visit only — the Jarvis
+  // Launcher's "Open app" and "Open its chat" (docs/launcher.md). Dropped from
+  // the address once taken; nothing in Jarvis links here.
+  const viewParam = embedded ? null : searchParams.get('view')
+  useEffect(() => {
+    if (viewParam !== 'app' && viewParam !== 'chat') return
+    setPane({ id: conversationId, view: viewParam })
+    setSearchParams((p) => { p.delete('view'); return p }, { replace: true })
+  }, [viewParam, conversationId])
   // Stored as a percentage, not pixels: the split should hold its proportions
   // when the window is resized, which a pixel width does not.
   const [appPct, setAppPct] = useState(readAppPct)
