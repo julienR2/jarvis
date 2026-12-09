@@ -66,6 +66,8 @@ object WebHost {
     fun instanceUrl(): String? = instance
 
     private fun create(context: Context): WebView {
+        // Debug builds can be inspected from chrome://inspect.
+        if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
         val w = MutableContextWrapper(context)
         wrapper = w
         val v = WebView(w)
