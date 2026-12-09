@@ -7,8 +7,8 @@ import { useTabsStore } from '../stores/tabsStore'
 // Returns a key that bumps when the backend reports an app refresh, so callers
 // can pass it to AppPreview's `refreshKey` to force the iframe to reload.
 //
-// `tabs`: also keep the chat's tabs in step. Off for a share-link visitor —
-// tabs are the owner's, and asking for them would bounce the visitor to login.
+// `tabs`: also keep the chat's tabs in step. Off for a thread shown inside
+// another chat, which has no side pane of its own.
 export function useChatEvents(conversationId: string | undefined, { tabs = true }: { tabs?: boolean } = {}): {
   appRefreshKey: number
   bumpApp: () => void

@@ -121,7 +121,6 @@ interface ChatState {
   loadRuns: (convId: string) => Promise<void>
   /** Keeps the shared indicator in step with the share dialog, which talks to
    * its own endpoint rather than the conversation patch route. */
-  setShareMode: (convId: string, mode: Conversation['share_mode']) => void
   incrementUnread: (convId: string) => void
   markRead: (convId: string) => void
   markUnreadFrom: (convId: string, messageId: string) => Promise<void>
@@ -632,13 +631,6 @@ export const useChatStore = create<ChatState>()(
         // Non-fatal: without this the messages a run wrote simply go unlabelled.
         console.error('Failed to load runs:', err)
       }
-    },
-
-    setShareMode(convId, mode) {
-      set((s) => {
-        const c = s.conversations[convId]
-        if (c) c.share_mode = mode
-      })
     },
 
     touchConversation(convId) {

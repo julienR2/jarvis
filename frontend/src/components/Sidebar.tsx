@@ -8,7 +8,6 @@ import {
   Link2,
   Archive,
   AppWindow,
-  Earth,
   ChevronUp,
   ChevronDown,
   ChevronRight,
@@ -688,11 +687,6 @@ function ConvItem({
           {routineKindOf(conv) === 'webhook' && (
             <span title='Runs when its webhook is called' data-testid='routine-mark'>
               <Link2 size={11} className='text-text-muted' />
-            </span>
-          )}
-          {!!conv.share_mode && (
-            <span title={conv.share_mode === 'write' ? 'Shared — can reply' : 'Shared — read-only'}>
-              <Earth size={11} className='text-text-muted' />
             </span>
           )}
         </span>

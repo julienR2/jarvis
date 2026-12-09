@@ -7,18 +7,14 @@ import type { ConvRow } from './types.js'
 //
 // Apps used to be gated on the user's login JWT passed in the URL, which meant
 // the "open in new tab" link handed out a 30-day credential for the entire API,
-// and any valid token opened any app. A share token is scoped to one
+// and any valid token opened any app. An app token is scoped to one
 // conversation, carries no account rights, and can be rotated on its own to
 // revoke a link that has been shared too widely.
 //
 // It is still a bearer secret in a URL: anyone holding the link can load the
-// app. That is the intent of a share link — the point is that it can do nothing
-// else, and can be revoked without disturbing the user's session.
-
-/** Share tokens live in URLs people paste around; same entropy as app tokens. */
-export function generateShareToken(): string {
-  return randomBytes(24).toString('base64url')
-}
+// app. That is the intent of the app link, Jarvis's only share: the point is
+// that it can do nothing else, and can be revoked without disturbing the
+// user's session.
 
 export function generateAppToken(): string {
   return randomBytes(24).toString('base64url')

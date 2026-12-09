@@ -5,7 +5,7 @@ import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import ReactMarkdown from 'react-markdown'
 import rehypeRaw from 'rehype-raw'
 import remarkGfm from 'remark-gfm'
-import { Earth, Loader2, ArrowDown, EyeOff, FileText, Hash, Clock, Link2, Archive, MessageSquare, Minimize2, PanelRight } from 'lucide-react'
+import { Loader2, ArrowDown, EyeOff, FileText, Hash, Clock, Link2, Archive, MessageSquare, Minimize2, PanelRight } from 'lucide-react'
 import {
   api,
   APPS_ORIGIN,
@@ -80,27 +80,14 @@ interface ShareIntent {
   files?: File[]
 }
 
-/**
- * How a shared link renders this view.
- *
- * The shared page is this component, not a copy of it — so a change to chat
- * shows up there too. All a share does is drop the things that act on the
- * owner's instance (the conversation menu, model and effort, rename, delete)
- * and, for a read-only link, the composer.
- */
-export interface SharedMode {
-  readOnly: boolean
-}
-
 interface Props {
-  /** Overrides the route param — the shared route carries a token, not an id. */
+  /** Overrides the route param — a thread drawn in another chat's panel. */
   conversationId?: string
   /**
    * Drawn inside another chat's thread panel: no title bar (the panel has its
    * own), no side pane, no threads of its own, and the address bar isn't its.
    */
   embedded?: boolean
-  shared?: SharedMode
   initialMessage?: string | null
   onInitialMessageConsumed?: () => void
   initialFiles?: File[] | null
@@ -111,7 +98,6 @@ interface Props {
 
 export default function ChatView({
   conversationId: conversationIdProp,
-  shared,
   initialMessage,
   onInitialMessageConsumed,
   initialFiles,
@@ -167,7 +153,7 @@ export default function ChatView({
   // included; for an approval it is a reply instead of a yes.
   const composerAnswers = !!pending
 
-  // Share link for the conversation's app: a token scoped to this app alone,
+  // The app link, the only share: a token scoped to this app alone,
   // rotatable, and carrying none of the account rights the session JWT does.
   // Kept with the id it belongs to: across a chat switch the previous token
   // used to go out with the new chat's slug, the backend refused the pair and
@@ -209,12 +195,12 @@ export default function ChatView({
   // warm for a live session and skips it at its cap, so this is cheap to over-call.
   const lastWarm = useRef<{ id: string; at: number } | null>(null)
   const warm = useCallback(() => {
-    if (!conversationId || shared || conv?.is_private) return
+    if (!conversationId || conv?.is_private) return
     const last = lastWarm.current
     if (last && last.id === conversationId && Date.now() - last.at < 5 * 60_000) return
     lastWarm.current = { id: conversationId, at: Date.now() }
     api.warmConversation(conversationId, model, effort).catch(() => {})
-  }, [conversationId, shared, conv?.is_private, model, effort])
+  }, [conversationId, conv?.is_private, model, effort])
   const hasHistory = loaded && messages.length > 0
   useEffect(() => {
     if (hasHistory) warm()
@@ -233,7 +219,6 @@ export default function ChatView({
     }
     return labels
   }, [messages])
-  const shareMode = conv?.share_mode ?? null
   const sectionId = conv?.section_id ?? null
   const contextTokens = conv?.context_tokens ?? null
   const contextWindow = conv?.context_window ?? null
@@ -242,9 +227,9 @@ export default function ChatView({
   const showSkeleton = !loaded && messages.length === 0 && !outgoing
   const lastMessageId = messages[messages.length - 1]?.id
 
-  // Tabs (documents, links) are the owner's: not on a share link, and not in
-  // a thread shown inside another chat, which has no side pane of its own.
-  const withTabs = !shared && !embedded
+  // Tabs (documents, links): not in a thread shown inside another chat, which
+  // has no side pane of its own.
+  const withTabs = !embedded
   const { appRefreshKey, bumpApp } = useChatEvents(conversationId, { tabs: withTabs })
   const tabs = useChatTabs(withTabs ? conversationId : undefined)
   const [searchParams, setSearchParams] = useSearchParams()
@@ -868,7 +853,7 @@ export default function ChatView({
       window.__jarvisToast?.error("Couldn't mark it unread — try again.")
     }
   }, [conversationId])
-  const canMarkUnread = !shared && !embedded
+  const canMarkUnread = !embedded
   // A side chat from a passage: a selection's #, or the whole message's.
   // Beside its chat, a thread asks the chat: the new one is the chat's, a tab
   // of the same side pane.
@@ -882,7 +867,7 @@ export default function ChatView({
     if (embedded) openerRef.current?.openNew(conversationId, quote)
     else setNewThread({ convId: conversationId, quote })
   }, [conversationId, embedded])
-  const startThread = shared || !conversationId || (embedded && !opener) ? undefined : startThreadStable
+  const startThread = !conversationId || (embedded && !opener) ? undefined : startThreadStable
 
   function dismissUnread() {
     if (!conversationId) return
@@ -1064,7 +1049,7 @@ export default function ChatView({
   // level deep, so a thread has no threads of its own to list — and the
   // gesture a thread needs is "done with this", back to its chat.
   const isThread = !!conv?.parent_id
-  const archiveButton = !shared && !embedded && conversationId && isThread ? (
+  const archiveButton = !embedded && conversationId && isThread ? (
     <button
       type='button'
       onClick={handleArchive}
@@ -1078,14 +1063,13 @@ export default function ChatView({
   ) : null
   // A chat's threads are under it in the sidebar; its ⋯ menu starts one,
   // and reaches its routines and the threads put away.
-  const ownThreads = !isThread && !shared && !embedded && !!conversationId
+  const ownThreads = !isThread && !embedded && !!conversationId
   const routineCount = conv?.routine_count ?? 0
-  const titleActions = (conversationId && !shared) || layoutButton ? (
+  const titleActions = conversationId || layoutButton ? (
     <span className='flex items-center gap-2'>
-      {conversationId && !shared && (
+      {conversationId && (
         <>
           {routine && conv && <RoutineChip routine={routine} thread={conv} onChanged={reloadRoutine} defaultOpen={routineOpen} report={reportOf} />}{archiveButton}<RunsPill conversationId={conversationId} />
-          <ShareIcon shareMode={shareMode} />
           <ContextGauge tokens={contextTokens} windowTokens={contextWindow} />
           <ConversationMenu
             onArchive={handleArchive}
@@ -1213,13 +1197,11 @@ export default function ChatView({
 
           {/* Messages */}
           <div ref={paneRef} className='relative flex-1 min-h-0'>
-            {!shared?.readOnly && (
-              <SelectionReply
-                paneRef={paneRef}
-                onQuote={setQuote}
-                onThread={startThread}
-              />
-            )}
+            <SelectionReply
+              paneRef={paneRef}
+              onQuote={setQuote}
+              onThread={startThread}
+            />
             {/* Back to the latest messages, with what landed while reading up
                 there. Bottom-right like every messenger; quiet until needed. */}
             {awayFromBottom && (
@@ -1319,7 +1301,7 @@ export default function ChatView({
                     <LiveTurn conversationId={conversationId} />
                     {/* A text Jarvis wants approved before it goes out: in the
                         conversation, where it was asked, not on the composer. */}
-                    {pending && reviewOf(pending) && conversationId && !shared?.readOnly && (
+                    {pending && reviewOf(pending) && conversationId && (
                       <ReviewCard key={pending.request_id} conversationId={conversationId} question={pending} variant='chat' />
                     )}
                     {/* Parked is not thinking: the loader rests while he waits on you.
@@ -1332,7 +1314,7 @@ export default function ChatView({
           </div>
 
           {/* Put away: it says so, and how long it has left. Writing brings it back too. */}
-          {conv?.archived_at && !shared && (
+          {conv?.archived_at && (
             <div className='flex justify-center px-4 pb-1' data-testid='archived-banner'>
               <span className='inline-flex items-center gap-2 rounded-full border border-border bg-surface px-3 py-1 text-[12px] text-text-secondary'>
                 <Archive size={12} className='shrink-0 text-text-muted' />
@@ -1364,8 +1346,7 @@ export default function ChatView({
             </div>
           )}
 
-          {/* Input — absent on a read-only link, present on an editable one */}
-          {!shared?.readOnly && (
+          {/* Input */}
           <ChatInput
             // One per chat: what is recording or half-picked in one never
             // carries into the next. The draft itself lives in lib/drafts.
@@ -1378,7 +1359,7 @@ export default function ChatView({
             conversationId={conversationId}
             onTyping={warm}
             autoFocus={!showSkeleton && messages.length === 0}
-            question={!shared?.readOnly && pending ? pending : undefined}
+            question={pending ?? undefined}
             reviewInChat
             placeholder={embedded ? 'Write in the side chat…' : undefined}
             initialText={initialMessage || undefined}
@@ -1387,23 +1368,20 @@ export default function ChatView({
             quote={quote}
             onClearQuote={() => setQuote(null)}
             focusKey={composeFocus || undefined}
-            // A share link talks to the chat but doesn't choose what it runs
-            // on (the backend ignores its pick too).
-            model={shared ? undefined : model}
+            model={model}
             effort={effort}
             onModelChange={handleModelChange}
             onEffortChange={handleEffortChange}
             localOnly={!!conv?.is_private}
             // An empty chat can still become a routine: this one, fed on a
             // schedule or by a webhook.
-            onCreateRoutine={conv && !shared && !routine && messages.length === 0 && loaded
+            onCreateRoutine={conv && !routine && messages.length === 0 && loaded
               ? async (r) => {
                   await createRoutine(r, { chatId: conv.parent_id ?? conv.id, model, effort })
                 }
               : undefined}
             routineKind={routineAsked}
           />
-          )}
         </div>
 
         {/* Side pane: the app, documents, links and threads, as tabs */}
@@ -1720,15 +1698,6 @@ function ContextGauge({ tokens, windowTokens }: { tokens?: number | null; window
           strokeDashoffset={circumference * (1 - pct / 100)}
         />
       </svg>
-    </span>
-  )
-}
-
-function ShareIcon({ shareMode }: { shareMode: Conversation['share_mode'] }) {
-  if (!shareMode) return null
-  return (
-    <span className='flex items-center shrink-0' title={shareMode === 'write' ? 'Shared — can reply' : 'Shared — read-only'}>
-      <Earth size={14} className='text-text-muted' />
     </span>
   )
 }

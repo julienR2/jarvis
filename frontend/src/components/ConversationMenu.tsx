@@ -1,7 +1,6 @@
 import { useState, useRef, forwardRef, useImperativeHandle } from 'react'
-import { MoreHorizontal, Archive, Bell, BellOff, CircleDot, Sparkles, Pencil, FolderInput, RefreshCw, ExternalLink, Copy, KeyRound, Share2, Brain, Hash, Clock } from 'lucide-react'
+import { MoreHorizontal, Archive, Bell, BellOff, CircleDot, Sparkles, Pencil, FolderInput, RefreshCw, ExternalLink, Copy, KeyRound, Brain, Hash, Clock } from 'lucide-react'
 import Popover from './Popover'
-import ShareDialog from './ShareDialog'
 import DossierDialog from './DossierDialog'
 import { useChatStore } from '../stores/chatStore'
 
@@ -59,7 +58,6 @@ const ConversationMenu = forwardRef<ConversationMenuHandle, Props>(
     compact = false,
   }, ref) {
     const [open, setOpen] = useState(false)
-    const [sharing, setSharing] = useState(false)
     const btnRef = useRef<HTMLButtonElement>(null)
     // A dossier is a top-level chat's; a private one can't be (its memory is a file the agent reads).
     const dossierState = useChatStore((s) => {
@@ -189,24 +187,24 @@ const ConversationMenu = forwardRef<ConversationMenuHandle, Props>(
                           new URL(appUrl, window.location.origin).toString(),
                         )
                         setOpen(false)
-                        window.__jarvisToast?.success('Share link copied.')
+                        window.__jarvisToast?.success('App link copied. It opens the app alone, without the chat.')
                       }}
                       className='w-full flex items-center gap-2.5 px-2 py-1.5 text-sm text-text-secondary hover:bg-surface2 transition-colors rounded-lg'
                     >
                       <Copy size={14} />
-                      Copy share link
+                      Copy app link
                     </button>
                     <button
                       onClick={async () => {
                         // Anyone still holding the old link loses access, so
                         // make that consequence explicit before doing it.
                         if (!confirm(
-                          'Generate a new share link?\n\nThe current link will stop working for anyone you gave it to.',
+                          'Make a new app link?\n\nThe current link will stop working for anyone you gave it to.',
                         )) return
                         setOpen(false)
                         try {
                           await onRotateAppToken?.()
-                          window.__jarvisToast?.success('New share link generated. The old one no longer works.')
+                          window.__jarvisToast?.success('New app link made. The old one no longer works.')
                         } catch {
                           window.__jarvisToast?.error("Couldn't generate a new link.")
                         }
@@ -214,24 +212,12 @@ const ConversationMenu = forwardRef<ConversationMenuHandle, Props>(
                       className='w-full flex items-center gap-2.5 px-2 py-1.5 text-sm text-text-secondary hover:bg-surface2 transition-colors rounded-lg'
                     >
                       <KeyRound size={14} />
-                      New share link
+                      New link (the old one stops working)
                     </button>
                   </>
                 )}
                 <div className='h-px bg-border my-1' />
               </>
-            )}
-
-            {/* Sharing belongs to the chat's own title bar, not the sidebar's
-                short menu (the id is passed there for the delete dialog). */}
-            {conversationId && !compact && (
-              <button
-                onClick={() => { setOpen(false); setSharing(true) }}
-                className='w-full flex items-center gap-2.5 px-2 py-1.5 text-sm text-text-secondary hover:bg-surface2 transition-colors rounded-lg'
-              >
-                <Share2 size={14} />
-                Share conversation
-              </button>
             )}
 
             {conversationId && !compact && dossierState && (
@@ -276,12 +262,6 @@ const ConversationMenu = forwardRef<ConversationMenuHandle, Props>(
           <DossierDialog conversationId={conversationId} onClose={() => setDossierOpen(false)} />
         )}
 
-        {sharing && conversationId && (
-          <ShareDialog
-            conversationId={conversationId}
-            onClose={() => setSharing(false)}
-          />
-        )}
       </div>
     )
   },

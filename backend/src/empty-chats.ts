@@ -15,8 +15,8 @@ const EVERY_MS = 10 * 60 * 1000
  *
  * Opening a chat and walking away used to leave an "Untitled" row behind each
  * time. A chat only counts as empty when nothing points at it or lives in it:
- * no message, no routine posting there, no run, no app, no share link, no
- * question waiting, and no uploaded file (attached, then never sent). Anything
+ * no message, no routine posting there, no run, no app, no question
+ * waiting, and no uploaded file (attached, then never sent). Anything
  * else is somebody's, even with an empty transcript.
  */
 export function sweepEmptyChats(): string[] {
@@ -27,7 +27,7 @@ export function sweepEmptyChats(): string[] {
     .prepare(
       `SELECT c.id, c.app_path FROM conversations c
         WHERE c.updated_at < unixepoch() - @grace
-          AND c.app_path IS NULL AND c.share_token IS NULL AND c.pending_question IS NULL
+          AND c.app_path IS NULL AND c.pending_question IS NULL
           AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id)
           AND NOT EXISTS (SELECT 1 FROM conversations t WHERE t.parent_id = c.id)
           AND NOT EXISTS (SELECT 1 FROM crons WHERE thread_id = c.id OR conversation_id = c.id)

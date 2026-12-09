@@ -25,7 +25,7 @@ interface Props {
   toolbar?: boolean
   /** The chat the app belongs to: its answers go to the app's `jarvis.onMessage`. */
   conversationId?: string
-  /** Answers the app's `window.jarvis` calls. Absent where the bridge is not offered (a share link). */
+  /** Answers the app's `window.jarvis` calls. Absent where the bridge is not offered. */
   onCall?: (method: string, args: Record<string, unknown>) => Promise<unknown>
 }
 
@@ -65,7 +65,7 @@ export default function AppPreview({
   // happens to be named after its conversation — so every app created by name
   // (drive, scratchpad, morning-brief) got a 404 and rendered nothing. ChatView
   // already holds the correctly-keyed token, and sharing it also keeps the
-  // preview and the share link in step when the token is rotated.
+  // preview and the app link in step when the token is rotated.
   //
   // The iframe used to carry the session JWT, which an app can read out of its
   // own location.search. App HTML is written by the agent from web content, so

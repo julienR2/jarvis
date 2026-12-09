@@ -12,7 +12,7 @@
  * Once the sidebar has engaged it answers `jarvis:swipe-claim`, and the frame
  * stops scrolling along with the drag.
  *
- * Opened on its own (a share link in a tab) there is no parent and the script
+ * Opened on its own (the app link in a tab) there is no parent and the script
  * does nothing. All an app could do by faking these messages is open the
  * sidebar.
  */

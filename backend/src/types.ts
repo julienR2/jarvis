@@ -30,9 +30,6 @@ export interface ConvRow {
   last_read_at: number
   /** When a push last went out for this chat; Today ranks on it. */
   notified_at: number | null
-  /** Capability granted by the share link; null when the chat isn't shared. */
-  share_mode: 'read' | 'write' | null
-  share_token: string | null
   app_token: string | null
   /** JSON of a PendingQuestion while Jarvis waits on the person; else NULL. */
   pending_question: string | null

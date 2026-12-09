@@ -11,7 +11,6 @@ import { watchSecrets } from './secrets.js'
 import { resolveInside } from './safe-path.js'
 import { join } from 'path'
 import { extractRequestToken, applyApiKey, verifySession } from './request-auth.js'
-import { resolveShareToken } from './share-access.js'
 import { userForApiKey } from './api-keys.js'
 import { initDb, getDb } from './db.js'
 import { authRoutes } from './routes/auth.js'
@@ -42,7 +41,6 @@ import { connectorRoutes } from './routes/connectors.js'
 import { oneRoutes } from './routes/one.js'
 import { skillRoutes, internalSkillRoutes, commandRoutes } from './routes/skills.js'
 import { manifestRoutes } from './routes/manifest.js'
-import { sharedRoutes } from './routes/shared.js'
 import { browserRoutes } from './routes/browser.js'
 import { modelRoutes } from './routes/models.js'
 import { apiKeyRoutes } from './routes/api-keys.js'
@@ -131,42 +129,11 @@ app.addHook('onRequest', async (req, reply) => {
     await app.jwt.verify(token)
     return
   } catch {
-    /* not a session — an API key or a share link may still own this file */
+    /* not a session — an API key may still own this file */
   }
 
   if (userForApiKey(token)) return
-
-  // Uploads are stored under the conversation they belong to, so a share link
-  // can serve its own conversation's images without opening the whole store.
-  // Without this a shared chat would render every attachment as a broken image.
-  const share = resolveShareToken(token)
-  if (!share) return reply.code(404).send({ error: 'Not found' })
-
-  const rest = req.url.slice(prefix.length).split('?')[0]
-  const segments = rest.split('/').filter(Boolean).map((x) => {
-    try { return decodeURIComponent(x) } catch { return x }
-  })
-
-  if (segments.length > 1) {
-    if (segments[0] !== share.conv.id) {
-      return reply.code(404).send({ error: 'Not found' })
-    }
-    return
-  }
-
-  // Files predating per-conversation folders sit flat in the uploads root, so
-  // the path says nothing about who owns them. Fall back to asking whether this
-  // conversation actually references the file — otherwise sharing an older
-  // conversation would render every one of its images broken.
-  const file = segments[0]
-  if (!file) return reply.code(404).send({ error: 'Not found' })
-  const referenced = getDb()
-    .prepare(
-      `SELECT 1 FROM messages
-        WHERE conversation_id = ? AND metadata LIKE ? LIMIT 1`,
-    )
-    .get(share.conv.id, `%${file}%`)
-  if (!referenced) return reply.code(404).send({ error: 'Not found' })
+  return reply.code(404).send({ error: 'Not found' })
 })
 
 // ── Auth decorator ────────────────────────────────────────────────────────────
@@ -264,7 +231,6 @@ await app.register(oneRoutes, { prefix: '/api/one' })
 await app.register(skillRoutes, { prefix: '/api/skills' })
 await app.register(commandRoutes)
 await app.register(manifestRoutes, { prefix: '/api' })
-await app.register(sharedRoutes, { prefix: '/api/shared' })
 await app.register(browserRoutes)
 await app.register(modelRoutes)
 await app.register(apiKeyRoutes, { prefix: '/api/api-keys' })

@@ -86,6 +86,8 @@ export function seedFixtures(): void {
     // A webhook's own conversation, run from the share sheet: the shared file
     // is the person's message, the answer Jarvis's.
     reading: '00000000-0000-4000-8000-000000000021',
+    // The app link spec rotates this app's token: nothing else may open it.
+    linked: '00000000-0000-4000-8000-000000000022',
   }
 
   const now = Math.floor(Date.now() / 1000)
@@ -386,6 +388,10 @@ export function seedFixtures(): void {
     insConv.run(ID.bridge, '◫ Bridge app', t(76), t(75), projects.id, 'apps/fixture-bridge', randomBytes(18).toString('base64url'))
     insMsg.run(uuid(), ID.bridge, 'user', 'An app that talks to you.', null, null, null, t(76))
     insMsg.run(uuid(), ID.bridge, 'assistant', 'It is beside the chat.', null, null, null, t(75))
+    const linkedDir = join(config.workspaceDir, 'apps', 'fixture-linked')
+    mkdirSync(linkedDir, { recursive: true })
+    writeFileSync(join(linkedDir, 'index.html'), FIXTURE_BRIDGE_HTML)
+    insConv.run(ID.linked, '◫ Linked app', t(73), t(73), projects.id, 'apps/fixture-linked', randomBytes(18).toString('base64url'))
     db.prepare('INSERT INTO webhooks (id, name, token, prompt, conversation_id, enabled) VALUES (?, ?, ?, ?, ?, 1)')
       .run('00000000-0000-4000-8000-0000000000a3', 'bridge-hook', randomBytes(24).toString('base64url'), 'Handle the app payload.', ID.bridge)
 

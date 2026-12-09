@@ -3,11 +3,11 @@
  * chat it lives in, with no credential of its own.
  *
  * The app asks the page around it (postMessage); the Jarvis UI answers with
- * the owner's session, which never enters the frame. So a share link, opened
- * on its own in a tab, has no parent to ask and no bridge at all — nothing to
+ * the owner's session, which never enters the frame. So the app link (the only
+ * share), opened on its own in a tab, has no parent to ask and no bridge at all — nothing to
  * leak, which a webhook token written into the app's source could not say.
  *
- *   jarvis.available          inside Jarvis (false on a share link)
+ *   jarvis.available          inside Jarvis (false on the app link)
  *   jarvis.send(text)         post into the chat as the user; the chat answers
  *   jarvis.ask(prompt)        a one-off answer for the app, kept out of the chat
  *   jarvis.prefill({quote, text})  stage a message the user finishes and sends:

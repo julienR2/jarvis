@@ -4,7 +4,6 @@ import { useLaunchQueue } from './hooks/useLaunchQueue'
 import LoginPage from './pages/LoginPage'
 import OnboardingPage from './pages/OnboardingPage'
 import ChatPage from './pages/ChatPage'
-import SharedChatPage from './pages/SharedChatPage'
 
 function PrivateRoute({ children }: { children: React.ReactNode }) {
   const token = localStorage.getItem('token')
@@ -19,8 +18,6 @@ export default function App() {
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route path="/onboarding" element={<OnboardingPage />} />
-      {/* Public: the share token is the credential, so no PrivateRoute. */}
-      <Route path="/s/:token" element={<SharedChatPage />} />
       <Route
         path="/*"
         element={

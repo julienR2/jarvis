@@ -5,9 +5,8 @@ import { existsSync } from 'fs'
 import { basename, extname, resolve, sep } from 'path'
 import { getDb, uuid, normalizeEffort } from '../db.js'
 import { activeRuns, finishRun, getRun, runStatus, stopRunsFor } from '../runs.js'
-import { ownerOrShare, resolveShareToken } from '../share-access.js'
 import { appAcceptsShares } from '../app-archive.js'
-import { ensureAppToken, rotateAppToken, generateShareToken } from '../app-tokens.js'
+import { ensureAppToken, rotateAppToken } from '../app-tokens.js'
 import { UPLOADS_DIR, privatizeAttachments } from './uploads.js'
 import {
   sendMessage,
@@ -727,7 +726,7 @@ async function runMediaGeneration(
 // to the local server as OpenAI `messages`, and the answer streams back into the
 // same events and rows an agent turn produces — `delta` while it writes, one
 // assistant message with its `result` when done — so the chat, titles, unread
-// badges, pushes and share links treat it like any other.
+// badges and pushes treat it like any other.
 //
 // One turn at a time per conversation, queued: the server itself usually runs
 // one request at a time, and a second message mid-answer has nothing to steer.
@@ -1923,19 +1922,13 @@ export function resumeProcessMessage(
 
 /**
  * The model and effort a message asks for. Unset falls back to the model the
- * conversation last ran on. A share link can talk to the chat but not choose
- * what it runs on — that spends the owner's plan — so its picks are ignored.
+ * conversation last ran on.
  */
 function messageModel(
-  req: object,
   conv: ConvRow,
   model?: string,
   effort?: string,
 ): { model?: string; effort: EffortLevel } {
-  // Set by ownerOrShare on a share-link request (see share-access.ts).
-  if ((req as { share?: unknown }).share) {
-    return { model: conv.model ?? undefined, effort: normalizeEffort(conv.effort) }
-  }
   return { model: model || conv.model || undefined, effort: normalizeEffort(effort ?? conv.effort) }
 }
 
@@ -1957,12 +1950,6 @@ const THREAD_OF_SQL = `COALESCE(
 
 export async function conversationRoutes(app: FastifyInstance) {
   const auth = { onRequest: [app.authenticate] }
-
-  // Endpoints a share link may drive, so the shared view can be the real chat
-  // UI rather than a parallel implementation. Each is confined to the link's
-  // own conversation; see share-access.ts for the whole allowlist.
-  const sharedRead = { onRequest: [ownerOrShare(app, 'read')] }
-  const sharedWrite = { onRequest: [ownerOrShare(app, 'write')] }
 
   // ── CRUD ────────────────────────────────────────────────────────────────────
 
@@ -2034,7 +2021,7 @@ export async function conversationRoutes(app: FastifyInstance) {
       // Titled from its first exchange, like a new chat.
       title = UNTITLED
     }
-    let { model, effort } = messageModel(req, parent, body.model, body.effort)
+    let { model, effort } = messageModel(parent, body.model, body.effort)
     // A thread of a private chat is private too: it runs on the chat's local
     // model whatever the composer had selected, and forks no engine session —
     // the chat's old Claude one, if it had any, predates what made it private.
@@ -2082,7 +2069,7 @@ export async function conversationRoutes(app: FastifyInstance) {
   // catching up doesn't throw away the pages it scrolled back through.
   app.get<{ Params: { id: string }; Querystring: { limit?: string } }>(
     '/:id',
-    sharedRead,
+    auth,
     async (req, reply) => {
       // unread_count is read *before* the last_read_at reset below — it is what
       // the client needs to place the "unread messages" divider, and after the
@@ -2121,7 +2108,7 @@ export async function conversationRoutes(app: FastifyInstance) {
   app.get<{
     Params: { id: string }
     Querystring: { before?: string; limit?: string }
-  }>('/:id/messages', sharedRead, async (req, reply) => {
+  }>('/:id/messages', auth, async (req, reply) => {
     const exists = getDb()
       .prepare('SELECT 1 FROM conversations WHERE id = ?')
       .get(req.params.id)
@@ -2255,56 +2242,11 @@ export async function conversationRoutes(app: FastifyInstance) {
     return { ok: true }
   })
 
-  // ── Conversation sharing ───────────────────────────────────────────────────
+  // ── App link ─────────────────────────────────────────────────────────────
 
-  // GET /:id/share — current share state for this conversation.
-  app.get<{ Params: { id: string } }>('/:id/share', auth, async (req, reply) => {
-    const row = getDb()
-      .prepare('SELECT share_token, share_mode FROM conversations WHERE id = ?')
-      .get(req.params.id) as
-      | { share_token: string | null; share_mode: string | null }
-      | undefined
-    if (!row) return reply.code(404).send({ error: 'Not found' })
-    return { mode: row.share_mode, token: row.share_mode ? row.share_token : null }
-  })
-
-  // PUT /:id/share — enable, change mode, or disable ({ mode: null }).
-  app.put<{ Params: { id: string } }>('/:id/share', auth, async (req, reply) => {
-    const { mode, rotate } = (req.body ?? {}) as {
-      mode?: 'read' | 'write' | null
-      rotate?: boolean
-    }
-    if (mode !== null && mode !== 'read' && mode !== 'write') {
-      return reply.code(400).send({ error: 'mode must be "read", "write" or null' })
-    }
-
-    const row = getDb()
-      .prepare('SELECT share_token FROM conversations WHERE id = ?')
-      .get(req.params.id) as { share_token: string | null } | undefined
-    if (!row) return reply.code(404).send({ error: 'Not found' })
-
-    if (mode === null) {
-      // Disabling clears the token too: re-sharing later should not silently
-      // reactivate a link the owner believed they had revoked.
-      getDb()
-        .prepare(
-          'UPDATE conversations SET share_mode = NULL, share_token = NULL WHERE id = ?',
-        )
-        .run(req.params.id)
-      return { mode: null, token: null }
-    }
-
-    const token = rotate || !row.share_token ? generateShareToken() : row.share_token
-    getDb()
-      .prepare('UPDATE conversations SET share_mode = ?, share_token = ? WHERE id = ?')
-      .run(mode, token, req.params.id)
-    return { mode, token }
-  })
-
-  // ── App share link ─────────────────────────────────────────────────────────
-
-  // GET /:id/app-token — the conversation's share token, minted on first ask.
-  app.get<{ Params: { id: string } }>('/:id/app-token', sharedRead, async (req, reply) => {
+  // GET /:id/app-token — the app link's token, minted on first ask. The link
+  // is the only share: the app alone, on the apps origin, with no bridge.
+  app.get<{ Params: { id: string } }>('/:id/app-token', auth, async (req, reply) => {
     const token = ensureAppToken(req.params.id)
     if (!token) return reply.code(404).send({ error: 'Not found' })
     return { token }
@@ -2343,25 +2285,15 @@ export async function conversationRoutes(app: FastifyInstance) {
         await verifySession(req)
       } catch {
         // EventSource can't set headers, so the credential rides in the query.
-        // A share link is accepted here too — a shared conversation that never
-        // updated until reload would be a worse lie than not sharing at all —
-        // but only for the conversation that link belongs to.
         const token = req.query.token ?? null
-        const share = resolveShareToken(token)
-        if (share) {
-          if (share.conv.id !== id) {
-            return reply.code(403).send({ error: 'This link does not open that conversation' })
-          }
-        } else {
-          if (!token) return reply.code(401).send({ error: 'Unauthorized' })
-          // An API key streams too: following a turn is most of what a script
-          // does after posting a message, and polling would be the alternative.
-          if (!userForApiKey(token)) {
-            try {
-              app.jwt.verify(token)
-            } catch {
-              return reply.code(401).send({ error: 'Unauthorized' })
-            }
+        if (!token) return reply.code(401).send({ error: 'Unauthorized' })
+        // An API key streams too: following a turn is most of what a script
+        // does after posting a message, and polling would be the alternative.
+        if (!userForApiKey(token)) {
+          try {
+            app.jwt.verify(token)
+          } catch {
+            return reply.code(401).send({ error: 'Unauthorized' })
           }
         }
       }
@@ -2510,8 +2442,7 @@ export async function conversationRoutes(app: FastifyInstance) {
   // Called by the chat when it opens and when the person starts typing, so the
   // agent's process is up before the message arrives. Same model resolution as
   // a message; nothing for a conversation the engine would never run (private,
-  // local or media models). Owner only: a share link's visitors send through
-  // the owner's session and don't get to spawn processes by browsing.
+  // local or media models).
   app.post<{ Params: { id: string }; Body: { model?: string; effort?: string } }>(
     '/:id/warm',
     auth,
@@ -2522,7 +2453,7 @@ export async function conversationRoutes(app: FastifyInstance) {
         .get(id) as ConvRow | undefined
       if (!conv) return reply.code(404).send({ error: 'Not found' })
       if (isPrivateConversation(id)) return { state: 'skipped' }
-      const picked = messageModel(req, conv, req.body?.model, req.body?.effort)
+      const picked = messageModel(conv, req.body?.model, req.body?.effort)
       const model = resolveModel(picked.model)
       if (isLocalModel(model)) return { state: 'skipped' }
       try {
@@ -2545,7 +2476,7 @@ export async function conversationRoutes(app: FastifyInstance) {
 
   app.post<{ Params: { id: string } }>(
     '/:id/messages',
-    sharedWrite,
+    auth,
     async (req, reply) => {
       const { id } = req.params
       const { content, attachments, model, effort, reply_to } = req.body as {
@@ -2577,7 +2508,7 @@ export async function conversationRoutes(app: FastifyInstance) {
         content?.trim() || '',
         attachments || [],
         {
-          ...messageModel(req, conv, model, effort),
+          ...messageModel(conv, model, effort),
           replyTo,
         },
       )
@@ -2606,7 +2537,6 @@ export async function conversationRoutes(app: FastifyInstance) {
 
   // ── Answer a question / approve a tool call ────────────────────────────────
 
-  // Owner only: a share link can talk to the chat, not decide on its behalf.
   app.post<{ Params: { id: string } }>('/:id/answer', auth, async (req, reply) => {
     const conv = getDb()
       .prepare('SELECT id FROM conversations WHERE id = ?')
@@ -2621,7 +2551,7 @@ export async function conversationRoutes(app: FastifyInstance) {
 
   // ── Cancel ─────────────────────────────────────────────────────────────────
 
-  app.post<{ Params: { id: string } }>('/:id/cancel', sharedWrite, async (req) => {
+  app.post<{ Params: { id: string } }>('/:id/cancel', auth, async (req) => {
     await cancelConversation(req.params.id)
     return { ok: true }
   })
@@ -2757,7 +2687,7 @@ export async function conversationRoutes(app: FastifyInstance) {
     const userMsgId = processMessage(id, conv, content, attachments, {
       transcribed: true,
       replyTo: quoted,
-      ...messageModel(req, conv, req.query.model, req.query.effort),
+      ...messageModel(conv, req.query.model, req.query.effort),
     })
     return getMessageRow(userMsgId!)
   }

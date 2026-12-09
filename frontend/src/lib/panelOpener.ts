@@ -2,8 +2,8 @@ import { createContext, useContext } from 'react'
 
 /**
  * Opens a file beside the chat, as a tab of the side pane. Provided by the
- * chat view; absent where there is no side pane (a share link, a thread shown
- * inside another chat), and then file links simply open in a new browser tab.
+ * chat view; absent where there is no side pane (a thread shown inside
+ * another chat), and then file links simply open in a new browser tab.
  */
 export const PanelOpenerContext = createContext<((path: string) => void) | null>(null)
 export const usePanelOpener = () => useContext(PanelOpenerContext)

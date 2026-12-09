@@ -324,11 +324,9 @@ export function initDb(): void {
     )
   } catch { /* already exists */ }
 
-  // Migration: conversation sharing.
-  //
-  // share_mode is the capability the link grants: 'read' shows the transcript,
-  // 'write' also lets the visitor reply. NULL means not shared — the token is
-  // kept across a disable/enable cycle only if the owner doesn't rotate it.
+  // Unused: the chat share (/s/<token>) these held is gone — the app link
+  // (app_token) is the only share. The columns stay because dropping a column
+  // in SQLite isn't worth it; version 7 below cleared them.
   try {
     db.exec(`ALTER TABLE conversations ADD COLUMN share_token TEXT DEFAULT NULL`)
   } catch { /* already exists */ }
@@ -792,6 +790,12 @@ export function initDb(): void {
     const dropped = db.prepare(`DELETE FROM messages WHERE metadata LIKE '%"dossier_tidy"%'`).run().changes
     if (dropped) console.log(`[db] ${dropped} tidy-up card(s) dropped from dossier chats`)
     db.pragma('user_version = 6')
+  }
+  // Once: the chat share is gone, and with it every link already handed out.
+  // share_mode / share_token are unused from here on.
+  if (version() < 7) {
+    db.prepare('UPDATE conversations SET share_mode = NULL, share_token = NULL').run()
+    db.pragma('user_version = 7')
   }
 
   // Connectors — one row per connector holding its definition AND its values.

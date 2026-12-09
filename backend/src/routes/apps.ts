@@ -101,11 +101,11 @@ export async function appRoutes(app: FastifyInstance) {
     const filePath = slashIdx > 0 ? urlPath.slice(slashIdx + 1) : 'index.html'
 
     // Two ways in, deliberately different in scope:
-    //   - the conversation's own share token: opens this app and nothing else,
-    //     revocable by rotating it. This is what shared links carry.
+    //   - the conversation's own app token: opens this app and nothing else,
+    //     revocable by rotating it. This is what the app link carries.
     //   - a logged-in session JWT: the owner viewing their own app in the
-    //     preview pane, where minting a share link would be pointless friction.
-    // The share token is checked first so a shared link never depends on the
+    //     preview pane, where minting an app link would be pointless friction.
+    // The app token is checked first so the app link never depends on the
     // recipient happening to hold a session.
     const viaShareToken = !!conversationForAppToken(slug, token)
     if (!viaShareToken) {

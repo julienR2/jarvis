@@ -11,23 +11,6 @@ const BASE = API_BASE
 export const APPS_ORIGIN: string =
   import.meta.env.VITE_APPS_ORIGIN?.replace(/\/+$/, '') || ''
 
-/**
- * Credential used for a shared conversation, in place of the account session.
- *
- * A visitor on /s/:token has no account. Setting this lets the ordinary API
- * layer — and therefore the ordinary chat components — work unchanged for
- * them, with the backend confining the token to its one conversation.
- */
-let shareToken: string | null = null
-
-export function useShareCredential(token: string | null): void {
-  shareToken = token
-}
-
-export function isSharedSession(): boolean {
-  return shareToken !== null
-}
-
 /** A failed request, with the HTTP status that failed it. */
 export class ApiError extends Error {
   constructor(message: string, readonly status: number) {
@@ -55,7 +38,7 @@ export function safeNext(next: string | null): string {
 }
 
 function getToken(): string | null {
-  return shareToken ?? localStorage.getItem('token')
+  return localStorage.getItem('token')
 }
 
 function headers(hasBody: boolean): Record<string, string> {
@@ -67,11 +50,6 @@ function headers(hasBody: boolean): Record<string, string> {
 }
 
 function handleUnauthorized() {
-  // A visitor on a share link has no session to expire and no login to be sent
-  // to — a revoked or mistyped link should say so where they are, not bounce
-  // them to a sign-in page for an account they don't have.
-  if (shareToken !== null) return
-
   // Compared against the mounted path, not a bare '/login': under a sub-path
   // mount the login page is at '<base>/login', and treating it as "somewhere
   // else" turned a wrong password into a silent full reload of the form.
@@ -277,7 +255,7 @@ export const api = {
   warmConversation: (conversationId: string, model?: string, effort?: Effort) =>
     request<{ state: string }>('POST', `/conversations/${conversationId}/warm`, { model, effort }),
 
-  // App share link. The token is scoped to this conversation's app and carries
+  // The app link, the only share. The token is scoped to this conversation's app and carries
   // no account rights, unlike the session JWT these URLs used to embed.
   getAppToken: (conversationId: string) =>
     request<{ token: string }>('GET', `/conversations/${conversationId}/app-token`),
@@ -337,14 +315,6 @@ export const api = {
     }
     return res.text()
   },
-
-  // Conversation sharing (owner side).
-  getShare: (conversationId: string) =>
-    request<{ mode: 'read' | 'write' | null; token: string | null }>(
-      'GET', `/conversations/${conversationId}/share`),
-  setShare: (conversationId: string, mode: 'read' | 'write' | null, rotate = false) =>
-    request<{ mode: 'read' | 'write' | null; token: string | null }>(
-      'PUT', `/conversations/${conversationId}/share`, { mode, rotate }),
 
   cancelMessage: (conversationId: string) =>
     request<{ ok: boolean }>('POST', `/conversations/${conversationId}/cancel`),
@@ -624,21 +594,6 @@ export function withMediaToken(url?: string): string {
   return `${url}${url.includes('?') ? '&' : '?'}token=${encodeURIComponent(token)}`
 }
 
-// ── Shared conversations ──────────────────────────────────────────────────────
-
-export interface SharedConversationRef {
-  id: string
-  title: string
-  mode: 'read' | 'write'
-}
-
-/** Resolve a share link to the conversation it opens. Public, no session. */
-export async function resolveShare(token: string): Promise<SharedConversationRef> {
-  const res = await fetch(`${BASE}/shared/${encodeURIComponent(token)}`)
-  if (!res.ok) throw new Error('This link is no longer valid.')
-  return res.json()
-}
-
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 /** 'high' = the Think hard switch is on (--effort high); 'default' = no flag, the model decides. */
@@ -716,8 +671,6 @@ export interface Conversation {
   unread_count: number
   /** The count its app set as its badge (jarvis.setBadge); shown in place of unread_count. */
   app_badge?: number | null
-  /** Non-null while a share link is live — 'read' or 'write'. */
-  share_mode: 'read' | 'write' | null
   /** JSON of a PendingQuestion while Jarvis waits on you — see pendingQuestionOf. */
   pending_question?: string | null
   /** When you last read it (opening the chat, or "mark as read" on Today). */
