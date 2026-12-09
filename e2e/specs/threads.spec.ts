@@ -33,12 +33,11 @@ test.describe('threads', () => {
 
     await page.goto(`c/${SURF}`)
     await expect(page.getByText('Go now.')).toHaveCount(0)
-    await page.locator('[data-testid="threads-pill"]:visible').click()
-    const popover = page.getByTestId('threads-popover')
-    await expect(popover.getByTestId('thread-row').filter({ hasText: 'surf-watch' })).toHaveCount(0)
-    const row = popover.getByTestId('thread-row').filter({ hasText: 'Go now' })
-    await expect(row.getByText('1', { exact: true })).toBeVisible()
-    await row.getByRole('button', { name: /^Go now/ }).click()
+    // Its news, above the composer — the report's thread, not the routine.
+    const news = page.getByTestId('thread-news')
+    await expect(news).toContainText('Go now')
+    await expect(news).not.toContainText('surf-watch')
+    await news.click()
     await expect(page.getByText('Go now.')).toBeVisible()
   })
 
@@ -79,15 +78,22 @@ test.describe('threads', () => {
     await expect(page.getByText('Dropped to')).toBeVisible()
   })
 
-  test('a thread\'s bar has Archive where its chat has #: one click puts it away, back to the chat', async ({ page }) => {
+  test('a thread has no page of its own: its address opens its chat with it as a tab; archived from the sidebar, the tab closes', async ({ page }) => {
     const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.E2E_TOKEN}` }
     const chat = await (await page.request.post('api/conversations', { headers, data: { title: 'Archive home' } })).json() as { id: string }
     const thread = await (await page.request.post('api/conversations', { headers, data: { title: 'Done with this' } })).json() as { id: string }
     await page.request.patch(`api/conversations/${thread.id}`, { headers, data: { parent_id: chat.id } })
     await page.goto(`c/${thread.id}`)
-    const bar = page.getByRole('main')
-    await expect(bar.getByRole('button', { name: 'Archive this thread' }).first()).toBeVisible()
-    await bar.getByRole('button', { name: 'Archive this thread' }).first().click()
+    await expect(page).toHaveURL(new RegExp(`/c/${chat.id}\\?thread=${thread.id}`))
+    const tab = page.getByRole('tablist').getByRole('tab', { name: /Done with this/ })
+    await expect(tab).toHaveAttribute('aria-selected', 'true')
+
+    // Its row in the sidebar is the open one; archived from there, its tab goes.
+    const row = page.locator('aside').getByText('Done with this', { exact: true }).locator('xpath=ancestor::div[contains(@class,"group")][1]')
+    await row.hover()
+    await row.getByTitle('Conversation options').click()
+    await page.getByRole('button', { name: 'Archive', exact: true }).click()
+    await expect(tab).toHaveCount(0)
     await expect(page).toHaveURL(new RegExp(`/c/${chat.id}$`))
     const after = await (await page.request.get(`api/conversations/${thread.id}`, { headers })).json() as { archived_at: number | null }
     expect(after.archived_at).not.toBeNull()

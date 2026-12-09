@@ -22,7 +22,7 @@ test.describe('dossiers', () => {
     const row = page.getByText('Garden shed').first().locator('xpath=ancestor::div[contains(@class,"group")][1]')
     await expect(row.getByTestId('dossier-mark')).toBeVisible()
 
-    await page.getByRole('radio', { name: 'Both' }).click()
+    await page.getByRole('button', { name: 'Open the side panel' }).click()
     await expect(page.getByRole('tab', { name: /Memory/ })).toHaveAttribute('aria-selected', 'true')
     const memory = page.getByTestId('dossier-memory')
     await expect(memory.getByText('Build the garden shed before spring.')).toBeVisible()
@@ -31,7 +31,7 @@ test.describe('dossiers', () => {
 
   test('the memory is edited in place; History lists the change, and Undo takes it back', async ({ page }) => {
     await openConversation(page, 'House sale')
-    await page.getByRole('radio', { name: 'Both' }).click()
+    await page.getByRole('button', { name: 'Open the side panel' }).click()
     const memory = page.getByTestId('dossier-memory')
     await expect(memory.getByText('Offer accepted at 412,000 €')).toBeVisible()
 
@@ -55,7 +55,7 @@ test.describe('dossiers', () => {
 
   test('Tidy runs the tidy-up: nothing in the chat, one change under History, and one Undo takes it all back', async ({ page }) => {
     await openConversation(page, 'House sale')
-    await page.getByRole('radio', { name: 'Both' }).click()
+    await page.getByRole('button', { name: 'Open the side panel' }).click()
     const memory = page.getByTestId('dossier-memory')
     await expect(memory.getByText('Notary to send the draft deed')).toBeVisible()
 

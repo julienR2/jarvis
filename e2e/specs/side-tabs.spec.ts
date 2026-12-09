@@ -144,7 +144,7 @@ test.describe('tabs beside a chat', () => {
     // Morning brief is in Daily, whose spec is pinned to the topic: the pane
     // waits behind the toggle (the chat has nothing of its own beside it).
     await openConversation(page, 'Morning brief')
-    await page.getByRole('radio', { name: 'Both' }).first().click()
+    await page.getByRole('button', { name: 'Open the side panel' }).first().click()
     const pane = page.getByRole('tablist')
     const shared = pane.getByRole('tab', { name: /Daily spec/ })
     await expect(shared).toHaveAttribute('aria-selected', 'true')
@@ -191,7 +191,7 @@ test.describe('tabs beside a chat', () => {
     const main = page.getByRole('main')
     const composer = page.getByPlaceholder('How can I help you today?')
     // The app alone, the chat put away…
-    await main.getByRole('radio', { name: 'App', exact: true }).click()
+    await main.getByRole('button', { name: 'Expand the side panel' }).click()
     await expect(composer).toBeHidden()
     const app = await appFrame(page)
     await app.getByRole('button', { name: 'Prefill' }).click()
@@ -257,8 +257,8 @@ test.describe('tabs beside a chat', () => {
   })
 })
 
-test.describe('a thread beside the app alone', () => {
-  test('opens in a column of its own, the app kept; its composer in the window, its menu its own', async ({ page }) => {
+test.describe('a thread beside an app', () => {
+  test('is a tab like the app: expanded, it has the width; its composer in the window, its menu its own', async ({ page }) => {
     await signIn(page)
     const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.E2E_TOKEN}` }
     const all = (await (await page.request.get('api/conversations', { headers })).json()) as { id: string; title: string }[]
@@ -266,26 +266,30 @@ test.describe('a thread beside the app alone', () => {
     const thread = (await (await page.request.post('api/conversations', { headers, data: { title: 'Beside the app' } })).json()) as { id: string }
     await page.request.patch(`api/conversations/${thread.id}`, { headers, data: { parent_id: app.id } })
 
-    await page.goto(`c/${app.id}`)
+    await page.goto(`c/${app.id}?thread=${thread.id}`)
     const main = page.getByRole('main')
-    await main.getByRole('radio', { name: 'App', exact: true }).click()
+    const strip = page.getByRole('tablist')
+    await expect(strip.getByRole('tab', { name: /Beside the app/ })).toHaveAttribute('aria-selected', 'true')
+    await main.getByRole('button', { name: 'Expand the side panel' }).click()
     await expect(page.getByPlaceholder('How can I help you today?')).toBeHidden()
-    await page.locator('[data-testid="threads-pill"]:visible').click()
-    await page.getByTestId('threads-popover').getByTestId('thread-row').filter({ hasText: 'Beside the app' }).click()
-
-    const column = page.getByTestId('thread-column')
-    await expect(column).toBeVisible()
-    await expect(page.locator('iframe[title="App preview"]')).toBeVisible()
+    // The thread takes the pane, the app waits behind its tab.
+    const panel = page.getByTestId('thread-panel')
+    await expect(panel).toBeVisible()
+    await expect(page.locator('iframe[title="App preview"]')).toBeHidden()
     // The composer sits inside the window, not pushed below it by the title bar.
-    const composer = column.getByRole('textbox').last()
+    const composer = panel.getByRole('textbox').last()
     await expect(composer).toBeVisible()
     const box = await composer.boundingBox()
     expect(box!.y + box!.height).toBeLessThanOrEqual(page.viewportSize()!.height)
-    // Its ··· is the thread's: Archive there closes the column, the app stays.
-    await column.getByTestId('thread-menu').getByTitle('Conversation options').click()
-    await page.getByRole('button', { name: 'Archive', exact: true }).click()
-    await expect(column).toHaveCount(0)
+    // Picking another tab keeps the thread's.
+    await strip.getByRole('tab', { name: 'App', exact: true }).click()
     await expect(page.locator('iframe[title="App preview"]')).toBeVisible()
-    await main.getByRole('radio', { name: 'Both', exact: true }).click()
+    await strip.getByRole('tab', { name: /Beside the app/ }).click()
+    // Its ··· is the thread's: Archive there closes its tab, the app comes back.
+    await page.getByTestId('thread-menu').getByTitle('Conversation options').click()
+    await page.getByRole('button', { name: 'Archive', exact: true }).click()
+    await expect(strip.getByRole('tab', { name: /Beside the app/ })).toHaveCount(0)
+    await expect(page.locator('iframe[title="App preview"]')).toBeVisible()
+    await main.getByRole('button', { name: 'Show chat' }).click()
   })
 })

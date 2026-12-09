@@ -71,12 +71,12 @@ test.describe('routines', () => {
     await box.fill('Tidy up.')
     await box.press('Enter')
     // A chat now, named after it, which its runs report into; the routine
-    // itself is under Routines in its # list.
+    // itself is under Routines in its ⋯ menu.
     await expect(page).toHaveURL(/\/c\/[0-9a-f-]+$/)
     await expect(page.getByRole('heading', { name: 'e2e-nightly' }).first()).toBeAttached()
     await expect(page.getByTestId('routine-chip')).toHaveCount(0)
-    await page.locator('[data-testid="threads-pill"]:visible').click()
-    await page.getByTestId('threads-popover').getByTestId('threads-routines').click()
+    await page.getByRole('main').locator('[title="Conversation options"]:visible').first().click()
+    await page.getByTestId('menu-routines').click()
     await expect(page).toHaveURL(/\/routines\?conversation_id=/)
     const row = page.getByTestId('routine-row').filter({ hasText: 'e2e-nightly' })
     await expect(row).toContainText('weekdays at 03:00')
@@ -101,8 +101,8 @@ test.describe('routines', () => {
 
   test('a new thread can be a routine too: it hangs under the chat, a webhook with a thread per call', async ({ page }) => {
     await page.goto('c/00000000-0000-4000-8000-00000000000f')
-    await page.locator('[data-testid="threads-pill"]:visible').click()
-    await page.getByTestId('threads-popover').getByRole('button', { name: /New thread/ }).click()
+    await page.getByRole('main').locator('[title="Conversation options"]:visible').first().click()
+    await page.getByRole('button', { name: 'New thread', exact: true }).click()
     const panel = page.getByTestId('thread-panel')
     await panel.getByTestId('routine-pills').getByRole('button', { name: 'When called' }).click()
     const strip = panel.getByTestId('routine-strip')

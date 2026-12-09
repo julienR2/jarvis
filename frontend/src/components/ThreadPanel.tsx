@@ -17,8 +17,11 @@ export type ThreadPanelState =
 /**
  * A thread beside its chat, as Slack draws one: the chat stays where it is,
  * the thread opens as a tab of the side pane and, on a phone, over the whole
- * screen. The pane's tab strip names it and carries its actions (rename,
- * Done, open as a full chat), so the thread itself is only its messages.
+ * screen. A thread has no page of its own — its address opens its chat with
+ * it beside (ChatRoute) — and takes the same space as the chat's app or a
+ * document: expanded, it has the width. The pane's tab strip names it and
+ * carries its actions (rename, archive), so the thread itself is only its
+ * messages; what it links to opens in the same pane.
  *
  * A new thread isn't created until its first message is sent — opening the
  * panel and changing your mind leaves nothing behind. Sending forks the chat

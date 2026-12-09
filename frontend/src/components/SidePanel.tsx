@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { Brain, ExternalLink, FileText, FolderInput, FolderMinus, FolderOpen, Globe, Hash, LayoutGrid, Maximize2, Pin, RefreshCw, X, Clock, Link2 } from 'lucide-react'
+import { Archive, Brain, ExternalLink, FileText, FolderInput, FolderMinus, FolderOpen, Globe, Hash, LayoutGrid, Maximize2, PanelRightClose, Pin, Plus, RefreshCw, X, Clock, Link2 } from 'lucide-react'
 import { api, tabContentUrl, type ChatTab } from '../api'
 import { useChatStore } from '../stores/chatStore'
 import { useTabsStore } from '../stores/tabsStore'
@@ -9,8 +8,11 @@ import ConversationMenu from './ConversationMenu'
 import NameModal from './NameModal'
 import DossierMemory from './DossierMemory'
 
-/** What the side pane shows: the chat's app, one of its tabs, or a thread (`thread:<id>`, `thread:new`). */
+/** What the side pane shows: the chat's app, one of its tabs, a thread (`thread:<id>`, `thread:new`), or its archived threads. */
 export type PanelKey = 'app' | string
+
+/** The tab listing the chat's archived threads. */
+export const ARCHIVED_KEY = 'archived-threads'
 
 /** A thread open beside the chat. */
 export interface ThreadTab {
@@ -42,6 +44,13 @@ interface Props {
    * document adds the strip around the app instead of reloading it.
    */
   bare?: boolean
+  /** The chat's archived threads, open as a tab (from its ⋯ menu). */
+  archived?: { node: ReactNode; onClose: () => void }
+  /** "+" after the tabs: a new thread. */
+  onNewThread?: () => void
+  /** Beside the chat: the pane alone (expand), or put away. */
+  onExpand?: () => void
+  onHide?: () => void
 }
 
 /**
@@ -52,8 +61,7 @@ interface Props {
  * is in italics, as in an editor's preview tab; double-click or the pin keeps
  * it. A thread's tab is its title: double-click renames it.
  */
-export default function SidePanel({ conversationId, tabs, active, onActivate, app, topicId, threads = [], renderThread, onCloseThread, onThreadDone, bare }: Props) {
-  const navigate = useNavigate()
+export default function SidePanel({ conversationId, tabs, active, onActivate, app, topicId, threads = [], renderThread, onCloseThread, onThreadDone, bare, archived, onNewThread, onExpand, onHide }: Props) {
   const setTabs = useTabsStore((s) => s.setTabs)
   const bump = useTabsStore((s) => s.bump)
   const activeTab = tabs.find((t) => t.id === active)
@@ -77,8 +85,9 @@ export default function SidePanel({ conversationId, tabs, active, onActivate, ap
   const [visited, setVisited] = useState<string[]>([])
   if (activeThread && !visited.includes(activeThread.key)) setVisited([...visited, activeThread.key])
   const kept = threads.filter((t) => t.key === active || visited.includes(t.key))
-  const openUrl = activeThread ? undefined : activeTab ? (activeTab.kind === 'link' ? activeTab.target : tabContentUrl(activeTab)) : app?.url
-  const refresh = activeThread ? undefined : activeTab ? () => bump(activeTab.id) : app?.onRefresh
+  const onArchived = active === ARCHIVED_KEY && !!archived
+  const openUrl = onArchived ? undefined : activeThread ? undefined : activeTab ? (activeTab.kind === 'link' ? activeTab.target : tabContentUrl(activeTab)) : app?.url
+  const refresh = onArchived ? undefined : activeThread ? undefined : activeTab ? () => bump(activeTab.id) : app?.onRefresh
   const threadId = activeThread && activeThread.key !== 'thread:new' ? activeThread.key.slice('thread:'.length) : null
   const threadNotify = useChatStore((s) => (threadId ? s.conversations[threadId]?.notify : undefined))
   const [renaming, setRenaming] = useState(false)
@@ -115,7 +124,7 @@ export default function SidePanel({ conversationId, tabs, active, onActivate, ap
     for (const child of Array.from(el.children)) observer.observe(child)
     measure()
     return () => observer.disconnect()
-  }, [tabs.length, threads.length, !!app])
+  }, [tabs.length, threads.length, !!app, !!archived])
   useEffect(() => {
     reveal()
     measure()
@@ -168,7 +177,21 @@ export default function SidePanel({ conversationId, tabs, active, onActivate, ap
               onClose={onCloseThread ? () => onCloseThread(t.key) : undefined}
             />
           ))}
+          {archived && (
+            <TabButton
+              selected={active === ARCHIVED_KEY}
+              onSelect={() => onActivate(ARCHIVED_KEY)}
+              icon={<Archive size={13} />}
+              title='Archived threads'
+              onClose={archived.onClose}
+            />
+          )}
         </div>
+        {onNewThread && (
+          <button type='button' onClick={onNewThread} title='New thread' aria-label='New thread' data-testid='panel-new-thread' className={`${ACTION} shrink-0`}>
+            <Plus size={14} />
+          </button>
+        )}
         <div className='flex items-center gap-0.5 shrink-0'>
           {activeTab && !activeTab.topic && !activeTab.dossier && topicId && (
             <button onClick={() => shareWithTopic(activeTab)} title='Pin to the category — a tab in each of its chats' className={ACTION}>
@@ -190,11 +213,6 @@ export default function SidePanel({ conversationId, tabs, active, onActivate, ap
               <ExternalLink size={14} />
             </a>
           )}
-          {threadId && (
-            <button type='button' onClick={() => navigate(`/c/${threadId}`)} title='Open as a full chat' aria-label='Open as a full chat' className={ACTION}>
-              <Maximize2 size={14} />
-            </button>
-          )}
           {/* The thread's own settings — its notifications, not the chat's in the title bar. */}
           {threadId && onThreadDone && (
             <span data-testid='thread-menu' className='flex'>
@@ -206,6 +224,17 @@ export default function SidePanel({ conversationId, tabs, active, onActivate, ap
               onRename={() => setRenaming(true)}
             />
             </span>
+          )}
+          {(onExpand || onHide) && <span className='mx-1 h-4 w-px bg-border' />}
+          {onExpand && (
+            <button type='button' onClick={onExpand} title='Expand — the side panel alone' aria-label='Expand the side panel' className={ACTION}>
+              <Maximize2 size={14} />
+            </button>
+          )}
+          {onHide && (
+            <button type='button' onClick={onHide} title='Close the side panel' aria-label='Close the side panel' className={ACTION}>
+              <PanelRightClose size={14} />
+            </button>
           )}
           {renaming && activeThread && (
             <NameModal
@@ -223,6 +252,7 @@ export default function SidePanel({ conversationId, tabs, active, onActivate, ap
         {activeTab?.dossier && <DossierMemory conversationId={conversationId} dossierId={activeTab.dossier.id} />}
         {activeTab?.kind === 'doc' && !activeTab.dossier && <DocView key={activeTab.id} tab={activeTab} />}
         {activeTab?.kind === 'link' && <LinkView key={activeTab.id} tab={activeTab} />}
+        {onArchived && archived.node}
         {/* Kept out of sight rather than display:none, which would lose a
             thread's scroll position. */}
         {kept.map((t) => (

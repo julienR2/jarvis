@@ -143,17 +143,14 @@ test.describe('chat rendering', () => {
     await expect(page.getByTestId('routine-edit').getByLabel('Prompt')).toHaveValue('Write the morning brief.')
   })
 
-  test('the # list: the way to start a thread, and the chat\'s routines a link away — not rows to go through', async ({ page }) => {
+  test('the ⋯ menu: the way to start a thread, and the chat\'s routines a link away', async ({ page }) => {
     await openConversation(page, 'Morning brief')
     // Nothing about routines in the title bar while nothing runs.
     await expect(page.getByRole('main').getByTestId('runs-pill')).toHaveCount(0)
-    await page.locator('[data-testid="threads-pill"]:visible').click()
-    const popover = page.getByTestId('threads-popover')
-    await expect(popover.getByRole('button', { name: 'New thread', exact: true })).toBeVisible()
-    // A routine with nothing for you is no thread of the list…
-    await expect(popover.getByTestId('thread-row').filter({ hasText: 'morning-brief' })).toHaveCount(0)
-    // …it is one of the chat's routines.
-    await popover.getByTestId('threads-routines').click()
+    await page.getByRole('main').locator('[title="Conversation options"]:visible').first().click()
+    await expect(page.getByRole('button', { name: 'New thread', exact: true })).toBeVisible()
+    await expect(page.getByTestId('menu-routines')).toContainText('1')
+    await page.getByTestId('menu-routines').click()
     await expect(page).toHaveURL(/\/routines\?conversation_id=/)
     await expect(page.getByTestId('routine-row').filter({ hasText: 'morning-brief' })).toBeVisible()
   })
@@ -291,7 +288,7 @@ test.describe('chat rendering', () => {
     await expect(frame.getByTestId('fixture-app')).toBeVisible()
   })
 
-  test('app pane: Chat and App toggle each pane on desktop, and each chat keeps its own choice', async ({ page }) => {
+  test('app pane: closed, expanded and brought back as in Claude, and each chat keeps its own choice', async ({ page }) => {
     await openConversation(page, 'Fixture app')
     const main = page.getByRole('main')
     const app = page.locator('iframe[title="App preview"]')
@@ -299,20 +296,24 @@ test.describe('chat rendering', () => {
     await expect(app).toBeVisible()
     await expect(composer).toBeVisible()
 
-    // Both by default, the app under its own bar with refresh and open…
-    const previewBar = main.getByTitle('Refresh preview', { exact: true })
-    await expect(previewBar).toBeVisible()
-    await expect(main.getByRole('radio', { name: 'Both', exact: true })).toHaveAttribute('aria-checked', 'true')
-    // …the chat alone…
-    await main.getByRole('radio', { name: 'Chat', exact: true }).click()
+    // Both by default, the app a tab of the side pane, its bar with reload,
+    // a new thread, expand and close…
+    const appTab = main.getByRole('tab', { name: 'App' })
+    await expect(appTab).toBeVisible()
+    await expect(main.getByTestId('panel-new-thread')).toBeVisible()
+    // …closed: the chat alone, the way back at the end of its title bar…
+    await main.getByRole('button', { name: 'Close the side panel' }).click()
     await expect(app).toBeHidden()
     await expect(composer).toBeVisible()
-    // …and the app alone, with only the title bar, its actions in the ⋯
-    // menu, as on a phone.
-    await main.getByRole('radio', { name: 'App', exact: true }).click()
+    await main.getByRole('button', { name: 'Open the side panel' }).click()
+    await expect(app).toBeVisible()
+    // …and expanded: the app alone, with only the title bar (Show chat), its
+    // actions in the ⋯ menu, as on a phone.
+    await main.getByRole('button', { name: 'Expand the side panel' }).click()
     await expect(composer).toBeHidden()
     await expect(app).toBeVisible()
-    await expect(previewBar).toBeHidden()
+    await expect(appTab).toBeHidden()
+    await expect(main.getByRole('button', { name: 'Show chat' })).toBeVisible()
     await main.locator('[title="Conversation options"]:visible').click()
     await expect(page.getByRole('button', { name: 'Refresh preview' })).toBeVisible()
     await page.keyboard.press('Escape')
@@ -326,7 +327,7 @@ test.describe('chat rendering', () => {
     await expect(app).toBeVisible()
 
     // Leave the instance as found.
-    await main.getByRole('radio', { name: 'Both', exact: true }).click()
+    await main.getByRole('button', { name: 'Show chat' }).click()
     await expect(composer).toBeVisible()
   })
 
@@ -378,7 +379,7 @@ test.describe('chat rendering', () => {
     await page.goto('c/00000000-0000-4000-8000-000000000004')
     await expect(app).toBeVisible()
     await expect(composer).toBeHidden()
-    await page.getByRole('radio', { name: 'Chat', exact: true }).click()
+    await page.getByRole('button', { name: 'Show chat' }).click()
     await expect(composer).toBeVisible()
     await expect(app).toBeHidden()
 

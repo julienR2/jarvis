@@ -155,7 +155,8 @@ export default function Sidebar({
   // Sections in their own order, then the default group last — conversations
   // inside each stay sorted by most recent activity (the store's list order).
   // A conversation under another (a thread) is listed under it, not here.
-  const isOpen = (c: Conversation) => location.pathname === `/c/${c.id}`
+  const openThread = new URLSearchParams(location.search).get('thread')
+  const isOpen = (c: Conversation) => location.pathname === `/c/${c.id}` || openThread === c.id
   const byId = new Map(conversations.filter(Boolean).map((c) => [c.id, c]))
   const chats = conversations.filter((c) => c && !(c.parent_id && byId.has(c.parent_id)) && (!c.archived_at || isOpen(c)))
   const groups: { id: string; section: Section | null; convs: Conversation[] }[] = [
@@ -241,6 +242,7 @@ export default function Sidebar({
             canMoveUp={i > 0}
             canMoveDown={!!group.section && i < sections.length - 1}
             activePath={location.pathname}
+            activeThread={openThread}
             onNav={handleNav}
             onArchive={onArchive}
             onRename={onRename}
@@ -307,6 +309,7 @@ function SectionGroup({
   canMoveUp,
   canMoveDown,
   activePath,
+  activeThread,
   onNav,
   onArchive,
   onRename,
@@ -322,6 +325,8 @@ function SectionGroup({
   canMoveUp: boolean
   canMoveDown: boolean
   activePath: string
+  /** The thread open beside the chat (`?thread=`): threads live in their chat's side pane. */
+  activeThread?: string | null
   onNav: (path: string) => void
   onArchive: (id: string) => void
   onRename: (id: string, title: string) => void
@@ -341,7 +346,7 @@ function SectionGroup({
   const appCount = convs.reduce((n, c) => n + badgeParts(c).app, 0)
   // Collapsed groups still show the open conversation, so navigating into one
   // never makes it disappear.
-  const isActive = (id: string) => activePath === `/c/${id}`
+  const isActive = (id: string) => activePath === `/c/${id}` || activeThread === id
   const leadsToOpen = (id: string): boolean => isActive(id) || !!childrenOf.get(id)?.shown.some((t) => isActive(t.id))
   const visible = collapsed ? convs.filter((c) => leadsToOpen(c.id)) : convs
   // Under a chat, its threads — one level, however deep they sit (a thread of
@@ -355,7 +360,7 @@ function SectionGroup({
           conv={t}
           depth={1}
           active={isActive(t.id)}
-          onNav={() => onNav(`/c/${t.id}`)}
+          onNav={() => onNav(`/c/${chatId}?thread=${t.id}`)}
           onArchive={() => onArchive(t.id)}
           onRename={(title) => onRename(t.id, title)}
           onMove={(sectionId) => onMove(t.id, sectionId)}
@@ -428,6 +433,7 @@ function SectionGroup({
             conv={conv}
             active={activePath === `/c/${conv.id}`}
             onNav={() => onNav(`/c/${conv.id}`)}
+            onNewThread={conv.parent_id ? undefined : () => onNav(`/c/${conv.id}?thread=new`)}
             onArchive={() => onArchive(conv.id)}
             onRename={(title) => onRename(conv.id, title)}
             onMove={(sectionId) => onMove(conv.id, sectionId)}
@@ -568,6 +574,7 @@ function ConvItem({
   onArchive,
   onRename,
   onMove,
+  onNewThread,
   depth = 0,
   threads,
 }: {
@@ -581,6 +588,8 @@ function ConvItem({
   onArchive: () => void
   onRename: (title: string) => void
   onMove: (sectionId: string | null) => void
+  /** A side chat of it, opened beside it (`?thread=new`). Not on a thread: threads go one level deep. */
+  onNewThread?: () => void
 }) {
   const nested = depth > 0
   const menuRef = useRef<ConversationMenuHandle>(null)
@@ -696,7 +705,9 @@ function ConvItem({
           conversationId={conv.id}
           onArchive={onArchive}
           onRename={() => setRenaming(true)}
-          onMove={() => setMoving(true)}
+          // A thread lives in its chat: it has no category of its own.
+          onMove={nested ? undefined : () => setMoving(true)}
+          onNewThread={onNewThread}
           triggerClassName='hidden group-hover:flex'
           compact
         />

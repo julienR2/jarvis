@@ -5,7 +5,7 @@ import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import ReactMarkdown from 'react-markdown'
 import rehypeRaw from 'rehype-raw'
 import remarkGfm from 'remark-gfm'
-import { Earth, Loader2, ArrowDown, EyeOff, FileText, Hash, Clock, Link2, Archive, AppWindow, Columns2, MessageSquare, Brain } from 'lucide-react'
+import { Earth, Loader2, ArrowDown, EyeOff, FileText, Hash, Clock, Link2, Archive, MessageSquare, Minimize2, PanelRight } from 'lucide-react'
 import {
   api,
   APPS_ORIGIN,
@@ -24,10 +24,10 @@ import ChatInput, { type VoiceExtras } from './ChatInput'
 import { DEFAULT_EFFORT, modelName, useModelCatalogue } from './ModelSelector'
 import AppPreview from './AppPreview'
 import { legacyStorageFor } from '../lib/appStorageHandover'
-import SidePanel, { type PanelKey, type ThreadTab } from './SidePanel'
-import ThreadsPill from './ThreadsPill'
+import SidePanel, { ARCHIVED_KEY, type PanelKey, type ThreadTab } from './SidePanel'
+import ArchivedThreads from './ArchivedThreads'
 import { useChatTabs, useTabsStore } from '../stores/tabsStore'
-import { PanelOpenerContext } from '../lib/panelOpener'
+import { PanelOpenerContext, usePanelOpener } from '../lib/panelOpener'
 import ResizeHandle from './ResizeHandle'
 import { useIsDesktop } from '../hooks/useIsDesktop'
 import { ContentTitle } from './ContentLayout'
@@ -55,6 +55,8 @@ const APP_DEFAULT_PCT = 40
 const APP_MIN_PCT = 20
 const APP_MAX_PCT = 75
 const APP_PCT_KEY = 'app-pane-pct'
+/** The title bar's layout button: the side panel's toggle, or Show chat. */
+const TITLE_BUTTON = 'inline-flex items-center gap-1.5 rounded-lg px-1.5 py-1 text-[12px] text-text-muted transition-colors hover:bg-surface2 hover:text-text-primary'
 
 function readAppPct(): number {
   try {
@@ -256,6 +258,8 @@ export default function ChatView({
       !!c && (ownParent ? c.parent_id === ownParent && c.id !== conversationId : c.parent_id === conversationId)),
   ))
   const opener = useContext(ThreadOpenerContext)
+  // In a thread beside its chat, what it links to opens in that same side pane.
+  const parentPanelOpener = usePanelOpener()
 
   // Threads open beside the chat, as tabs of the side pane — kept per device
   // like the pane view. The one shown is in the address (`?thread=<id>`: it
@@ -275,7 +279,14 @@ export default function ChatView({
       waiter.resolve(null)
     }
   }, [newThread])
-  const openThreadId = embedded ? null : searchParams.get('thread')
+  // `?thread=new` (the sidebar's "New thread"): a new side chat, beside the chat.
+  const threadParam = embedded ? null : searchParams.get('thread')
+  const openThreadId = threadParam === 'new' ? null : threadParam
+  useEffect(() => {
+    if (threadParam !== 'new' || !conversationId) return
+    setNewThread({ convId: conversationId, quote: null })
+    setSearchParams((p) => { p.delete('thread'); return p }, { replace: true })
+  }, [threadParam, conversationId])
   const pendingNew = !!newThread && newThread.convId === conversationId
   const [savedThreadTabs, setSavedThreadTabs] = useState(() => ({ id: conversationId, ids: conversationId && !embedded ? readThreadTabs(conversationId) : [] }))
   if (savedThreadTabs.id !== conversationId) setSavedThreadTabs({ id: conversationId, ids: conversationId && !embedded ? readThreadTabs(conversationId) : [] })
@@ -299,11 +310,17 @@ export default function ChatView({
   const threadPanel: ThreadPanelState | null =
     pendingNew ? { kind: 'new', quote: newThread!.quote } : openThreadId ? { kind: 'open', id: openThreadId } : null
 
+  // Its archived threads, when opened from the ⋯ menu: a tab of the side
+  // pane, for this visit.
+  const [archivedFor, setArchivedFor] = useState<string | null>(null)
+  const archivedShown = !embedded && !!conversationId && archivedFor === conversationId
+  const archivedThreads = threads.filter((t) => !isActiveThread(t)).sort((a, b) => b.updated_at - a.updated_at)
+
   // The side pane: the chat's app, the tabs opened beside it, its open
   // threads. A topic's documents alone don't open it — they wait behind the
   // toggle.
-  const hasPanel = hasApp || tabs.length > 0 || threadTabs.length > 0
-  const ownsPanel = hasApp || tabs.some((t) => !t.topic && !t.dossier) || threadTabs.length > 0
+  const hasPanel = hasApp || tabs.length > 0 || threadTabs.length > 0 || archivedShown
+  const ownsPanel = hasApp || tabs.some((t) => !t.topic && !t.dossier) || threadTabs.length > 0 || archivedShown
   const isDesktop = useIsDesktop()
   // What this chat opens on: what it was last left showing on this device
   // (unset, the default) — unless something was just shared into its
@@ -420,7 +437,9 @@ export default function ChatView({
 
   // `?run=` — opened from a report or the routines page: bring that run into
   // view, paging back through older messages until it is loaded.
-  const focusRun = embedded ? null : searchParams.get('run')
+  // A thread's run (its address opened the chat, the thread beside it) is
+  // brought into view in the thread's tab, not looked for in the chat.
+  const focusRun = (embedded ? searchParams.get('thread') === conversationId : !searchParams.get('thread')) ? searchParams.get('run') : null
 
   function openThread(id: string | null) {
     // Leaving a thread read: what landed while it was open was seen there.
@@ -435,6 +454,25 @@ export default function ChatView({
       return p
     }, { replace: !id })
   }
+  // A thread opened by its address (the sidebar, a notification, a link) is
+  // a tab like any other: it stays when another tab is picked.
+  useEffect(() => {
+    if (openThreadId && !openTabIds.includes(openThreadId)) setOpenTabIds([...openTabIds, openThreadId])
+  }, [openThreadId, conversationId])
+  // A thread archived anywhere (its tab, the sidebar) closes its tab. Only
+  // the change counts: one opened from the archived list stays open.
+  const archivedIds = threads.filter((t) => !isActiveThread(t)).map((t) => t.id).join(',')
+  const seenArchived = useRef<{ id: string | undefined; ids: string[] } | null>(null)
+  useEffect(() => {
+    const ids = archivedIds ? archivedIds.split(',') : []
+    const before = seenArchived.current
+    seenArchived.current = { id: conversationId, ids }
+    if (!before || before.id !== conversationId) return
+    const newly = ids.filter((id) => !before.ids.includes(id))
+    if (!newly.length) return
+    setOpenTabIds(openTabIds.filter((id) => !newly.includes(id)))
+    if (openThreadId && newly.includes(openThreadId)) openThread(null)
+  }, [archivedIds, conversationId])
   // For the app's bridge, a stable callback reaching the latest openThread.
   const openThreadRef = useRef(openThread)
   openThreadRef.current = openThread
@@ -459,8 +497,8 @@ export default function ChatView({
   const appShown = sidePane === 'app' && view !== 'chat'
   const chatShown = sidePane !== 'app' || (isDesktop ? view !== 'app' : view === 'chat')
 
-  // Desktop: each button adds or removes its pane, but one always stays.
-  // Mobile: they pick the one pane shown.
+  // Desktop: the chat, both side by side, or the side pane alone. Mobile:
+  // the one pane shown.
   function setView(next: PaneView) {
     // Putting the pane away puts its thread away too, or it would hold it open.
     if (threadKey && next === 'chat') openThread(null)
@@ -481,29 +519,34 @@ export default function ChatView({
   const [activeTab, setActiveTab] = useState<{ id: string | undefined; key: PanelKey } | null>(null)
   const pickedKey = activeTab && activeTab.id === conversationId ? activeTab.key : null
   const docKey: PanelKey =
-    pickedKey && (pickedKey === 'app' ? hasApp : tabs.some((t) => t.id === pickedKey)) ? pickedKey
+    pickedKey && (pickedKey === 'app' ? hasApp : pickedKey === ARCHIVED_KEY ? archivedShown : tabs.some((t) => t.id === pickedKey)) ? pickedKey
     : hasApp ? 'app'
-    : [...tabs].reverse().find((t) => !t.topic && !t.dossier)?.id ?? tabs[tabs.length - 1]?.id ?? threadTabs[threadTabs.length - 1]?.key ?? 'app'
+    : [...tabs].reverse().find((t) => !t.topic && !t.dossier)?.id ?? tabs[tabs.length - 1]?.id ?? threadTabs[threadTabs.length - 1]?.key ?? (archivedShown ? ARCHIVED_KEY : 'app')
   const panelKey: PanelKey = threadKey ?? docKey
-  // The app alone on desktop, and a thread opened: the thread takes a column
-  // of its own on the right rather than the app's place — what is in the main
-  // area stays, and a thread is always beside it.
-  const threadBeside = isDesktop && !chatShown && !!threadKey && (hasApp || tabs.length > 0)
-  // The side pane holds the app and nothing else: drawn without its strip.
-  const bare = hasApp && tabs.length === 0 && (threadTabs.length === 0 || threadBeside)
+  // The side pane holds the app and nothing else, and isn't beside the chat:
+  // drawn without its strip. Beside the chat, the strip carries the way to a
+  // new thread and the pane's own buttons (expand, close). A thread takes the
+  // same space as the app or a document: a tab among them, expanded with them.
+  const bare = hasApp && tabs.length === 0 && !archivedShown && threadTabs.length === 0 && !(isDesktop && chatShown)
   const activate = (key: PanelKey) => {
     if (key.startsWith('thread:')) {
       if (key !== 'thread:new') openThread(key.slice('thread:'.length))
       return
     }
-    // Beside the app, the thread has its own column: picking a document leaves it open.
-    if (threadKey && !threadBeside) openThread(null)
+    if (threadKey) openThread(null)
     setActiveTab({ id: conversationId, key })
   }
 
   // Show the side pane for this visit, without making it the chat's saved choice.
   const revealPanel = () => {
     if (!appShown) setPane({ id: conversationId, view: isDesktop ? 'both' : 'app' })
+  }
+  const startEmptyThread = () => conversationId && setNewThread({ convId: conversationId, quote: null })
+  const openArchived = () => {
+    if (!conversationId) return
+    setArchivedFor(conversationId)
+    activate(ARCHIVED_KEY)
+    revealPanel()
   }
 
   // Jarvis opened a tab: bring it forward. On desktop the pane opens beside
@@ -991,39 +1034,31 @@ export default function ChatView({
     hideTimerRef.current = setTimeout(() => setShowFloating(false), 1200)
   }
 
-  // What the panel holds, as the switch names it.
-  // A dossier with nothing else beside it: its memory.
-  const memoryOnly = tabs.length > 0 && tabs.every((t) => t.dossier)
-  const panelLabel = hasApp ? 'App' : memoryOnly ? 'Memory' : tabs.length ? 'Docs' : 'Threads'
-  // Desktop: one of three layouts, exactly one selected — the chat, both side
-  // by side, or the panel alone. A phone has room for one pane: Chat | App.
-  const current: PaneView = chatShown && appShown ? 'both' : chatShown ? 'chat' : 'app'
-  const PanelIcon = hasApp ? AppWindow : memoryOnly ? Brain : tabs.length ? FileText : Hash
-  const paneOptions: { view: PaneView; label: string; hint: string; icon: React.ReactNode }[] = [
-    { view: 'chat', label: 'Chat', hint: 'The chat alone', icon: <MessageSquare size={14} /> },
-    ...(isDesktop ? [{ view: 'both' as const, label: 'Both', hint: `The chat and the ${panelLabel.toLowerCase()} side by side`, icon: <Columns2 size={14} /> }] : []),
-    { view: 'app', label: panelLabel, hint: `The ${panelLabel.toLowerCase()} alone`, icon: <PanelIcon size={14} /> },
-  ]
-  const paneToggle = (
-    <span role='radiogroup' aria-label='Layout' className='flex gap-0.5 bg-surface2 rounded-lg p-0.5 shrink-0'>
-      {paneOptions.map(({ view: v, label, hint, icon }) => {
-        const on = v === current
-        return (
-          <button
-            key={v}
-            role='radio'
-            aria-checked={on}
-            onClick={() => setView(v)}
-            aria-label={label}
-            title={hint}
-            className={`px-2 py-1 rounded-md transition-colors ${on ? 'bg-bg text-text-primary shadow-sm' : 'text-text-muted hover:text-text-primary'}`}
-          >
-            {icon}
-          </button>
-        )
-      })}
-    </span>
-  )
+  // The layout, as in Claude: beside the chat, the side pane has its own
+  // buttons (expand, close) at the end of its strip; put away, a button at
+  // the end of the title bar brings it back; alone, "Show chat" does. A
+  // phone has room for one pane: the button switches between the two.
+  const layoutButton = !hasPanel ? null
+    : isDesktop ? (
+      !chatShown ? (
+        <button type='button' onClick={() => setView('both')} aria-label='Show chat' title='Show the chat beside it' className={TITLE_BUTTON}>
+          <Minimize2 size={14} />
+          <span>Show chat</span>
+        </button>
+      ) : !appShown ? (
+        <button type='button' onClick={() => setView('both')} aria-label='Open the side panel' title='Open the side panel' className={TITLE_BUTTON}>
+          <PanelRight size={15} />
+        </button>
+      ) : null
+    ) : chatShown ? (
+      <button type='button' onClick={() => setView('app')} aria-label='Open the side panel' title='Open the side panel' className={TITLE_BUTTON}>
+        <PanelRight size={15} />
+      </button>
+    ) : (
+      <button type='button' onClick={() => setView('chat')} aria-label='Show chat' title='Back to the chat' className={TITLE_BUTTON}>
+        <MessageSquare size={14} />
+      </button>
+    )
 
   // In a thread, its place in the bar goes to closing it: threads go one
   // level deep, so a thread has no threads of its own to list — and the
@@ -1041,40 +1076,44 @@ export default function ChatView({
       <span className='hidden sm:inline'>Archive</span>
     </button>
   ) : null
-  // The way back to this chat's threads, whatever was said since.
-  const threadsPill = isThread ? archiveButton : !shared && !embedded && conversationId && (messages.length > 0 || threads.length > 0 || !!conv?.routine_count) ? (
-    <ThreadsPill
-      threads={threads}
-      chatId={conversationId}
-      routineCount={conv?.routine_count ?? 0}
-      activeId={openThreadId}
-      onOpen={openThread}
-      onNew={() => setNewThread({ convId: conversationId, quote: null })}
-      onArchive={(t, archived) => archiveThread(t.id, archived)}
-    />
-  ) : null
+  // A chat's threads are under it in the sidebar; its ⋯ menu starts one,
+  // and reaches its routines and the threads put away.
+  const ownThreads = !isThread && !shared && !embedded && !!conversationId
+  const routineCount = conv?.routine_count ?? 0
+  const titleActions = (conversationId && !shared) || layoutButton ? (
+    <span className='flex items-center gap-2'>
+      {conversationId && !shared && (
+        <>
+          {routine && conv && <RoutineChip routine={routine} thread={conv} onChanged={reloadRoutine} defaultOpen={routineOpen} report={reportOf} />}{archiveButton}<RunsPill conversationId={conversationId} />
+          <ShareIcon shareMode={shareMode} />
+          <ContextGauge tokens={contextTokens} windowTokens={contextWindow} />
+          <ConversationMenu
+            onArchive={handleArchive}
+            onRename={startRename}
+            notify={notify}
+            onNotifyChange={handleNotifyChange}
+            conversationId={conversationId}
+            onMove={() => setMoving(true)}
+            onNewThread={ownThreads ? startEmptyThread : undefined}
+            routines={ownThreads && routineCount ? { count: routineCount, onOpen: () => navigate(`/routines?conversation_id=${conversationId}`) } : undefined}
+            archivedThreads={ownThreads && archivedThreads.length ? { count: archivedThreads.length, onOpen: openArchived } : undefined}
+            onRefreshApp={hasApp ? bumpApp : undefined}
+            appUrl={hasApp ? appShareUrl : undefined}
+            onRotateAppToken={hasApp && conversationId ? async () => { const { token } = await api.rotateAppToken(conversationId); setAppShare({ id: conversationId, token }) } : undefined}
+          />
+        </>
+      )}
+      {layoutButton}
+    </span>
+  ) : undefined
   // A thread that answered while you were here: one tap away, above the composer.
   const threadNews = (isThread ? [] : threads)
     .filter((t) => t.unread_count > 0 && t.id !== openThreadId && isActiveThread(t))
     .sort((a, b) => b.updated_at - a.updated_at)
 
   const desktopTitle = (
-    <ContentTitle
-      action={conversationId && !shared ? (
-        <span className='flex items-center gap-2'>
-          {routine && conv && <RoutineChip routine={routine} thread={conv} onChanged={reloadRoutine} defaultOpen={routineOpen} report={reportOf} />}{threadsPill}<RunsPill conversationId={conversationId} />
-          <ShareIcon shareMode={shareMode} />
-          <ContextGauge tokens={contextTokens} windowTokens={contextWindow} />
-          <ConversationMenu onArchive={handleArchive} onRename={startRename} notify={notify} onNotifyChange={handleNotifyChange} conversationId={conversationId} onMove={() => setMoving(true)} onRefreshApp={hasApp ? bumpApp : undefined} appUrl={hasApp ? appShareUrl : undefined} onRotateAppToken={hasApp && conversationId ? async () => { const { token } = await api.rotateAppToken(conversationId); setAppShare({ id: conversationId, token }) } : undefined} />
-        </span>
-      ) : undefined}
-    >
-      {sidePane === 'app' ? (
-        <span className='flex items-center gap-3'>
-          <span className='truncate flex-1'>{title}</span>
-          {paneToggle}
-        </span>
-      ) : title}
+    <ContentTitle action={titleActions}>
+      {title}
     </ContentTitle>
   )
 
@@ -1100,7 +1139,7 @@ export default function ChatView({
 
   return (
     <ThreadOpenerContext.Provider value={ownOpener}>
-    <PanelOpenerContext.Provider value={withTabs && conversationId ? openFile : null}>
+    <PanelOpenerContext.Provider value={withTabs && conversationId ? openFile : embedded ? parentPanelOpener : null}>
     {renaming && createPortal(
       <div
         className='fixed inset-0 z-[300] flex items-center justify-center bg-black/40'
@@ -1152,20 +1191,8 @@ export default function ChatView({
           tabs never moves the page under the finger; the chat button is the way back. */}
       {title && !embedded && (
         <div className='md:hidden'>
-          <ContentTitle
-            action={conversationId && !shared ? (
-              <span className='flex items-center gap-2'>
-                {routine && conv && <RoutineChip routine={routine} thread={conv} onChanged={reloadRoutine} defaultOpen={routineOpen} report={reportOf} />}{threadsPill}<RunsPill conversationId={conversationId} />
-                <ShareIcon shareMode={shareMode} />
-                <ContextGauge tokens={contextTokens} windowTokens={contextWindow} />
-                <ConversationMenu onArchive={handleArchive} onRename={startRename} notify={notify} onNotifyChange={handleNotifyChange} conversationId={conversationId} onMove={() => setMoving(true)} onRefreshApp={hasApp ? bumpApp : undefined} appUrl={hasApp ? appShareUrl : undefined} onRotateAppToken={hasApp && conversationId ? async () => { const { token } = await api.rotateAppToken(conversationId); setAppShare({ id: conversationId, token }) } : undefined} />
-              </span>
-            ) : undefined}
-          >
-            <span className='flex items-center gap-3'>
-              <span className='truncate flex-1'>{title}</span>
-              {hasPanel && paneToggle}
-            </span>
+          <ContentTitle action={titleActions}>
+            {title}
           </ContentTitle>
         </div>
       )}
@@ -1182,6 +1209,12 @@ export default function ChatView({
         >
           {/* Desktop title — inside chat pane so preview gets full height */}
           {title && !embedded && <div className='hidden md:block'>{desktopTitle}</div>}
+          {/* A routine's thread in the side pane: its chip, the way to its settings and log. */}
+          {embedded && routine && conv && (
+            <div className='shrink-0 flex items-center px-3 py-1.5 border-b border-border'>
+              <RoutineChip routine={routine} thread={conv} onChanged={reloadRoutine} defaultOpen={routineOpen} report={reportOf} />
+            </div>
+          )}
 
 
           {/* Messages */}
@@ -1414,13 +1447,20 @@ export default function ChatView({
                 bare={bare}
                 conversationId={conversationId!}
                 tabs={tabs}
-                active={bare ? 'app' : threadBeside ? docKey : panelKey}
+                active={bare ? 'app' : panelKey}
                 onActivate={activate}
                 topicId={conv?.section_id ?? null}
-                threads={threadBeside ? [] : threadTabs}
+                threads={threadTabs}
                 onCloseThread={closeThreadTab}
                 onThreadDone={(id) => archiveThread(id, true)}
                 renderThread={renderThread}
+                archived={archivedShown ? {
+                  onClose: () => setArchivedFor(null),
+                  node: <ArchivedThreads threads={archivedThreads} onOpen={openThread} onRestore={(id) => archiveThread(id, false)} />,
+                } : undefined}
+                onNewThread={ownThreads ? startEmptyThread : undefined}
+                onExpand={isDesktop && chatShown ? () => setView('app') : undefined}
+                onHide={isDesktop && chatShown ? () => setView('chat') : undefined}
                 app={hasApp ? {
                   onRefresh: bumpApp,
                   url: appShareUrl,
@@ -1444,21 +1484,6 @@ export default function ChatView({
           </div>
         )}
 
-        {/* The app alone, and a thread beside it: a column of its own. */}
-        {threadBeside && (
-          <div className='flex flex-col h-full min-w-0 shrink-0 w-[40%] min-w-[340px] max-w-[640px] border-l border-border' data-testid='thread-column'>
-            <SidePanel
-              conversationId={conversationId!}
-              tabs={[]}
-              active={threadKey!}
-              onActivate={activate}
-              threads={threadTabs}
-              onCloseThread={closeThreadTab}
-              onThreadDone={(id) => archiveThread(id, true)}
-              renderThread={renderThread}
-            />
-          </div>
-        )}
       </div>
     </div>
     </PanelOpenerContext.Provider>

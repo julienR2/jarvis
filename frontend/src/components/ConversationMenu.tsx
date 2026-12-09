@@ -1,5 +1,5 @@
 import { useState, useRef, forwardRef, useImperativeHandle } from 'react'
-import { MoreHorizontal, Archive, Bell, BellOff, CircleDot, Sparkles, Pencil, FolderInput, RefreshCw, ExternalLink, Copy, KeyRound, Share2, Brain } from 'lucide-react'
+import { MoreHorizontal, Archive, Bell, BellOff, CircleDot, Sparkles, Pencil, FolderInput, RefreshCw, ExternalLink, Copy, KeyRound, Share2, Brain, Hash, Clock } from 'lucide-react'
 import Popover from './Popover'
 import ShareDialog from './ShareDialog'
 import DossierDialog from './DossierDialog'
@@ -26,6 +26,12 @@ interface Props {
   conversationId?: string
   /** Opens the parent's section picker — the menu itself stays dumb, like onRename. */
   onMove?: () => void
+  /** Starts a side chat of this chat, beside it. */
+  onNewThread?: () => void
+  /** The chat's routines, when it has some: their page, filtered to it. */
+  routines?: { count: number; onOpen: () => void }
+  /** Its archived threads, when it has some: a tab of the side pane. */
+  archivedThreads?: { count: number; onOpen: () => void }
   onRefreshApp?: () => void
   appUrl?: string
   onRotateAppToken?: () => Promise<void>
@@ -34,6 +40,8 @@ interface Props {
   /** Sidebar mode: only show ⋯ trigger and Edit/Delete in dropdown */
   compact?: boolean
 }
+
+const ITEM = 'w-full flex items-center gap-2.5 px-2 py-1.5 text-sm text-text-secondary hover:bg-surface2 transition-colors rounded-lg whitespace-nowrap'
 
 export interface ConversationMenuHandle {
   open(): void
@@ -45,6 +53,7 @@ const ConversationMenu = forwardRef<ConversationMenuHandle, Props>(
     notify = 'auto', onNotifyChange,
     conversationId,
     onMove,
+    onNewThread, routines, archivedThreads,
     onRefreshApp, appUrl, onRotateAppToken,
     triggerClassName = '',
     compact = false,
@@ -112,6 +121,44 @@ const ConversationMenu = forwardRef<ConversationMenuHandle, Props>(
                 </div>
 
                 <div className='h-px bg-border my-1' />
+              </>
+            )}
+
+            {/* The chat's threads: a new one; its routines and the ones put away. */}
+            {(onNewThread || routines || archivedThreads) && (
+              <>
+                {onNewThread && (
+                  <button
+                    onClick={() => { setOpen(false); onNewThread() }}
+                    className={ITEM}
+                  >
+                    <Hash size={14} />
+                    New thread
+                  </button>
+                )}
+                {!compact && routines && (
+                  <button
+                    onClick={() => { setOpen(false); routines.onOpen() }}
+                    data-testid='menu-routines'
+                    className={ITEM}
+                  >
+                    <Clock size={14} />
+                    <span className='flex-1 text-left'>Routines</span>
+                    <span className='text-[11px] text-text-muted tabular-nums'>{routines.count}</span>
+                  </button>
+                )}
+                {!compact && archivedThreads && (
+                  <button
+                    onClick={() => { setOpen(false); archivedThreads.onOpen() }}
+                    data-testid='menu-archived-threads'
+                    className={ITEM}
+                  >
+                    <Archive size={14} />
+                    <span className='flex-1 text-left'>Archived threads</span>
+                    <span className='text-[11px] text-text-muted tabular-nums'>{archivedThreads.count}</span>
+                  </button>
+                )}
+                {!compact && <div className='h-px bg-border my-1' />}
               </>
             )}
 

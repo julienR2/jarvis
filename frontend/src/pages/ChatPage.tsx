@@ -31,6 +31,20 @@ function ChatRoute(props: React.ComponentProps<typeof ChatView>) {
   const { id = '' } = useParams<{ id: string }>()
   const missing = useChatStore((s) => !!s.convsMissing[id])
   const navigate = useNavigate()
+  const location = useLocation()
+  // A thread lives in its chat's side pane, never on a page of its own:
+  // its address opens the chat at the top, the thread a tab beside it.
+  const home = useChatStore((s) => {
+    let c = s.conversations[id]
+    if (!c?.parent_id || !s.conversations[c.parent_id]) return null
+    while (c.parent_id && s.conversations[c.parent_id]) c = s.conversations[c.parent_id]
+    return c.id
+  })
+  if (home) {
+    const params = new URLSearchParams(location.search)
+    params.set('thread', id)
+    return <Navigate replace to={`/c/${home}?${params}`} />
+  }
   if (!missing) return <ChatView {...props} />
   return (
     <div className='flex flex-col h-full' data-testid='chat-not-found'>
