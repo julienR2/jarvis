@@ -62,3 +62,10 @@ e2e/results/
 
 # landing page build output
 site/_site/
+
+# Jarvis Launcher build output (android/)
+/android/.gradle/
+/android/build/
+/android/app/build/
+/android/local.properties
+/android/.kotlin/

@@ -41,6 +41,7 @@ import { connectorRoutes } from './routes/connectors.js'
 import { oneRoutes } from './routes/one.js'
 import { skillRoutes, internalSkillRoutes, commandRoutes } from './routes/skills.js'
 import { manifestRoutes } from './routes/manifest.js'
+import { launcherRoutes } from './routes/launcher.js'
 import { browserRoutes } from './routes/browser.js'
 import { modelRoutes } from './routes/models.js'
 import { apiKeyRoutes } from './routes/api-keys.js'
@@ -231,6 +232,7 @@ await app.register(oneRoutes, { prefix: '/api/one' })
 await app.register(skillRoutes, { prefix: '/api/skills' })
 await app.register(commandRoutes)
 await app.register(manifestRoutes, { prefix: '/api' })
+await app.register(launcherRoutes, { prefix: '/api/launcher' })
 await app.register(browserRoutes)
 await app.register(modelRoutes)
 await app.register(apiKeyRoutes, { prefix: '/api/api-keys' })

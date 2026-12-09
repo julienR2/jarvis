@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- "Jarvis": the web app's own icon (frontend/public/icons), inside the mask's safe zone. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/jarvis_icon_bg" />
+    <foreground>
+        <inset android:drawable="@drawable/jarvis_art" android:inset="14%" />
+    </foreground>
+</adaptive-icon>

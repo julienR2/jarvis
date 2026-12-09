@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Photos taken for the page's file input. -->
+    <cache-path name="camera" path="camera/" />
+    <!-- A downloaded update, handed to the package installer. -->
+    <cache-path name="updates" path="updates/" />
+</paths>

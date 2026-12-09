@@ -16,6 +16,8 @@ services:
   # And the mount points the engine nests inside its read-only mounts: Docker
   # cannot create a directory inside a read-only bind, so a fresh clone without
   # them would leave the engine unable to start. Runs once and exits.
+  # Also hands the deploy tool what `deploy --android` writes: the gradle cache
+  # volume and the launcher's signing directory on the host (see deploy).
   setup:
     image: alpine:3
     command: >
@@ -24,12 +26,15 @@ services:
       /repo/e2e/node_modules &&
       chown -R 1000:1000 /agent/data /agent/workspace /e2e-deploy /engine-deploy &&
       chown 1000:1000 /repo/engine/node_modules /repo/backend/node_modules
-      /repo/frontend/node_modules /repo/e2e/node_modules"
+      /repo/frontend/node_modules /repo/e2e/node_modules /android-gradle /android-signing &&
+      chmod 700 /android-signing"
     volumes:
       - ./agent:/agent
       - ./:/repo
       - deploy-e2e-node-modules:/e2e-deploy
       - deploy-engine-node-modules:/engine-deploy
+      - android-gradle:/android-gradle
+      - ${JARVIS_ANDROID_SIGNING:-${HOME}/.config/jarvis-launcher}:/android-signing
     restart: 'no'
 
   # No container_name anywhere: Compose prefixes containers with the project
@@ -148,8 +153,13 @@ services:
   #   - no .env: deploy.sh reads the one secret it needs from secrets.json.
   # The backend's and frontend's node_modules are shared read-only: the agent
   # has them read-only too, and only their own services write them.
+  # For --android (the launcher APK, docs/launcher.md): the toolchain volume,
+  # read-only, filled by the android-toolchain service below; a gradle cache
+  # only this container mounts; and the APK's signing key, on the host outside
+  # the repo (JARVIS_ANDROID_SIGNING, default ~/.config/jarvis-launcher), which
+  # no other service mounts.
   #
-  #   docker compose run --rm deploy [--dry-run] [--fast] [--engine] [--all]
+  #   docker compose run --rm deploy [--dry-run] [--fast] [--engine] [--android] [--all]
   deploy:
     profiles: [ tools ]
     build: ./engine
@@ -161,8 +171,13 @@ services:
       - frontend-node-modules:/jarvis/frontend/node_modules:ro
       - deploy-engine-node-modules:/jarvis/engine/node_modules
       - deploy-e2e-node-modules:/jarvis/e2e/node_modules
+      - android-toolchain:/opt/android:ro
+      - android-gradle:/opt/android-gradle
+      - ${JARVIS_ANDROID_SIGNING:-${HOME}/.config/jarvis-launcher}:/android-signing
     environment:
       PATH: /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+      # Only to name it in messages; the key itself is at /android-signing.
+      ANDROID_SIGNING_HOST_DIR: ${JARVIS_ANDROID_SIGNING:-${HOME}/.config/jarvis-launcher}
       BACKEND_URL: http://backend:3005
       ENGINE_URL: http://engine:3010
       TZ: ${TZ:-UTC}
@@ -172,6 +187,18 @@ services:
     depends_on:
       setup:
         condition: service_completed_successfully
+    restart: 'no'
+
+  # Fills the android-toolchain volume (JDK, Android SDK, Gradle) that
+  # `deploy --android` builds with. A tool, run once from the host and again
+  # when android/toolchain/Dockerfile changes (deploy says so):
+  #
+  #   docker compose build android-toolchain && docker compose run --rm android-toolchain
+  android-toolchain:
+    profiles: [ tools ]
+    build: ./android/toolchain
+    volumes:
+      - android-toolchain:/out
     restart: 'no'
 
   frontend:
@@ -327,3 +354,6 @@ volumes:
   # own are writable by the agent, so deploy never loads them.
   deploy-e2e-node-modules:
   deploy-engine-node-modules:
+  # The launcher's build tools, and the libraries gradle fetches: deploy only.
+  android-toolchain:
+  android-gradle:

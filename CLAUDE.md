@@ -19,11 +19,14 @@ which refuses the built-in ones. See the comment on the engine service in
 **Deploying** happens from the host only, after review and commit:
 
 ```bash
-docker compose run --rm deploy [--dry-run] [--fast] [--engine] [--all]
+docker compose run --rm deploy [--dry-run] [--fast] [--engine] [--android] [--all]
 ```
 
 It typechecks, runs the e2e suite, builds the frontend into `dist/`, and restarts
-the backend (and, with `--engine`, the engine). The agent cannot run it. It
+the backend (and, with `--engine`, the engine). `--android` also builds and
+publishes the Jarvis Launcher APK (`android/`, see `docs/launcher.md`), from a
+toolchain volume only `deploy` mounts, signed with a key kept on the host
+outside the repo. The agent cannot run it. It
 installs the engine's dependencies into its own volume, and runs with a fixed
 `PATH` and no `.env` — keep it that way: nothing it executes may come from a
 path the agent can write.

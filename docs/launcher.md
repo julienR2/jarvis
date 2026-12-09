@@ -1,6 +1,7 @@
 # Jarvis launcher — design
 
-Status: **shaping**, December 2026. Nothing built yet.
+Status: **step 1 being built**, December 2026 (`android/`). See *Built* below for
+what exists and the decisions taken while building it.
 
 An Android home screen with Jarvis built in. Phone apps and Jarvis apps sit
 side by side, and Jarvis is one tap away from anywhere. It replaces the
@@ -106,6 +107,35 @@ Known constraints:
   signed with **the same key**. The key stays on the host, out of the agent's
   reach like the other deploy secrets. Losing it means uninstalling and losing
   the layout.
+- How it is built, concretely:
+  - The toolchain (JDK 17, Android SDK 35, Gradle) is the image
+    `android/toolchain/Dockerfile`. The deploy container has no Docker, so the
+    image's only job is to copy itself into the `android-toolchain` volume,
+    which `deploy` mounts read-only. Once, and again when that Dockerfile
+    changes (deploy says so): `docker compose build android-toolchain &&
+    docker compose run --rm android-toolchain`. Gradle's downloads go to the
+    `android-gradle` volume, which only `deploy` mounts. x86_64 hosts only
+    (Google ships aapt2 for linux-x86_64).
+  - `docker compose run --rm deploy --android` runs the unit tests, builds a
+    signed release APK, and publishes it with `version.json` into
+    `agent/data/launcher/` (hidden from the agent like the rest of
+    `agent/data`). An ordinary deploy never builds; it only notes when
+    `android/` changed since the published APK.
+  - The **versionCode** is the commit count of the last commit that touched
+    `android/`: it only grows on `main`, and rebuilding the same native code
+    gives the same number, so phones aren't offered a non-update. The
+    versionName is `1.0.<versionCode>`.
+  - **The signing key** lives on the host, outside the repo:
+    `~/.config/jarvis-launcher/release.p12` and its `keystore.properties`
+    (override the directory with `JARVIS_ANDROID_SIGNING`). Only the `setup`
+    step (to create it for uid 1000) and `deploy` mount it. The first
+    `--android` build creates it and says so. **Back it up.**
+  - The instance serves, without a login (the APK holds no secret):
+    `<instance>/api/launcher/jarvis-launcher.apk` and
+    `<instance>/api/launcher/version.json` (`versionCode`, `versionName`,
+    `sha256`, `size`, plus `apps_origin`, the one thing the native side needs
+    that only the build knows: where app links point). First install: open
+    the APK's address in the phone's browser.
 - Most changes don't need a new APK at all: the chat, threads, apps and the
   later app view are web pages, and they update with a normal deploy. An APK
   update is only for the native part (home, drawer, bar).

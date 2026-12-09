@@ -12,10 +12,14 @@
 #             back). This is also how a `claude` CLI bump lands — it ships in the
 #             Agent SDK, pinned in engine/package.json, installed on the engine's start.
 #   Dockerfile / compose / frontend deps   reported for the host to run
+#   android   the Jarvis Launcher APK (docs/launcher.md), only with --android:
+#             unit tests, a signed release build, then the APK and its version
+#             file into agent/data/launcher, which the instance serves. Without
+#             the flag a deploy only says when android/ changed since that APK.
 #
 # Run it FROM THE HOST, never from inside Jarvis:
 #
-#   docker compose run --rm deploy [--fast] [--dry-run] [--allow-dirty] [--engine] [--all]
+#   docker compose run --rm deploy [--fast] [--dry-run] [--allow-dirty] [--engine] [--android] [--all]
 #
 # The `deploy` service mounts the whole repo, data included, and is not running
 # otherwise. The agent cannot start it: its container has no Docker, and it
@@ -25,15 +29,16 @@ set -euo pipefail
 
 REPO=/jarvis
 MARKER="$REPO/agent/data/deployed.json"
-FAST=0 DRY=0 ALLOW_DIRTY=0 ENGINE_OK=0 FORCE_ALL=0
+FAST=0 DRY=0 ALLOW_DIRTY=0 ENGINE_OK=0 ANDROID=0 FORCE_ALL=0
 for a in "$@"; do
   case "$a" in
     --fast) FAST=1 ;;            # skip the e2e run
     --dry-run) DRY=1 ;;          # decide and report, change nothing
     --allow-dirty) ALLOW_DIRTY=1 ;;  # deploy uncommitted work (records HEAD anyway)
     --engine) ENGINE_OK=1 ;;     # allowed to restart the engine
+    --android) ANDROID=1 ;;      # build and publish the launcher APK
     --all) FORCE_ALL=1 ;;        # ignore the marker, treat everything as changed
-    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
     *) echo "unknown flag: $a" >&2; exit 2 ;;
   esac
 done
@@ -104,12 +109,25 @@ if [ "$FE" = 1 ] && [ -d "$REPO/frontend/dist" ] && ! { [ -w "$REPO/frontend/dis
   FE=0; FE_BLOCKED=1
 fi
 
+# ── the launcher APK ────────────────────────────────────────────────────────
+# Built only when asked: it takes minutes, and most changes are web pages the
+# APK just shows. The last commit that touched android/ is what an APK is "of":
+# its commit count is the versionCode, so a rebuild of the same native code is
+# not offered to phones as an update.
+APK_DIR="$REPO/agent/data/launcher"
+ANDROID_HEAD=$(git log -1 --format=%H -- android/ 2>/dev/null || true)
+APK_COMMIT=$(python3 -c "import json;print(json.load(open('$APK_DIR/version.json'))['commit'])" 2>/dev/null || true)
+ANDROID_DIRTY=$(printf '%s\n' "$DIRTY_FILES" | grep -c '^android/' || true)
+if [ "$ANDROID" = 0 ] && [ -n "$APK_COMMIT" ] && { [ "$ANDROID_HEAD" != "$APK_COMMIT" ] || [ "$ANDROID_DIRTY" -gt 0 ]; }; then
+  NOTES+=("android/ changed since the launcher APK was built ($(git rev-parse --short "$APK_COMMIT" 2>/dev/null || echo "$APK_COMMIT")) — deploy --android builds a new one")
+fi
+
 echo "deploy $SHORT$( [ "$DIRTY" -gt 0 ] && echo " (+$DIRTY uncommitted)")"
 [ -n "$LAST" ] && echo "· since $(git rev-parse --short "$LAST" 2>/dev/null || echo "$LAST"): $(printf '%s\n' "$CHANGED" | grep -c . || echo 0) file(s)"
-echo "· plan: frontend=$FE backend=$BE engine=$EN host=${#HOST[@]}"
+echo "· plan: frontend=$FE backend=$BE engine=$EN android=$ANDROID host=${#HOST[@]}"
 for n in "${NOTES[@]:-}"; do [ -n "$n" ] && echo "! note: $n"; done
 
-if [ "$FE" = 0 ] && [ "$BE" = 0 ] && [ "$EN" = 0 ] && [ "${#HOST[@]}" = 0 ]; then
+if [ "$FE" = 0 ] && [ "$BE" = 0 ] && [ "$EN" = 0 ] && [ "$ANDROID" = 0 ] && [ "${#HOST[@]}" = 0 ]; then
   echo "✓ nothing to deploy"
   [ "$DRY" = 1 ] || python3 - "$MARKER" "$HEAD" "$DIRTY" <<'PY'
 import json,sys,time
@@ -129,6 +147,54 @@ if [ "$EN" = 1 ]; then
 fi
 if [ "$EN" = 1 ] && [ -x "$REPO/engine/node_modules/.bin/tsc" ]; then
   echo "· typecheck engine"; "$REPO/engine/node_modules/.bin/tsc" --noEmit -p "$REPO/engine" >/dev/null || { echo "✗ engine typecheck failed"; "$REPO/engine/node_modules/.bin/tsc" --noEmit -p "$REPO/engine" 2>&1 | tail -15; exit 1; }
+fi
+if [ "$ANDROID" = 1 ]; then
+  # Everything it runs comes from the android-toolchain volume (read-only here,
+  # filled by its own image) and the gradle cache volume, which only this
+  # container mounts — never from a path the agent can write. Signed with the
+  # one release key, kept on the host outside the repo (ANDROID_SIGNING_HOST_DIR):
+  # every APK must carry the same key, or a phone refuses it as an update.
+  TC=/opt/android
+  if [ ! -x "$TC/jdk/bin/java" ] || ! cmp -s "$REPO/android/toolchain/Dockerfile" "$TC/Dockerfile"; then
+    echo "✗ the Android toolchain is $([ -x "$TC/jdk/bin/java" ] && echo "out of date" || echo "not installed") — on the host:"
+    echo "    docker compose build android-toolchain && docker compose run --rm android-toolchain"
+    echo "  then rerun with --android"
+    exit 1
+  fi
+  [ -n "$ANDROID_HEAD" ] || { echo "✗ android/ has no commit yet — commit it first"; exit 1; }
+  SIGN=/android-signing
+  [ -d "$SIGN" ] && [ -w "$SIGN" ] || { echo "✗ $SIGN is not writable — on the host: docker compose up -d (its setup step creates ${ANDROID_SIGNING_HOST_DIR:-the signing dir} for uid 1000)"; exit 1; }
+  if [ ! -f "$SIGN/release.p12" ]; then
+    # Made once, then kept: losing it means uninstalling the launcher (and its
+    # layout) before a new key's APK will install.
+    PASS=$(python3 -c "import secrets;print(secrets.token_urlsafe(32))")
+    "$TC/jdk/bin/keytool" -genkeypair -keystore "$SIGN/release.p12" -storetype PKCS12 \
+      -storepass "$PASS" -keypass "$PASS" -alias jarvis-launcher -keyalg RSA -keysize 4096 \
+      -validity 36500 -dname "CN=Jarvis Launcher" >/dev/null 2>&1 || { echo "✗ keytool failed"; exit 1; }
+    printf 'storeFile=%s\npassword=%s\nalias=jarvis-launcher\n' "$SIGN/release.p12" "$PASS" > "$SIGN/keystore.properties"
+    chmod 600 "$SIGN/release.p12" "$SIGN/keystore.properties"
+    echo "! made the launcher's signing key: ${ANDROID_SIGNING_HOST_DIR:-$SIGN}/release.p12 on the host — back it up; every future APK must be signed with it"
+  fi
+  VCODE=$(git rev-list --count "$ANDROID_HEAD")
+  VNAME="1.0.$VCODE$([ "$ANDROID_DIRTY" -gt 0 ] && echo "-dirty")"
+  echo "· building the launcher APK $VNAME (android/ at $(git rev-parse --short "$ANDROID_HEAD"))"
+  set +e
+  env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    JAVA_HOME="$TC/jdk" ANDROID_HOME="$TC/sdk" GRADLE_USER_HOME=/opt/android-gradle HOME=/opt/android-gradle \
+    "$TC/gradle/bin/gradle" -p "$REPO/android" --no-daemon --console=plain -q \
+      -Pjarvis.versionCode="$VCODE" -Pjarvis.versionName="$VNAME" -Pjarvis.signing="$SIGN/keystore.properties" \
+      testReleaseUnitTest assembleRelease > /tmp/deploy-android.log 2>&1
+  GRADLE_RC=$?
+  set -e
+  if [ "$GRADLE_RC" != 0 ]; then
+    echo "✗ launcher build failed — nothing deployed. Details:"
+    grep -E "^e: |FAILED|error:|What went wrong" -A3 /tmp/deploy-android.log | head -30
+    echo "  full log: /tmp/deploy-android.log"
+    exit 1
+  fi
+  APK="$REPO/android/app/build/outputs/apk/release/app-release.apk"
+  [ -f "$APK" ] || { echo "✗ the build produced no APK"; exit 1; }
+  echo "✓ launcher APK built and unit-tested ($(( $(stat -c %s "$APK") / 1024 )) KB)"
 fi
 if [ "$FAST" = 0 ]; then
   # UI checks against a throwaway stack run.sh starts for the occasion: the same
@@ -155,6 +221,23 @@ fi
 [ "$DRY" = 1 ] && { echo "· dry run — stopping here"; for h in "${HOST[@]:-}"; do [ -n "$h" ] && echo "  host: $h"; done; exit 0; }
 
 DONE=()
+if [ "$ANDROID" = 1 ]; then
+  # The APK first, the version file last, each by a same-directory rename: a
+  # phone never reads a version that points at an APK not yet in place.
+  mkdir -p "$APK_DIR"
+  cp "$APK" "$APK_DIR/.jarvis-launcher.apk.tmp" && mv -f "$APK_DIR/.jarvis-launcher.apk.tmp" "$APK_DIR/jarvis-launcher.apk"
+  python3 - "$APK_DIR" "$VCODE" "$VNAME" "$ANDROID_HEAD" <<'PY'
+import hashlib,json,os,sys,time
+d,code,name,commit=sys.argv[1:]
+apk=os.path.join(d,'jarvis-launcher.apk')
+sha=hashlib.sha256(open(apk,'rb').read()).hexdigest()
+tmp=os.path.join(d,'.version.json.tmp')
+json.dump({"versionCode":int(code),"versionName":name,"commit":commit,"sha256":sha,"size":os.path.getsize(apk),"built_at":int(time.time())},open(tmp,'w'))
+os.replace(tmp,os.path.join(d,'version.json'))
+PY
+  DONE+=(android)
+  echo "✓ launcher $VNAME published — <instance>/api/launcher/jarvis-launcher.apk; phones offer the update on their next check"
+fi
 if [ "$BE" = 1 ] || [ "$EN" = 1 ]; then
   [ -n "$INTERNAL_SECRET" ] || { echo "✗ no internal secret (agent/data/secrets.json unreadable?)"; exit 1; }
 fi

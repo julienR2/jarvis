@@ -1,0 +1,44 @@
+package app.jarvis.launcher
+
+import android.content.Context
+import app.jarvis.launcher.core.HomeLayout
+
+/** What the launcher keeps on the phone: the instance, its login, the cached app list, the layout. */
+class Store(context: Context) {
+    private val p = context.applicationContext.getSharedPreferences("jarvis", Context.MODE_PRIVATE)
+
+    /** The instance's address, normalized (core.Urls). Null until the first run asked for it. */
+    var instance: String?
+        get() = p.getString("instance", null)
+        set(v) {
+            val e = p.edit().putString("instance", v)
+            // Another instance: another login, other apps.
+            if (v != instance) e.remove("token").remove("apps").remove("appsOrigin")
+            e.apply()
+        }
+
+    /**
+     * The owner's session token, read from the page's localStorage once they
+     * have logged in inside the WebView: the native side calls the same API
+     * the sidebar does, with the same login.
+     */
+    var token: String?
+        get() = p.getString("token", null)
+        set(v) = p.edit().putString("token", v).apply()
+
+    var appsCache: String?
+        get() = p.getString("apps", null)
+        set(v) = p.edit().putString("apps", v).apply()
+
+    var appsOrigin: String?
+        get() = p.getString("appsOrigin", null)
+        set(v) = p.edit().putString("appsOrigin", v).apply()
+
+    var layout: HomeLayout?
+        get() = HomeLayout.decode(p.getString("layout", null))
+        set(v) = p.edit().putString("layout", v?.encode()).apply()
+
+    var lastUpdateCheck: Long
+        get() = p.getLong("lastUpdateCheck", 0)
+        set(v) = p.edit().putLong("lastUpdateCheck", v).apply()
+}
