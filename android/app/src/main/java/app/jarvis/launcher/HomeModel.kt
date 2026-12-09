@@ -1,0 +1,178 @@
+package app.jarvis.launcher
+
+import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
+import app.jarvis.launcher.core.HomeLayout
+import app.jarvis.launcher.core.ItemKey
+import app.jarvis.launcher.core.JarvisApp
+import app.jarvis.launcher.core.JarvisApps
+import app.jarvis.launcher.core.ServedVersion
+import app.jarvis.launcher.core.Urls
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** Something on the home screen, the dock or in the drawer. */
+sealed interface Entry {
+    val key: String
+    val name: String
+}
+
+data class PhoneEntry(val app: PhoneApp) : Entry {
+    override val key get() = app.key
+    override val name get() = app.name
+}
+
+data class JarvisEntry(val app: JarvisApp) : Entry {
+    override val key get() = app.key
+    override val name get() = app.name
+}
+
+/**
+ * The home screen's state. Jarvis owns the content (which apps, their names,
+ * emoji and counts), the phone owns the layout (docs/launcher.md, principle 3).
+ * Everything here works from the cache when Jarvis doesn't answer.
+ */
+class HomeModel(context: Context, private val scope: CoroutineScope) {
+    private val store = Store(context)
+    val phone = PhoneApps(context)
+
+    var instance by mutableStateOf(store.instance)
+        private set
+    var jarvisApps by mutableStateOf(JarvisApps.fromCache(store.appsCache))
+        private set
+    var phoneApps by mutableStateOf<List<PhoneApp>>(emptyList())
+        private set
+    var layout by mutableStateOf(store.layout ?: HomeLayout())
+        private set
+    /** null until the first answer (or failure) since the launcher started. */
+    var reachable by mutableStateOf<Boolean?>(null)
+        private set
+    /** Jarvis answered, but not to this phone's login: it has to sign in, in the WebView. */
+    var signedOut by mutableStateOf(store.token == null)
+        private set
+    var update by mutableStateOf<ServedVersion?>(null)
+        private set
+
+    private var jarvisJob: Job? = null
+
+    private fun api() = instance?.let { JarvisApi(it, store.token) }
+
+    fun useInstance(url: String) {
+        if (url != store.instance) {
+            store.instance = url
+            jarvisApps = emptyList()
+            // Another instance's apps have no meaning here.
+            editLayout { l -> l.retain { !ItemKey.isJarvis(it) } }
+        }
+        instance = url
+        signedOut = store.token == null
+        reachable = null
+    }
+
+    /** The WebView's page has a (new) login, or lost it. */
+    fun onToken(token: String?) {
+        if (token == store.token) return
+        store.token = token
+        signedOut = token == null
+        if (token != null) refreshJarvis()
+    }
+
+    fun entry(key: String): Entry? =
+        if (ItemKey.isJarvis(key)) jarvisApps.firstOrNull { it.key == key }?.let(::JarvisEntry)
+        else phoneApps.firstOrNull { it.key == key }?.let(::PhoneEntry)
+
+    fun icon(app: PhoneApp): ImageBitmap? = phone.icon(app)
+
+    fun editLayout(change: (HomeLayout) -> HomeLayout) {
+        val next = change(layout)
+        if (next != layout) {
+            layout = next
+            store.layout = next
+        }
+    }
+
+    /** Each time the home screen is shown. */
+    fun refreshJarvis(done: (Boolean) -> Unit = {}) {
+        val api = api() ?: return done(false)
+        jarvisJob?.cancel()
+        jarvisJob = scope.launch {
+            when (val r = api.conversations()) {
+                is ApiResult.Ok -> {
+                    val apps = try { JarvisApps.fromConversations(r.body) } catch (_: Exception) { null }
+                    reachable = true
+                    if (apps != null) {
+                        signedOut = false
+                        jarvisApps = apps
+                        store.appsCache = JarvisApps.toCache(apps)
+                        val ids = apps.map { it.key }.toSet()
+                        editLayout { l -> l.retain { !ItemKey.isJarvis(it) || it in ids } }
+                    }
+                    done(true)
+                }
+                ApiResult.SignedOut -> {
+                    // No token yet counts as signed out without asking the server anything.
+                    signedOut = true
+                    if (store.token != null) reachable = true
+                    done(true)
+                }
+                is ApiResult.Unreachable -> {
+                    reachable = false
+                    done(false)
+                }
+                is ApiResult.Failed -> {
+                    reachable = true
+                    done(true)
+                }
+            }
+        }
+    }
+
+    fun refreshPhone() {
+        scope.launch {
+            val apps = withContext(Dispatchers.Default) { phone.load() }
+            phoneApps = apps
+            if (store.layout == null) {
+                // First run: the phone's own dialer, messages, mail, browser and camera in the dock.
+                val dock = withContext(Dispatchers.Default) { phone.defaultDock(apps) }
+                layout = HomeLayout(dock = dock)
+                store.layout = layout
+            } else if (apps.isNotEmpty()) {
+                val keys = apps.map { it.key }.toSet()
+                editLayout { l -> l.retain { ItemKey.isJarvis(it) || it in keys } }
+            }
+        }
+    }
+
+    /** The served version, compared with this APK's. [force]: at start; otherwise once a day. */
+    fun checkUpdate(force: Boolean) {
+        val api = api() ?: return
+        val now = System.currentTimeMillis()
+        if (!force && !ServedVersion.due(store.lastUpdateCheck, now)) return
+        scope.launch {
+            val r = api.version()
+            if (r !is ApiResult.Ok) return@launch
+            store.lastUpdateCheck = now
+            val v = ServedVersion.parse(r.body, instance ?: return@launch) ?: return@launch
+            store.appsOrigin = v.appsOrigin
+            update = v.takeIf { it.isNewerThan(BuildConfig.VERSION_CODE) }
+        }
+    }
+
+    /** "Copy app link": the link Jarvis's own menu copies, minted with the owner's login. */
+    suspend fun appLink(app: JarvisApp): String? {
+        val api = api() ?: return null
+        val base = instance ?: return null
+        if (store.appsOrigin == null) {
+            (api.version() as? ApiResult.Ok)?.let { ServedVersion.parse(it.body, base)?.let { v -> store.appsOrigin = v.appsOrigin } }
+        }
+        val r = api.appToken(app.id) as? ApiResult.Ok ?: return null
+        val token = JarvisApps.parseAppToken(r.body) ?: return null
+        return Urls.appLink(base, store.appsOrigin, app.appPath, token)
+    }
+}

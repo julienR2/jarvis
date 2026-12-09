@@ -40,7 +40,7 @@ is not in this repo, because it uses real examples.
 | Adding / removing | Long-press in the drawer → *Add to home*, or drag up. Long-press on home → *Remove from home* |
 | Drawer | Swipe up. All phone apps, plus every Jarvis app, listed automatically. One search over both; nothing found → Enter asks Jarvis |
 | Long-press, Jarvis app | Open app · Open its chat · New thread… · Copy app link · Remove from home |
-| Long-press, phone app | App info · Uninstall · Ask Jarvis about it… |
+| Long-press, phone app | App info · Uninstall · Ask Jarvis about it… · Remove from home |
 | Opening a Jarvis app | v1: Jarvis's existing chat page for it, in the launcher's WebView. Later: the **app view**, with the app full screen and its chat and threads in a pull-up sheet, as a separate page only the launcher uses |
 | Offline | The grid, dock and drawer always work (native). Jarvis shows "unreachable". Queued messages come later |
 | Jarvis bar | Sends to a **new chat** each time, like starting one in Jarvis. The Jarvis icon at its left opens the full Jarvis |
@@ -139,6 +139,51 @@ Known constraints:
 - Most changes don't need a new APK at all: the chat, threads, apps and the
   later app view are web pages, and they update with a normal deploy. An APK
   update is only for the native part (home, drawer, bar).
+
+## Built: step 1 (December 2026)
+
+What `android/` does now, and what was decided while building it that the
+table above didn't say.
+
+**Pieces**
+
+- *Jarvis Launcher* (`LauncherActivity`): MAIN + LAUNCHER and HOME + DEFAULT,
+  so it is an app until chosen as the default home. The wallpaper shows
+  through; grid of 4 columns, the bar, the 5-slot dock.
+- *Jarvis* (`JarvisActivity`): the full Jarvis, its own task in Recents,
+  selectable by the power-button double-press. Both show **the same WebView**
+  (`web/WebHost.kt`), created once per process on a `MutableContextWrapper`
+  re-pointed at whichever activity shows it.
+- The overlay over the home screen is that WebView, full screen (an app's
+  chat, ✳) or as a sheet (the bar). Hidden, it stays sized and is moved below
+  the screen, so the page keeps its route, scroll and drafts. Home → the
+  grid; back → the page's history down to where the overlay was opened, then
+  the grid.
+
+**Decisions**
+
+| Topic | Decision |
+|---|---|
+| The list of Jarvis apps | Native code calls the **existing** `GET /api/conversations` (what the sidebar loads), keeps the top-level, unarchived chats with an `app_path`, and caches the result. Chosen over a JS bridge because the home screen must refresh each time it is shown and work offline, without the page being loaded or awake; a bridge would only know what the page last saw. No backend change |
+| Its login | The owner's session token, read from the WebView's `localStorage` after each page load and route change (no web change). A 401 shows "Sign in to Jarvis" on the home screen, which opens the login page |
+| Web additions | Three, all inert without the parameter: Today `?compose=text\|voice\|files[&text=]` (the bar), a chat's `?view=app\|chat` ("Open app", "Open its chat"). "New thread…" uses the existing `?thread=new`, so it is **not** simplified |
+| Route changes | On the already-loaded app shell the launcher pushes a history entry and fires `popstate`, the way the app's own links move, so opening an app or the composer never reloads Jarvis |
+| 📎 in the bar | A page can't open its file picker without a tap of its own, so the launcher taps Jarvis's own *Attach* button for the owner (a real touch event on the WebView) once the composer is there. The picker is Android's, with the camera offered |
+| 🎙 in the bar | `?compose=voice` starts Jarvis's recorder; send-now and edit-first are Jarvis's own buttons. Closing the sheet mid-recording presses *Transcribe to text*: the words stay, as text in the draft |
+| Typing in the bar | The keyboard is brought up by the launcher once the page has focused its composer (a page can't do that alone) |
+| Search, Enter | Opens the first match; with none, opens the composer with what was typed (one tap to send: what goes to Jarvis is seen first). The search covers app names only in v1, not chats or items in them |
+| Long-press, phone app | App info · Uninstall · Ask Jarvis about it… (the composer, pre-filled) · Remove from home. In the drawer, *Add to home* and *Add to dock* instead of *Remove* |
+| Long-press on the wallpaper | Wallpaper · Default home app · Jarvis address… · Check for updates · the version |
+| First-run dock | The phone's own dialer, messages, mail, browser and camera, when it has defaults for them |
+| Jarvis app tile | The emoji on a cream tile (dark in dark mode), the white Jarvis silhouette (`badge-96.png`) tinted with the accent in a small circle bottom-right, a red badge with unread replies or, when there are none, the amber count the app set |
+| Copy app link | The token from `/api/conversations/:id/app-token`, on the apps origin `version.json` reports (`apps_origin`), else on the instance |
+| Debug builds | Allow plain http and WebView inspection, for a local test stack; release builds don't |
+
+**Testing it without a phone.** `/dev/kvm` and an emulator image
+(`system-images;android-35;google_apis;x86_64`) run fine in Docker on the
+host: the APK, pointed at `e2e/stack.sh`'s throwaway Jarvis through
+`adb reverse` (so it is `http://localhost:5273`, a secure context for the
+microphone).
 
 ## Open questions
 

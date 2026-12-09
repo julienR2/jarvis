@@ -1,0 +1,182 @@
+package app.jarvis.launcher.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.jarvis.launcher.Entry
+import app.jarvis.launcher.HomeModel
+import app.jarvis.launcher.JarvisEntry
+import app.jarvis.launcher.PhoneEntry
+import app.jarvis.launcher.core.Search
+
+/**
+ * Swipe up: every phone app and every Jarvis app, listed by themselves, and
+ * one search over both. Enter opens the first match — or, when nothing
+ * matches, asks Jarvis (the composer opens with what was typed).
+ */
+@Composable
+fun Drawer(model: HomeModel, ui: LauncherUi, actions: LauncherActions) {
+    AnimatedVisibility(
+        visible = ui.drawerOpen,
+        enter = slideInVertically { it / 3 } + fadeIn(),
+        exit = slideOutVertically { it / 3 } + fadeOut(),
+    ) {
+        var query by rememberSaveable { mutableStateOf("") }
+        val keyboard = LocalSoftwareKeyboardController.current
+        val jarvis = Search.filter(query, model.jarvisApps.map(::JarvisEntry)) { it.name }
+        val phone = Search.filter(query, model.phoneApps.map(::PhoneEntry)) { it.name }
+        val close = with(LocalDensity.current) { 64.dp.toPx() }
+        // Pulled down past the top of the list: closed, as it was opened.
+        val pullToClose = remember {
+            object : NestedScrollConnection {
+                var pulled = 0f
+                override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                    if (source == NestedScrollSource.UserInput && available.y > 0) {
+                        pulled += available.y
+                        if (pulled > close) {
+                            pulled = 0f
+                            ui.drawerOpen = false
+                        }
+                    } else if (consumed.y != 0f) {
+                        pulled = 0f
+                    }
+                    return Offset.Zero
+                }
+            }
+        }
+        fun submit() {
+            val first: Entry? = jarvis.firstOrNull() ?: phone.firstOrNull()
+            keyboard?.hide()
+            if (query.isBlank()) return
+            if (first != null) actions.open(first) else actions.compose("text", query)
+        }
+        Column(
+            Modifier
+                .fillMaxSize()
+                // Hidden, not gone, while an icon is dragged out of it to the home screen.
+                .alpha(if (ui.drag.active) 0f else 1f)
+                .background(Color(0xFA141210))
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding(),
+        ) {
+            var dy by remember { mutableStateOf(0f) }
+            TextField(
+                value = query,
+                onValueChange = { query = it },
+                singleLine = true,
+                placeholder = { Text("Search apps and Jarvis") },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { submit() }),
+                shape = RoundedCornerShape(26.dp),
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = Color.White.copy(alpha = 0.14f),
+                    unfocusedContainerColor = Color.White.copy(alpha = 0.1f),
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
+                    focusedPlaceholderColor = Color.White.copy(alpha = 0.6f),
+                    unfocusedPlaceholderColor = Color.White.copy(alpha = 0.6f),
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                    cursorColor = Color.White,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp)
+                    .pointerInput(Unit) {
+                        detectVerticalDragGestures(onDragStart = { dy = 0f }, onDragEnd = { if (dy > close) ui.drawerOpen = false }) { _, d -> dy += d }
+                    },
+            )
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(COLUMNS),
+                modifier = Modifier.fillMaxSize().nestedScroll(pullToClose),
+            ) {
+                if (jarvis.isNotEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) { Header("Jarvis") }
+                    items(jarvis, key = { it.key }) { e ->
+                        Box(contentAlignment = Alignment.Center) { Cell(e, Where.Drawer, model, ui, actions) { LabeledIcon(e, model::icon) } }
+                    }
+                }
+                if (phone.isNotEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) { Header("Apps") }
+                    items(phone, key = { it.key }) { e ->
+                        Box(contentAlignment = Alignment.Center) { Cell(e, Where.Drawer, model, ui, actions) { LabeledIcon(e, model::icon) } }
+                    }
+                }
+                if (query.isNotBlank()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Text(
+                            "Ask Jarvis: “${query.trim()}”  ↵",
+                            color = Color.White,
+                            fontSize = 15.sp,
+                            modifier = Modifier
+                                .padding(16.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color.White.copy(alpha = 0.1f))
+                                .clickable { actions.compose("text", query.trim()) }
+                                .padding(horizontal = 16.dp, vertical = 14.dp)
+                                .fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Header(text: String) {
+    Text(
+        text.uppercase(),
+        color = Color.White.copy(alpha = 0.6f),
+        fontSize = 11.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 1.sp,
+        modifier = Modifier.padding(start = 20.dp, top = 14.dp, bottom = 4.dp),
+    )
+}
