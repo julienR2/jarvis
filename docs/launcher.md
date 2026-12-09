@@ -1,6 +1,6 @@
 # Jarvis launcher — design
 
-Status: **step 1 being built**, December 2026 (`android/`). See *Built* below for
+Status: **step 1 built**, December 2026 (`android/`). See *Built* below for
 what exists and the decisions taken while building it.
 
 An Android home screen with Jarvis built in. Phone apps and Jarvis apps sit
@@ -179,6 +179,16 @@ table above didn't say.
 | Copy app link | The token from `/api/conversations/:id/app-token`, on the apps origin `version.json` reports (`apps_origin`), else on the instance |
 | Update available | Checked at each start of the launcher and, after that, at most once a day when the home screen shows (or *Check for updates*). A banner above the grid; a tap downloads the APK into the app's cache, checks it against `version.json`'s `sha256`, and hands it to Android's installer. The first time it opens *Install unknown apps* for the launcher and carries on by itself once allowed |
 | Debug builds | Allow plain http and WebView inspection, for a local test stack; release builds don't |
+
+**Left for step 2 and after**
+
+- The app view (step 2): opening a Jarvis app still lands on its chat page,
+  and "Open app" / "Open its chat" pick the pane with `?view=`.
+- Search over chats and items inside apps (the wireframe's "Chats" and
+  "Jarvis" results); v1 searches app names.
+- The bar offline keeps nothing (open question below).
+- Work-profile apps are not listed in the drawer (main profile only).
+- Reordering is by drag only; there is no edit mode, folders or pages.
 
 **Testing it without a phone.** `/dev/kvm` and an emulator image
 (`system-images;android-35;google_apis;x86_64`) run fine in Docker on the
