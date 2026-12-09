@@ -8,6 +8,8 @@
     <!-- A launcher's own: swipe down for the shade, Uninstall in the long-press menu. -->
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <!-- "Update available": hands the instance's newer APK to the installer (asked once). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- Package visibility: the drawer lists launchable apps, the first-run dock looks up the phone's defaults. -->
     <queries>

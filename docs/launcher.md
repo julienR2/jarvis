@@ -177,6 +177,7 @@ table above didn't say.
 | First-run dock | The phone's own dialer, messages, mail, browser and camera, when it has defaults for them |
 | Jarvis app tile | The emoji on a cream tile (dark in dark mode), the white Jarvis silhouette (`badge-96.png`) tinted with the accent in a small circle bottom-right, a red badge with unread replies or, when there are none, the amber count the app set |
 | Copy app link | The token from `/api/conversations/:id/app-token`, on the apps origin `version.json` reports (`apps_origin`), else on the instance |
+| Update available | Checked at each start of the launcher and, after that, at most once a day when the home screen shows (or *Check for updates*). A banner above the grid; a tap downloads the APK into the app's cache, checks it against `version.json`'s `sha256`, and hands it to Android's installer. The first time it opens *Install unknown apps* for the launcher and carries on by itself once allowed |
 | Debug builds | Allow plain http and WebView inspection, for a local test stack; release builds don't |
 
 **Testing it without a phone.** `/dev/kvm` and an emulator image

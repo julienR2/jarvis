@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
+import app.jarvis.launcher.core.Checksum
 import app.jarvis.launcher.core.HomeLayout
 import app.jarvis.launcher.core.ItemKey
 import app.jarvis.launcher.core.JarvisApp
@@ -16,6 +17,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 
 /** Something on the home screen, the dock or in the drawer. */
 sealed interface Entry {
@@ -57,6 +61,9 @@ class HomeModel(context: Context, private val scope: CoroutineScope) {
     var signedOut by mutableStateOf(store.token == null)
         private set
     var update by mutableStateOf<ServedVersion?>(null)
+        private set
+    /** While an update downloads: what the banner says instead of "Update available". */
+    var updateProgress by mutableStateOf<String?>(null)
         private set
 
     private var jarvisJob: Job? = null
@@ -161,6 +168,59 @@ class HomeModel(context: Context, private val scope: CoroutineScope) {
             val v = ServedVersion.parse(r.body, instance ?: return@launch) ?: return@launch
             store.appsOrigin = v.appsOrigin
             update = v.takeIf { it.isNewerThan(BuildConfig.VERSION_CODE) }
+        }
+    }
+
+    /**
+     * The served APK, downloaded into the cache and checked against the
+     * version file's checksum. Null when it didn't come, or isn't the file
+     * the instance described.
+     */
+    suspend fun downloadUpdate(v: ServedVersion, dir: File): File? = withContext(Dispatchers.IO) {
+        dir.mkdirs()
+        dir.listFiles()?.forEach { it.delete() }
+        val file = File(dir, "jarvis-launcher-${v.versionCode}.apk")
+        try {
+            val c = URL(v.apkUrl).openConnection() as HttpURLConnection
+            c.connectTimeout = 10_000
+            c.readTimeout = 30_000
+            try {
+                if (c.responseCode != 200) return@withContext null
+                val total = c.contentLengthLong
+                var done = 0L
+                var shown = -1
+                c.inputStream.use { input ->
+                    file.outputStream().use { out ->
+                        val buf = ByteArray(64 * 1024)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                            done += n
+                            val pct = if (total > 0) (done * 100 / total).toInt() else -1
+                            if (pct != shown) {
+                                shown = pct
+                                withContext(Dispatchers.Main) {
+                                    updateProgress = if (pct >= 0) "Downloading the update… $pct%" else "Downloading the update…"
+                                }
+                            }
+                        }
+                    }
+                }
+            } finally {
+                c.disconnect()
+            }
+            val sum = file.inputStream().use { Checksum.sha256Hex(it) }
+            if (!Checksum.matches(v.sha256, sum)) {
+                file.delete()
+                return@withContext null
+            }
+            file
+        } catch (_: Exception) {
+            file.delete()
+            null
+        } finally {
+            withContext(Dispatchers.Main) { updateProgress = null }
         }
     }
 

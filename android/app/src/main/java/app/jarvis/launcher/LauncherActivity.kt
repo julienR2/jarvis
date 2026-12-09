@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
+import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import app.jarvis.launcher.core.Urls
@@ -122,6 +123,10 @@ class LauncherActivity : ComponentActivity(), WebHost.Host, LauncherActions {
         model.refreshJarvis()
         model.checkUpdate(force = !started)
         started = true
+        if (installAfterGrant && packageManager.canRequestPackageInstalls()) {
+            installAfterGrant = false
+            installUpdate()
+        }
     }
 
     override fun onPause() {
@@ -356,9 +361,40 @@ class LauncherActivity : ComponentActivity(), WebHost.Host, LauncherActions {
         toast("Checking for updates…")
     }
 
+    /** Waiting on "install unknown apps" in Settings: the update goes on once it's granted. */
+    private var installAfterGrant = false
+
+    /**
+     * "Update available": the APK the instance serves, handed to Android's
+     * installer ("Update this app?"). Layout and login are kept: same app,
+     * same key. The first time, Android asks to allow installs from here.
+     */
     override fun installUpdate() {
         val v = model.update ?: return
-        openOutside(this, Uri.parse(v.apkUrl))
+        if (model.updateProgress != null) return
+        if (!packageManager.canRequestPackageInstalls()) {
+            installAfterGrant = true
+            toast("Allow Jarvis Launcher to install its updates, then come back")
+            startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+            return
+        }
+        lifecycleScope.launch {
+            val apk = model.downloadUpdate(v, java.io.File(cacheDir, "updates"))
+            if (apk == null) {
+                toast("The update didn't download — try again")
+                return@launch
+            }
+            val uri = FileProvider.getUriForFile(this@LauncherActivity, "$packageName.files", apk)
+            try {
+                startActivity(
+                    Intent(Intent.ACTION_VIEW)
+                        .setDataAndType(uri, "application/vnd.android.package-archive")
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            } catch (_: Exception) {
+                toast("No installer on this phone")
+            }
+        }
     }
 
     override fun toast(text: String) {

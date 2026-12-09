@@ -138,7 +138,8 @@ private fun Banners(model: HomeModel, actions: LauncherActions) {
         if (model.instance == null) add("Set up Jarvis" to actions::changeAddress)
         else if (model.reachable == false) add("Jarvis is unreachable · your apps still work" to actions::retryJarvis)
         else if (model.signedOut) add("Sign in to Jarvis" to actions::openJarvis)
-        model.update?.let { add("Update available · ${it.versionName}" to actions::installUpdate) }
+        model.updateProgress?.let { add(it to null) }
+            ?: model.update?.let { add("Update available · ${it.versionName}" to actions::installUpdate) }
     }
     Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         lines.forEach { (text, onClick) ->
