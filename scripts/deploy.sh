@@ -95,6 +95,8 @@ else
       frontend/*) FE=1 ;;
       backend/*) BE=1 ;;
       engine/*) EN=1 ;;
+      # The launcher's toolchain is not a service: deploy --android checks it itself.
+      android/toolchain/Dockerfile) [ "$ANDROID" = 1 ] || NOTES+=("android/toolchain/Dockerfile changed — before the next --android: docker compose build android-toolchain && docker compose run --rm android-toolchain") ;;
       */Dockerfile|docker-compose*.yml|*/docker-compose*.yml) HOST+=("$f — image/compose change: docker compose up -d (add --build for a Dockerfile change). It restarts the containers whose definition changed") ;;
       *) ;;  # agent/, docs, site, README: read at runtime or irrelevant
     esac
@@ -176,7 +178,8 @@ if [ "$ANDROID" = 1 ]; then
     echo "! made the launcher's signing key: ${ANDROID_SIGNING_HOST_DIR:-$SIGN}/release.p12 on the host — back it up; every future APK must be signed with it"
   fi
   VCODE=$(git rev-list --count "$ANDROID_HEAD")
-  VNAME="1.0.$VCODE$([ "$ANDROID_DIRTY" -gt 0 ] && echo "-dirty")"
+  VNAME="1.0.$VCODE"
+  if [ "$ANDROID_DIRTY" -gt 0 ]; then VNAME="$VNAME-dirty"; fi
   echo "· building the launcher APK $VNAME (android/ at $(git rev-parse --short "$ANDROID_HEAD"))"
   set +e
   env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
