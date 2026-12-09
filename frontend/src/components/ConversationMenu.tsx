@@ -214,6 +214,11 @@ const ConversationMenu = forwardRef<ConversationMenuHandle, Props>(
                       <KeyRound size={14} />
                       New link (the old one stops working)
                     </button>
+                    {/* The link's token can write the app's saved state too
+                        (routes/apps.ts), for this app only: say so. */}
+                    <p className='px-2 pt-0.5 pb-1 text-[11.5px] leading-snug text-text-muted max-w-[15rem] whitespace-normal' data-testid='app-link-note'>
+                      Anyone with the link can use the app and change what it saves.
+                    </p>
                   </>
                 )}
                 <div className='h-px bg-border my-1' />

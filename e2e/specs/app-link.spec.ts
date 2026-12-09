@@ -3,7 +3,8 @@ import { test, expect, signIn, appFrame } from '../helpers'
 /**
  * The app link, Jarvis's only share: the app alone, on the apps origin, with
  * no bridge to the chat. The app's ⋯ menu copies it and makes a new one;
- * a new one is the only way to turn an old one off.
+ * a new one is the only way to turn an old one off. The link can also change
+ * the app's saved state (its own only), and the menu says so.
  */
 const API = process.env.E2E_API || 'http://127.0.0.1:3105'
 const LINKED = '00000000-0000-4000-8000-000000000022'
@@ -23,12 +24,17 @@ test.describe('the app link', () => {
     // The token opens the app only, never the conversation behind it.
     expect((await tab.request.get(`${API}/api/conversations/${LINKED}`, { headers: { Authorization: `Bearer ${before}` } })).status()).toBe(401)
     expect((await tab.request.get(`${API}/api/conversations/${LINKED}/app-token`, { headers: { Authorization: `Bearer ${before}` } })).status()).toBe(401)
+    // It may save this app's state, and no other app's.
+    const asVisitor = { Authorization: `Bearer ${before}` }
+    expect((await tab.request.put(`${API}/api/apps/fixture-linked/state`, { headers: asVisitor, data: { state: { n: 1 } } })).status()).toBe(200)
+    expect((await tab.request.put(`${API}/api/apps/fixture-bridge/state`, { headers: asVisitor, data: { state: { n: 1 } } })).status()).toBe(404)
 
     // The owner's menu: copy it, or make a new one.
     await page.goto(`c/${LINKED}`)
     await appFrame(page)
     await page.getByRole('main').getByTitle('Conversation options').locator('visible=true').first().click()
     await expect(page.getByRole('button', { name: 'Copy app link' })).toBeVisible()
+    await expect(page.getByTestId('app-link-note')).toHaveText('Anyone with the link can use the app and change what it saves.')
     await expect(page.getByRole('button', { name: 'Share conversation' })).toHaveCount(0)
     page.once('dialog', (d) => d.accept())
     await page.getByRole('button', { name: 'New link (the old one stops working)' }).click()
