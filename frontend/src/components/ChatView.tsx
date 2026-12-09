@@ -1209,12 +1209,6 @@ export default function ChatView({
         >
           {/* Desktop title — inside chat pane so preview gets full height */}
           {title && !embedded && <div className='hidden md:block'>{desktopTitle}</div>}
-          {/* A routine's thread in the side pane: its chip, the way to its settings and log. */}
-          {embedded && routine && conv && (
-            <div className='shrink-0 flex items-center px-3 py-1.5 border-b border-border'>
-              <RoutineChip routine={routine} thread={conv} onChanged={reloadRoutine} defaultOpen={routineOpen} report={reportOf} />
-            </div>
-          )}
 
 
           {/* Messages */}

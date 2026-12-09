@@ -138,6 +138,7 @@ function RunBlock({
           runId={runId}
           // The chip above already names another routine's run.
           source={foreign ? null : run.source_name}
+          sourceId={run.source_id ?? null}
           preview={run.trigger_preview ?? ''}
           at={run.started_at}
         />
@@ -217,12 +218,15 @@ function formatClock(at: number): string {
  * of it (prompt and payload) is fetched when unfolded. A run the person
  * started with a message of their own shows that message instead.
  */
-function AutoPrompt({ runId, source, preview, at }: {
+function AutoPrompt({ runId, source, sourceId, preview, at }: {
   runId: string
   source: string | null
+  /** The routine that sent it: its name leads to its settings. */
+  sourceId?: string | null
   preview: string
   at?: number
 }) {
+  const navigate = useNavigate()
   const [open, setOpen] = useState(false)
   const [text, setText] = useState<string | null>(null)
   const toggle = () => {
@@ -235,7 +239,21 @@ function AutoPrompt({ runId, source, preview, at }: {
       <div className='max-w-[75%] min-w-0 rounded-2xl rounded-br-md bg-accent-subtle/60 px-3.5 py-2.5'>
         <div className='mb-1 flex items-center gap-1 text-[11px] text-text-muted'>
           <Repeat size={10} />
-          Sent automatically{source ? ` · ${source}` : ''}
+          Sent automatically
+          {source && <>
+            {' · '}
+            {sourceId ? (
+              <button
+                type='button'
+                onClick={() => navigate(`/routines?edit=${sourceId}`)}
+                title='Open this routine'
+                data-testid='auto-prompt-routine'
+                className='underline decoration-dotted underline-offset-2 hover:text-text-primary'
+              >
+                {source}
+              </button>
+            ) : source}
+          </>}
         </div>
         {shown === null ? (
           <Loader2 size={12} className='animate-spin text-text-muted' />

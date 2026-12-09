@@ -674,7 +674,9 @@ export function seedFixtures(): void {
     }
     insThread.run(ID.surfThread, 'Go now — 1.6 m at 12 s', t(25), t(25), ID.surf, 'auto')
     db.prepare('UPDATE conversations SET routine_of = ? WHERE id = ?').run(`cron:${surfCronId}`, ID.surfThread)
-    runIn(ID.surfThread, surfCronId, 'surf-watch', 25, '**Go now.** 1.6 m at 12 s, light offshore until 11h — the best window this week.', false)
+    const surfNews = runIn(ID.surfThread, surfCronId, 'surf-watch', 25, '**Go now.** 1.6 m at 12 s, light offshore until 11h — the best window this week.', false)
+    // What it was sent, as a real run records it: "Sent automatically · surf-watch" opens the thread.
+    db.prepare('INSERT INTO run_triggers (run_id, prompt) VALUES (?, ?)').run(surfNews, 'Check the Guincho forecast.')
 
     insThread.run(ID.priceThread, 'price-watch', t(600), t(40), null, 'auto')
     db.prepare('INSERT INTO crons (id, name, schedule, prompt, thread_id, enabled, last_run) VALUES (?, ?, ?, ?, ?, 0, ?)')

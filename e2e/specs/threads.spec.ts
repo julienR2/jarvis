@@ -41,16 +41,16 @@ test.describe('threads', () => {
     await expect(page.getByText('Go now.')).toBeVisible()
   })
 
-  test('a report thread names its routine; its chip opens the routine\'s settings and log', async ({ page }) => {
+  test('a report thread names its routine in its first message; the name opens the routine\'s settings', async ({ page }) => {
     await page.goto(`c/${SURF_THREAD}`)
-    const chip = page.locator('[data-testid="routine-chip"]:visible')
-    await expect(chip).toContainText('surf-watch')
-    await chip.click()
-    const card = page.getByTestId('routine-card').locator('visible=true')
-    await expect(card.getByLabel('Prompt')).toHaveValue('Check the Guincho forecast.')
-    await card.getByTestId('routine-log').click()
-    // Four runs: the one with news, and three that only left their line.
-    await expect(card.getByTestId('routine-runs').getByRole('button')).toHaveCount(4)
+    const panel = page.getByTestId('thread-panel')
+    // No bar of its own above the thread: the first message says what sent it.
+    await expect(panel.getByTestId('routine-chip')).toHaveCount(0)
+    const name = panel.getByTestId('auto-prompt-routine')
+    await expect(name).toHaveText('surf-watch')
+    await name.click()
+    await expect(page).toHaveURL(/\/routines\?edit=/)
+    await expect(page.getByTestId('routine-edit').getByLabel('Prompt')).toHaveValue('Check the Guincho forecast.')
   })
 
   test('a routine under no chat is a chat like any other; one that never had news is too, without a badge', async ({ page }) => {
