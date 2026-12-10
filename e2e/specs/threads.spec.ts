@@ -85,7 +85,7 @@ test.describe('threads', () => {
     await page.request.patch(`api/conversations/${thread.id}`, { headers, data: { parent_id: chat.id } })
     await page.goto(`c/${thread.id}`)
     await expect(page).toHaveURL(new RegExp(`/c/${chat.id}\\?thread=${thread.id}`))
-    const tab = page.getByRole('tablist').getByRole('tab', { name: /Done with this/ })
+    const tab = page.getByRole('tablist', { name: 'Side panel tabs' }).getByRole('tab', { name: /Done with this/ })
     await expect(tab).toHaveAttribute('aria-selected', 'true')
 
     // Its row in the sidebar is the open one; archived from there, its tab goes.

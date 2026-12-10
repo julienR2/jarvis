@@ -33,7 +33,7 @@ test.describe('the threads of a chat', () => {
     await page.getByRole('main').locator('[title="Conversation options"]:visible').first().click()
     await expect(page.getByTestId('menu-archived-threads')).toContainText('1')
     await page.getByTestId('menu-archived-threads').click()
-    await expect(page.getByRole('tablist').getByRole('tab', { name: /Archived threads/ })).toHaveAttribute('aria-selected', 'true')
+    await expect(page.getByRole('tablist', { name: 'Side panel tabs' }).getByRole('tab', { name: /Archived threads/ })).toHaveAttribute('aria-selected', 'true')
     const list = page.getByTestId('archived-threads')
     await expect(list.getByTestId('thread-row')).toHaveCount(1)
     await expect(list.getByTestId('thread-row').filter({ has: page.getByText('Coast road', { exact: true }) })).toBeVisible()
@@ -43,16 +43,16 @@ test.describe('the threads of a chat', () => {
     await openConversation(page, 'Trip planning')
     await page.getByTestId('thread-news').click()
     await expect(page).toHaveURL(/\?thread=00000000-0000-4000-8000-00000000001a/)
-    const tabs = page.getByRole('tablist')
+    const tabs = page.getByRole('tablist', { name: 'Side panel tabs' })
     await expect(tabs.getByRole('tab', { name: /Wine cellars/ })).toHaveAttribute('aria-selected', 'true')
     await expect(page.getByTestId('thread-panel').getByText('Graham’s and Taylor’s.')).toBeVisible()
     await expect(page.getByTestId('thread-news')).toHaveCount(0)
 
-    // The thread's own menu, in its strip: its notifications, and Archive.
-    await page.getByTestId('thread-menu').getByTitle('Conversation options').click()
-    await expect(page.getByTitle(/^Notifications:/).first()).toBeVisible()
-    await page.getByRole('button', { name: 'Archive', exact: true }).click()
-    await expect(tabs).toHaveCount(0)
+    // The thread's one action, in the strip: Archive. No notifications, no
+    // rename — a thread's are left to Jarvis.
+    await expect(page.getByTitle(/^Notifications:/)).toHaveCount(0)
+    await page.getByTestId('thread-archive').click()
+    await expect(tabs.getByRole('tab')).toHaveCount(0)
     await page.getByRole('main').locator('[title="Conversation options"]:visible').first().click()
     await page.getByTestId('menu-archived-threads').click()
     const list = page.getByTestId('archived-threads')
@@ -62,21 +62,14 @@ test.describe('the threads of a chat', () => {
     await expect(list.getByTestId('thread-row').filter({ has: page.getByText('Wine cellars', { exact: true }) })).toHaveCount(0)
   })
 
-  test('a thread is renamed from its tab, and a blank one is started with + in the strip', async ({ page }) => {
+  test('a blank thread is started with + in the strip', async ({ page }) => {
     await openConversation(page, 'Trip planning')
     await page.goto(`${page.url()}?thread=00000000-0000-4000-8000-00000000001a`)
-    const strip = page.getByRole('tablist')
-    await strip.getByRole('tab', { name: /Wine cellars/ }).dblclick()
-    const name = strip.getByRole('textbox', { name: 'Side chat name' })
-    await name.fill('Port cellars')
-    await name.press('Enter')
-    await expect(page.getByRole('tablist').getByRole('tab', { name: /Port cellars/ })).toBeVisible()
-
-    await page.getByTestId('panel-new-thread').click()
-    const tabs = page.getByRole('tablist')
+    await page.getByTestId('side-strip-new-thread').click()
+    const tabs = page.getByRole('tablist', { name: 'Side panel tabs' })
     await expect(tabs.getByRole('tab', { name: 'New thread' })).toHaveAttribute('aria-selected', 'true')
     // The thread it replaced stays open as a tab.
-    await expect(tabs.getByRole('tab', { name: /Port cellars/ })).toBeVisible()
+    await expect(tabs.getByRole('tab', { name: /Wine cellars/ })).toBeVisible()
     const box = page.getByTestId('thread-panel').getByPlaceholder('Write in the side chat…')
     await box.fill('Restaurants near Ribeira?')
     await box.press('Enter')
@@ -91,7 +84,7 @@ test.describe('the threads of a chat', () => {
     await row.getByTitle('Conversation options').click()
     await page.getByRole('button', { name: 'New thread', exact: true }).click()
     await expect(page).not.toHaveURL(/thread=new/)
-    await expect(page.getByRole('tablist').getByRole('tab', { name: 'New thread' })).toHaveAttribute('aria-selected', 'true')
+    await expect(page.getByRole('tablist', { name: 'Side panel tabs' }).getByRole('tab', { name: 'New thread' })).toHaveAttribute('aria-selected', 'true')
     await expect(page.getByTestId('thread-panel').getByPlaceholder('Write in the side chat…')).toBeVisible()
   })
 })

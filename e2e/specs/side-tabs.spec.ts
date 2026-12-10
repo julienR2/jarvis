@@ -35,7 +35,7 @@ test.describe('tabs beside a chat', () => {
 
   test('a pinned document renders beside the chat; a file link opens as the temporary tab, the pin keeps it', async ({ page }) => {
     await openConversation(page, 'Spec draft')
-    const pane = page.getByRole('tablist')
+    const pane = page.getByRole('tablist', { name: 'Side panel tabs' })
     await expect(pane.getByRole('tab', { name: /spec\.md/ })).toBeVisible()
     await expect(page.getByTestId('doc-view').getByRole('heading', { name: 'Side pane tabs — spec' })).toBeVisible()
 
@@ -77,23 +77,23 @@ test.describe('tabs beside a chat', () => {
       method: 'POST', headers, body: JSON.stringify({ path: `/jarvis/agent/workspace/uploads/${SPEC_CHAT}/mockup.html` }),
     })
     expect(res.ok).toBe(true)
-    await expect(page.getByRole('tablist').getByRole('tab', { name: /mockup\.html/ })).toHaveAttribute('aria-selected', 'true')
+    await expect(page.getByRole('tablist', { name: 'Side panel tabs' }).getByRole('tab', { name: /mockup\.html/ })).toHaveAttribute('aria-selected', 'true')
     // A frame cannot send the session header: it rode in ?token=, and used to get a 401.
     await expect(page.frameLocator('iframe[title="mockup.html"]').getByRole('heading', { name: 'Rendered mockup' })).toBeVisible()
   })
 
-  test("the panel's tab strip ends on the same line as the chat's title bar", async ({ page }) => {
+  test("the panel's tab strip ends on the same line as the chat's", async ({ page }) => {
     await openConversation(page, 'Spec draft')
-    await expect(page.getByRole('tablist')).toBeVisible()
+    await expect(page.getByRole('tablist', { name: 'Side panel tabs' })).toBeVisible()
     const bottom = (el: Element) => el.closest('.border-b')!.getBoundingClientRect().bottom
-    const title = await page.getByRole('main').locator('h1:visible').first().evaluate(bottom)
-    const strip = await page.getByRole('tablist').evaluate(bottom)
+    const title = await page.getByRole('tablist', { name: 'Chat tabs' }).evaluate(bottom)
+    const strip = await page.getByRole('tablist', { name: 'Side panel tabs' }).evaluate(bottom)
     expect(strip).toBe(title)
   })
 
   test('the app keeps the first tab, documents sit beside it', async ({ page }) => {
     await openConversation(page, 'App with docs')
-    const pane = page.getByRole('tablist')
+    const pane = page.getByRole('tablist', { name: 'Side panel tabs' })
     await expect(pane.getByRole('tab', { name: 'App' })).toHaveAttribute('aria-selected', 'true')
     await expect(page.frameLocator('iframe[title="App preview"]').getByText('Docs app')).toBeVisible()
     await pane.getByRole('tab', { name: /spec\.md/ }).click()
@@ -145,7 +145,7 @@ test.describe('tabs beside a chat', () => {
     // waits behind the toggle (the chat has nothing of its own beside it).
     await openConversation(page, 'Morning brief')
     await page.getByRole('button', { name: 'Open the side panel' }).first().click()
-    const pane = page.getByRole('tablist')
+    const pane = page.getByRole('tablist', { name: 'Side panel tabs' })
     const shared = pane.getByRole('tab', { name: /Daily spec/ })
     await expect(shared).toHaveAttribute('aria-selected', 'true')
     await expect(page.getByRole('button', { name: 'Close Daily spec' })).toHaveCount(0)
@@ -258,7 +258,7 @@ test.describe('tabs beside a chat', () => {
 })
 
 test.describe('a thread beside an app', () => {
-  test('is a tab like the app: expanded, it has the width; its composer in the window, its menu its own', async ({ page }) => {
+  test('is a tab like the app: expanded, it has the width; its composer in the window, Archive in its strip', async ({ page }) => {
     await signIn(page)
     const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.E2E_TOKEN}` }
     const all = (await (await page.request.get('api/conversations', { headers })).json()) as { id: string; title: string }[]
@@ -268,7 +268,7 @@ test.describe('a thread beside an app', () => {
 
     await page.goto(`c/${app.id}?thread=${thread.id}`)
     const main = page.getByRole('main')
-    const strip = page.getByRole('tablist')
+    const strip = page.getByRole('tablist', { name: 'Side panel tabs' })
     await expect(strip.getByRole('tab', { name: /Beside the app/ })).toHaveAttribute('aria-selected', 'true')
     await main.getByRole('button', { name: 'Expand the side panel' }).click()
     await expect(page.getByPlaceholder('How can I help you today?')).toBeHidden()
@@ -285,9 +285,8 @@ test.describe('a thread beside an app', () => {
     await strip.getByRole('tab', { name: 'App', exact: true }).click()
     await expect(page.locator('iframe[title="App preview"]')).toBeVisible()
     await strip.getByRole('tab', { name: /Beside the app/ }).click()
-    // Its ··· is the thread's: Archive there closes its tab, the app comes back.
-    await page.getByTestId('thread-menu').getByTitle('Conversation options').click()
-    await page.getByRole('button', { name: 'Archive', exact: true }).click()
+    // Its own action is Archive, in the strip: it closes its tab, the app comes back.
+    await page.getByTestId('thread-archive').click()
     await expect(strip.getByRole('tab', { name: /Beside the app/ })).toHaveCount(0)
     await expect(page.locator('iframe[title="App preview"]')).toBeVisible()
     await main.getByRole('button', { name: 'Show chat' }).click()

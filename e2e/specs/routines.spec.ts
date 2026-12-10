@@ -73,7 +73,7 @@ test.describe('routines', () => {
     // A chat now, named after it, which its runs report into; the routine
     // itself is under Routines in its ⋯ menu.
     await expect(page).toHaveURL(/\/c\/[0-9a-f-]+$/)
-    await expect(page.getByRole('heading', { name: 'e2e-nightly' }).first()).toBeAttached()
+    await expect(page.getByRole('tab', { name: 'e2e-nightly' }).first()).toBeAttached()
     await expect(page.getByTestId('routine-chip')).toHaveCount(0)
     await page.getByRole('main').locator('[title="Conversation options"]:visible').first().click()
     await page.getByTestId('menu-routines').click()
@@ -102,7 +102,7 @@ test.describe('routines', () => {
   test('a new thread can be a routine too: it hangs under the chat, a webhook with a thread per call', async ({ page }) => {
     await page.goto('c/00000000-0000-4000-8000-00000000000f')
     await page.getByRole('main').locator('[title="Conversation options"]:visible').first().click()
-    await page.getByRole('button', { name: 'New thread', exact: true }).click()
+    await page.getByRole('button', { name: 'New thread', exact: true }).filter({ hasText: 'New thread' }).click()
     const panel = page.getByTestId('thread-panel')
     await panel.getByTestId('routine-pills').getByRole('button', { name: 'When called' }).click()
     const strip = panel.getByTestId('routine-strip')
