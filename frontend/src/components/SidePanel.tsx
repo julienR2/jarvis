@@ -320,6 +320,9 @@ function TabButton({ item, selected, onSelect, draggable, dragged, onDragStart, 
   onDragEnd: () => void
 }) {
   const { title, icon, hint, temporary, onPin, onClose, primary } = item
+  // A tab that stays put — neither dragged nor closed: the chat's own, the
+  // app, a dossier's memory — is framed, so the strip reads as fixed tabs then the rest.
+  const fixed = primary || (!item.movable && !onClose)
   const badge = !selected && item.badge ? item.badge : undefined
   return (
     <div
@@ -338,7 +341,7 @@ function TabButton({ item, selected, onSelect, draggable, dragged, onDragStart, 
         onDragStart()
       } : undefined}
       onDragEnd={draggable ? onDragEnd : undefined}
-      className={`group flex items-center gap-1.5 h-8 pl-2.5 ${onPin || onClose ? 'pr-1' : 'pr-2.5'} ${primary ? 'max-w-[16rem] border border-border' : 'max-w-[13rem]'} shrink-0 rounded-lg cursor-pointer select-none transition-colors ${
+      className={`group flex items-center gap-1.5 h-8 pl-2.5 ${onPin || onClose ? 'pr-1' : 'pr-2.5'} ${primary ? 'max-w-[16rem]' : 'max-w-[13rem]'} ${fixed ? 'border border-border' : ''} shrink-0 rounded-lg cursor-pointer select-none transition-colors ${
         primary ? 'text-[13px]' : 'text-xs'
       } ${
         selected ? 'bg-surface2 text-text-primary font-medium' : 'text-text-muted hover:text-text-primary hover:bg-surface2/60'
