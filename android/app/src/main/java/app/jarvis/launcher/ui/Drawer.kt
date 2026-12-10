@@ -7,7 +7,10 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -36,11 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -71,33 +70,36 @@ fun Drawer(model: HomeModel, ui: LauncherUi, actions: LauncherActions) {
         val jarvis = Search.filter(query, model.jarvisApps.map(::JarvisEntry)) { it.name }
         val phone = Search.filter(query, model.phoneApps.map(::PhoneEntry)) { it.name }
         val close = with(LocalDensity.current) { 64.dp.toPx() }
-        // Pulled down past the top of the list: closed, as it was opened.
-        val pullToClose = remember {
-            object : NestedScrollConnection {
-                var pulled = 0f
-                override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                    if (source == NestedScrollSource.UserInput && available.y > 0) {
-                        pulled += available.y
-                        if (pulled > close) {
-                            pulled = 0f
-                            ui.drawerOpen = false
-                        }
-                    } else if (consumed.y != 0f) {
-                        pulled = 0f
-                    }
-                    return Offset.Zero
-                }
-            }
-        }
+        val grid = rememberLazyGridState()
         fun submit() {
             val first: Entry? = jarvis.firstOrNull() ?: phone.firstOrNull()
             keyboard?.hide()
             if (query.isBlank()) return
-            if (first != null) actions.open(first) else actions.compose("text", query)
+            if (first != null) actions.open(first) else actions.ask(query.trim())
         }
         Column(
             Modifier
                 .fillMaxSize()
+                .takesTouches()
+                // A swipe down that starts with the list at its top closes the
+                // drawer, from anywhere in it; scrolled, the swipe scrolls up
+                // first, and the next one closes. Watched, not consumed.
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        val atTop = grid.firstVisibleItemIndex == 0 && grid.firstVisibleItemScrollOffset == 0
+                        while (true) {
+                            val e = awaitPointerEvent(PointerEventPass.Initial)
+                            val c = e.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!c.pressed) break
+                            val d = c.position - down.position
+                            if (atTop && !ui.drag.active && d.y > close && d.y > 2 * kotlin.math.abs(d.x)) {
+                                ui.drawerOpen = false
+                                break
+                            }
+                        }
+                    }
+                }
                 // Hidden, not gone, while an icon is dragged out of it to the home screen.
                 .alpha(if (ui.drag.active) 0f else 1f)
                 .background(Color(0xFA141210))
@@ -105,7 +107,6 @@ fun Drawer(model: HomeModel, ui: LauncherUi, actions: LauncherActions) {
                 .navigationBarsPadding()
                 .imePadding(),
         ) {
-            var dy by remember { mutableStateOf(0f) }
             TextField(
                 value = query,
                 onValueChange = { query = it },
@@ -127,14 +128,12 @@ fun Drawer(model: HomeModel, ui: LauncherUi, actions: LauncherActions) {
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(16.dp)
-                    .pointerInput(Unit) {
-                        detectVerticalDragGestures(onDragStart = { dy = 0f }, onDragEnd = { if (dy > close) ui.drawerOpen = false }) { _, d -> dy += d }
-                    },
+                    .padding(16.dp),
             )
             LazyVerticalGrid(
                 columns = GridCells.Fixed(COLUMNS),
-                modifier = Modifier.fillMaxSize().nestedScroll(pullToClose),
+                state = grid,
+                modifier = Modifier.fillMaxSize(),
             ) {
                 if (jarvis.isNotEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }) { Header("Jarvis") }
@@ -158,7 +157,7 @@ fun Drawer(model: HomeModel, ui: LauncherUi, actions: LauncherActions) {
                                 .padding(16.dp)
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(Color.White.copy(alpha = 0.1f))
-                                .clickable { actions.compose("text", query.trim()) }
+                                .clickable { actions.ask(query.trim()) }
                                 .padding(horizontal = 16.dp, vertical = 14.dp)
                                 .fillMaxWidth(),
                         )

@@ -1,6 +1,5 @@
 package app.jarvis.launcher.ui
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,27 +13,31 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -42,35 +45,32 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.jarvis.launcher.BuildConfig
+import app.jarvis.launcher.Composer
 import app.jarvis.launcher.Entry
 import app.jarvis.launcher.HomeModel
 import app.jarvis.launcher.JarvisEntry
 import app.jarvis.launcher.PhoneEntry
-import app.jarvis.launcher.R
-import app.jarvis.launcher.core.DropTarget
+import app.jarvis.launcher.core.HomeLayout
+import app.jarvis.launcher.core.Spot
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
-const val COLUMNS = 4
+const val COLUMNS = HomeLayout.COLUMNS
 
-/** Direction A: the curated grid, the Jarvis bar above the dock. */
+/** Direction A: pages of icons, the Jarvis bar above the dock. */
 @Composable
-fun HomeScreen(model: HomeModel, ui: LauncherUi, actions: LauncherActions) {
+fun HomeScreen(model: HomeModel, composer: Composer, ui: LauncherUi, actions: LauncherActions) {
     val density = LocalDensity.current
     val swipe = with(density) { 56.dp.toPx() }
     var dy by remember { mutableStateOf(0f) }
@@ -92,40 +92,19 @@ fun HomeScreen(model: HomeModel, ui: LauncherUi, actions: LauncherActions) {
             .pointerInput(Unit) { detectTapGestures(onLongPress = { ui.homeMenu = true }) },
     ) {
         Banners(model, actions)
-        // The grid scrolls when it is long; what it doesn't use of a swipe opens
-        // the drawer or the shade, like a swipe anywhere else.
-        val leftover = remember {
-            object : NestedScrollConnection {
-                var acc = 0f
-                override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                    if (source != NestedScrollSource.UserInput) return Offset.Zero
-                    acc += available.y
-                    if (acc < -swipe) {
-                        acc = 0f
-                        ui.drawerOpen = true
-                    } else if (acc > swipe) {
-                        acc = 0f
-                        actions.expandShade()
-                    }
-                    return Offset.Zero
-                }
-                override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                    acc = 0f
-                    return Velocity.Zero
-                }
-            }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            Pages(model, ui, actions)
+            Box(Modifier.align(Alignment.TopEnd).padding(end = 24.dp)) { HomeMenu(model, ui, actions) }
         }
-        Box(
-            Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .nestedScroll(leftover)
-                .onGloballyPositioned { ui.drag.gridArea = it.boundsInRoot().toBounds() },
-        ) {
-            Grid(model, ui, actions)
-            Box(Modifier.align(Alignment.TopEnd).padding(end = 24.dp)) { HomeMenu(ui, actions) }
-        }
-        Bar(actions)
+        // The bar rides above the keyboard; the pages and the dock stay where
+        // they are, under it, rather than squeezing to make room.
+        val ime = WindowInsets.ime.getBottom(density)
+        val nav = WindowInsets.navigationBars.getBottom(density)
+        val below = with(density) { (12 + 72 + 8).dp.roundToPx() } + nav
+        // With the keyboard up, a gap between the two rather than the bar sitting on it.
+        val gap = with(density) { 12.dp.roundToPx() }
+        val lift = if (ime > 0) (ime + gap - below).coerceAtLeast(0) else 0
+        Box(Modifier.zIndex(1f).offset { IntOffset(0, -lift) }) { Bar(composer, ui, actions) }
         Spacer(Modifier.height(12.dp))
         Dock(model, ui, actions)
         Spacer(Modifier.height(8.dp))
@@ -158,33 +137,80 @@ private fun Banners(model: HomeModel, actions: LauncherActions) {
     }
 }
 
+/** The home pages, side by side; each a grid of cells where icons stay where they're put. */
 @Composable
-private fun Grid(model: HomeModel, ui: LauncherUi, actions: LauncherActions) {
-    val keys = model.layout.grid
-    val target = if (ui.drag.active) ui.drag.target(keys.size) else null
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 16.dp)) {
-        if (keys.none { model.entry(it) != null }) {
+private fun Pages(model: HomeModel, ui: LauncherUi, actions: LauncherActions) {
+    val count by rememberUpdatedState(model.layout.pages.size)
+    val pager = rememberPagerState(initialPage = ui.page.coerceIn(0, count - 1)) { count }
+    LaunchedEffect(pager) { snapshotFlow { pager.currentPage }.collect { ui.page = it } }
+    LaunchedEffect(ui.goToPage) {
+        ui.goToPage?.let {
+            pager.animateScrollToPage(it.coerceIn(0, count - 1))
+            ui.goToPage = null
+        }
+    }
+    // Held at a side of the screen while dragging: the page next to it.
+    val edge = with(LocalDensity.current) { 28.dp.toPx() }
+    val width = with(LocalDensity.current) { LocalConfiguration.current.screenWidthDp.dp.toPx() }
+    LaunchedEffect(ui.drag.active) {
+        while (ui.drag.active) {
+            delay(500)
+            val x = ui.drag.pos.x
+            val to = when {
+                x < edge && pager.currentPage > 0 -> pager.currentPage - 1
+                x > width - edge && pager.currentPage < count - 1 -> pager.currentPage + 1
+                else -> null
+            }
+            if (to != null) {
+                pager.animateScrollToPage(to)
+                delay(300)
+            }
+        }
+    }
+    Box(Modifier.fillMaxSize()) {
+        // Every page stays composed: an icon dragged to the next page is still
+        // held by the gesture that started on its own page.
+        HorizontalPager(pager, Modifier.fillMaxSize(), key = { it }, beyondViewportPageCount = count, userScrollEnabled = !ui.drag.active) { p ->
+            PageGrid(p, p == pager.currentPage, model, ui, actions)
+        }
+        if (count > 1) {
+            Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                repeat(count) { i ->
+                    Box(Modifier.size(6.dp).clip(CircleShape).background(Color.White.copy(alpha = if (i == pager.currentPage) 0.9f else 0.4f)))
+                }
+            }
+        }
+        val nothing = model.layout.gridItems.none { model.entry(it) != null } && count == 1
+        if (nothing) {
             Text(
                 "Swipe up for all your apps.\nLong-press one to add it here.",
                 style = onWallpaper.copy(fontSize = 14.sp),
                 modifier = Modifier.fillMaxWidth().padding(top = 120.dp),
             )
         }
-        keys.indices.chunked(COLUMNS).forEach { row ->
-            Row(Modifier.fillMaxWidth()) {
-                row.forEach { i ->
-                    val key = keys[i]
+    }
+}
+
+@Composable
+private fun PageGrid(page: Int, shown: Boolean, model: HomeModel, ui: LauncherUi, actions: LauncherActions) {
+    val cells = model.layout.pages.getOrNull(page) ?: return
+    val target = if (ui.drag.active && shown) ui.drag.target(page) else null
+    Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)) {
+        (0 until HomeLayout.ROWS).forEach { r ->
+            Row(Modifier.fillMaxWidth().weight(1f)) {
+                (0 until COLUMNS).forEach { c ->
+                    val i = r * COLUMNS + c
                     Box(
                         Modifier
                             .weight(1f)
-                            .onGloballyPositioned { ui.drag.gridCells[i] = it.boundsInRoot().toBounds() }
-                            .then(if (target == DropTarget.Grid(i)) Modifier.dropHighlight() else Modifier),
+                            .fillMaxSize()
+                            .onGloballyPositioned { if (shown) ui.drag.cells[i] = it.boundsInRoot().toBounds() }
+                            .then(if (target == Spot.Cell(page, i)) Modifier.dropHighlight() else Modifier),
                         contentAlignment = Alignment.Center,
                     ) {
-                        model.entry(key)?.let { Cell(it, Where.Grid, model, ui, actions) { LabeledIcon(it, model::icon) } }
+                        cells[i]?.let(model::entry)?.let { Cell(it, Where.Grid, model, ui, actions) { LabeledIcon(it, model::icon) } }
                     }
                 }
-                repeat(COLUMNS - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }
@@ -193,58 +219,9 @@ private fun Grid(model: HomeModel, ui: LauncherUi, actions: LauncherActions) {
 private fun Modifier.dropHighlight() =
     this.clip(RoundedCornerShape(18.dp)).background(Color.White.copy(alpha = 0.22f))
 
-/** "Ask Jarvis…": a native placeholder for Jarvis's own composer, opened in a sheet. */
-@Composable
-private fun Bar(actions: LauncherActions) {
-    Row(
-        Modifier
-            .padding(horizontal = 16.dp)
-            .fillMaxWidth()
-            .height(52.dp)
-            .clip(RoundedCornerShape(26.dp))
-            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            Modifier
-                .padding(start = 8.dp)
-                .size(38.dp)
-                .clip(CircleShape)
-                .clickable { actions.openJarvis() }
-                .semantics { contentDescription = "Open Jarvis" },
-            contentAlignment = Alignment.Center,
-        ) {
-            Image(painterResource(R.drawable.jarvis_art), contentDescription = null, modifier = Modifier.size(34.dp).clip(CircleShape))
-        }
-        Text(
-            "Ask Jarvis…",
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-            fontSize = 15.sp,
-            modifier = Modifier
-                .weight(1f)
-                .height(52.dp)
-                .clickable { actions.compose("text") }
-                .padding(start = 10.dp, top = 15.dp),
-        )
-        BarButton(R.drawable.ic_attach, "Attach files") { actions.compose("files") }
-        BarButton(R.drawable.ic_mic, "Dictate") { actions.compose("voice") }
-        Spacer(Modifier.size(6.dp))
-    }
-}
-
-@Composable
-private fun BarButton(icon: Int, label: String, onClick: () -> Unit) {
-    Box(
-        Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onClick).semantics { contentDescription = label },
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(painterResource(icon), contentDescription = null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), modifier = Modifier.size(22.dp))
-    }
-}
-
 @Composable
 private fun Dock(model: HomeModel, ui: LauncherUi, actions: LauncherActions) {
-    val target = if (ui.drag.active) ui.drag.target(model.layout.grid.size) else null
+    val target = if (ui.drag.active) ui.drag.target(ui.page) else null
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(72.dp), verticalAlignment = Alignment.CenterVertically) {
         model.layout.dock.forEachIndexed { i, key ->
             Box(
@@ -254,7 +231,7 @@ private fun Dock(model: HomeModel, ui: LauncherUi, actions: LauncherActions) {
                     .onGloballyPositioned { ui.drag.dockCells[i] = it.boundsInRoot().toBounds() }
                     .then(
                         when {
-                            target == DropTarget.Dock(i) -> Modifier.dropHighlight()
+                            target == Spot.Dock(i) -> Modifier.dropHighlight()
                             ui.drag.active && key == null -> Modifier.border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
                             else -> Modifier
                         },
@@ -274,6 +251,12 @@ fun Cell(entry: Entry, where: Where, model: HomeModel, ui: LauncherUi, actions: 
     val current by rememberUpdatedState(entry)
     val haptic = LocalHapticFeedback.current
     val dragging = ui.drag.key == entry.key
+    // Should the icon go away mid-drag anyway, the drop happens where the finger is.
+    DisposableEffect(entry.key) {
+        onDispose {
+            if (ui.drag.key == entry.key) ui.drag.end(model.layout, ui.page)?.let { next -> model.editLayout { next } }
+        }
+    }
     Box(
         Modifier
             .alpha(if (dragging) 0.3f else 1f)
@@ -287,13 +270,15 @@ fun Cell(entry: Entry, where: Where, model: HomeModel, ui: LauncherUi, actions: 
                     }
                     override fun onDragStart(at: Offset) {
                         menu = false
+                        // From the drawer, it stays composed (just invisible) until the
+                        // drop: closing it now would end this very gesture.
                         ui.drag.start(current.key, where, at)
                     }
                     override fun onDrag(at: Offset) {
                         ui.drag.pos = at
                     }
                     override fun onDragEnd() {
-                        ui.drag.end(model.layout)?.let { next -> model.editLayout { next } }
+                        ui.drag.end(model.layout, ui.page)?.let { next -> model.editLayout { next } }
                         if (where == Where.Drawer) ui.drawerOpen = false
                     }
                 },
@@ -316,12 +301,12 @@ private fun EntryMenu(entry: Entry, where: Where, expanded: Boolean, close: () -
         is PhoneEntry -> listOf(
             "App info" to { actions.appInfo(entry) },
             "Uninstall" to { actions.uninstall(entry) },
-            "Ask Jarvis about it…" to { actions.compose("text", "About the app “${entry.name}”: ") },
+            "Ask Jarvis about it…" to { actions.ask("About the app “${entry.name}”: ") },
         )
     }
     val placing: List<Pair<String, () -> Unit>> = if (where == Where.Drawer && entry.key !in model.layout) listOf(
         "Add to home" to {
-            model.editLayout { it.addToGrid(entry.key) }
+            model.editLayout { it.add(entry.key, ui.page) }
             actions.toast("Added to your home screen")
         },
         "Add to dock" to {
@@ -338,14 +323,17 @@ private fun EntryMenu(entry: Entry, where: Where, expanded: Boolean, close: () -
 
 /** Long-press on the wallpaper. */
 @Composable
-private fun HomeMenu(ui: LauncherUi, actions: LauncherActions) {
+private fun HomeMenu(model: HomeModel, ui: LauncherUi, actions: LauncherActions) {
     DropdownMenu(expanded = ui.homeMenu, onDismissRequest = { ui.homeMenu = false }) {
-        listOf<Pair<String, () -> Unit>>(
-            "Wallpaper" to actions::pickWallpaper,
-            "Default home app" to actions::homeSettings,
-            "Jarvis address…" to actions::changeAddress,
-            "Check for updates" to actions::checkForUpdate,
-        ).forEach { (text, run) ->
+        val pages = model.layout.pages.size
+        buildList<Pair<String, () -> Unit>> {
+            add("Add page" to actions::addPage)
+            if (pages > 1 || model.layout.pages[0].any { it != null }) add("Delete this page" to actions::deletePage)
+            add("Wallpaper" to actions::pickWallpaper)
+            add("Default home app" to actions::homeSettings)
+            add("Jarvis address…" to actions::changeAddress)
+            add("Check for updates" to actions::checkForUpdate)
+        }.forEach { (text, run) ->
             DropdownMenuItem(text = { Text(text) }, onClick = { ui.homeMenu = false; run() })
         }
         HorizontalDivider()

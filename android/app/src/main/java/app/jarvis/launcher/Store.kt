@@ -38,6 +38,11 @@ class Store(context: Context) {
         get() = HomeLayout.decode(p.getString("layout", null))
         set(v) = p.edit().putString("layout", v?.encode()).apply()
 
+    /** What was typed in the home bar and not sent yet. */
+    var draft: String?
+        get() = p.getString("draft", null)
+        set(v) = p.edit().putString("draft", v).apply()
+
     var lastUpdateCheck: Long
         get() = p.getLong("lastUpdateCheck", 0)
         set(v) = p.edit().putLong("lastUpdateCheck", v).apply()

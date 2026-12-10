@@ -10,8 +10,6 @@ interface Props {
   /** Something is typed already: the recording can only become more text in
    *  the box, not be sent as it is. */
   textOnly?: boolean
-  /** Start recording each time this changes to a new truthy value, as if tapped. */
-  startKey?: unknown
 }
 
 type State = 'idle' | 'recording'
@@ -26,7 +24,7 @@ type State = 'idle' | 'recording'
  * the time the recording is handed over most of it is already transcribed.
  */
 
-export default function AudioButton({ onAudioReady, onTranscribeReady, onActiveChange, disabled, textOnly, startKey }: Props) {
+export default function AudioButton({ onAudioReady, onTranscribeReady, onActiveChange, disabled, textOnly }: Props) {
   const [state, setState] = useState<State>('idle')
   const [duration, setDuration] = useState(0)
   const stateRef = useRef<State>('idle')
@@ -61,10 +59,6 @@ export default function AudioButton({ onAudioReady, onTranscribeReady, onActiveC
       halt()
     }
   }, [])
-
-  useEffect(() => {
-    if (startKey) start()
-  }, [startKey])
 
   async function start() {
     if (stateRef.current !== 'idle' || startingRef.current || disabled) return

@@ -81,11 +81,4 @@ object Urls {
         val root = appsOrigin?.trimEnd('/')?.takeIf { it.isNotEmpty() } ?: instance
         return "$root/api/apps/$slug/index.html?token=${URLEncoder.encode(token, "UTF-8")}"
     }
-
-    /** The route that opens a new chat's composer (TodayPage's `?compose=`). */
-    fun composeRoute(mode: String, text: String? = null, nonce: Long = System.currentTimeMillis()): String {
-        val q = StringBuilder("/?compose=$mode&at=$nonce")
-        if (!text.isNullOrBlank()) q.append("&text=").append(URLEncoder.encode(text, "UTF-8").replace("+", "%20"))
-        return q.toString()
-    }
 }

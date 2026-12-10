@@ -68,7 +68,7 @@ class HomeModel(context: Context, private val scope: CoroutineScope) {
 
     private var jarvisJob: Job? = null
 
-    private fun api() = instance?.let { JarvisApi(it, store.token) }
+    fun api() = instance?.let { JarvisApi(it, store.token) }
 
     fun useInstance(url: String) {
         if (url != store.instance) {

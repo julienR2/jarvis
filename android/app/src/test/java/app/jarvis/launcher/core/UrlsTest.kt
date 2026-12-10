@@ -58,9 +58,4 @@ class UrlsTest {
             Urls.appLink("https://j.example/base", null, "apps/mail", "t"),
         )
     }
-
-    @Test fun `the compose route carries the mode, a nonce and the text`() {
-        assertEquals("/?compose=voice&at=7", Urls.composeRoute("voice", nonce = 7))
-        assertEquals("/?compose=text&at=7&text=book%20the%20garage%20%26%20more", Urls.composeRoute("text", "book the garage & more", 7))
-    }
 }

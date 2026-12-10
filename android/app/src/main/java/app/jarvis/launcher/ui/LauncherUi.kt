@@ -1,24 +1,42 @@
 package app.jarvis.launcher.ui
 
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.pointerInput
 import app.jarvis.launcher.Entry
 import app.jarvis.launcher.JarvisEntry
 import app.jarvis.launcher.core.Bounds
 import app.jarvis.launcher.core.Drop
-import app.jarvis.launcher.core.DropTarget
-import app.jarvis.launcher.core.JarvisApp
 import app.jarvis.launcher.core.HomeLayout
+import app.jarvis.launcher.core.JarvisApp
+import app.jarvis.launcher.core.Spot
 
 enum class Where { Grid, Dock, Drawer }
 
-enum class OverlayMode { Hidden, Sheet, Full }
-
 fun Rect.toBounds() = Bounds(left, top, right, bottom)
+
+/**
+ * Whatever is drawn on top takes every touch in its bounds: being hit, it
+ * keeps the touch from the home screen under it (Compose gives a touch to the
+ * topmost sibling that is hit). Without it a tap on Jarvis, or on the
+ * drawer's empty space, opened the app under the finger on the home screen.
+ */
+fun Modifier.takesTouches(): Modifier = pointerInput(Unit) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false)
+        do {
+            val e = awaitPointerEvent()
+        } while (e.changes.any { it.pressed })
+    }
+}
 
 /** An icon being dragged: what, from where, and where the finger is (root coordinates). */
 class DragState {
@@ -27,9 +45,9 @@ class DragState {
     var from by mutableStateOf(Where.Grid)
         private set
     var pos by mutableStateOf(Offset.Zero)
-    val gridCells = mutableStateMapOf<Int, Bounds>()
+    /** The cells of the page shown, by index. */
+    val cells = mutableStateMapOf<Int, Bounds>()
     val dockCells = mutableStateMapOf<Int, Bounds>()
-    var gridArea by mutableStateOf<Bounds?>(null)
 
     val active get() = key != null
 
@@ -39,13 +57,12 @@ class DragState {
         pos = at
     }
 
-    fun target(gridSize: Int): DropTarget =
-        Drop.target(pos.x, pos.y, gridCells.filterKeys { it < gridSize }, dockCells, gridArea)
+    fun target(page: Int): Spot? = Drop.target(pos.x, pos.y, page, cells, dockCells)
 
     /** The layout after the drop, or null when nothing was being dragged. */
-    fun end(layout: HomeLayout): HomeLayout? {
+    fun end(layout: HomeLayout, page: Int): HomeLayout? {
         val k = key ?: return null
-        val result = Drop.apply(layout, k, target(layout.grid.size), fromDrawer = from == Where.Drawer)
+        val result = Drop.apply(layout, k, target(page), page, fromDrawer = from == Where.Drawer)
         key = null
         return result
     }
@@ -58,9 +75,17 @@ class DragState {
 /** The launcher screen's own state (what's open), apart from the model's data. */
 class LauncherUi {
     var drawerOpen by mutableStateOf(false)
-    var overlay by mutableStateOf(OverlayMode.Hidden)
+    var jarvisOpen by mutableStateOf(false)
     var setup by mutableStateOf(false)
     var homeMenu by mutableStateOf(false)
+    /** The page shown, kept in step with the pager. */
+    var page by mutableIntStateOf(0)
+    /** Set to a page to bring it into view (after "Add page"). */
+    var goToPage by mutableStateOf<Int?>(null)
+    /** Bumped to focus the bar's field (the drawer's "Ask Jarvis"). */
+    var focusBar by mutableIntStateOf(0)
+    /** Bumped to let go of the bar's field (home pressed). */
+    var blurBar by mutableIntStateOf(0)
     val drag = DragState()
 }
 
@@ -72,19 +97,25 @@ interface LauncherActions {
     fun copyAppLink(app: JarvisApp)
     fun appInfo(entry: Entry)
     fun uninstall(entry: Entry)
-    /** The full Jarvis, where it was left. */
+    /** ✳: the full Jarvis, on Today. */
     fun openJarvis()
-    /** A new chat's composer in a sheet: "text", "voice" or "files". */
-    fun compose(mode: String, text: String? = null)
+    /** Puts [text] in the bar and focuses it. */
+    fun ask(text: String)
+    fun send()
+    fun attach()
+    fun record()
+    fun stopRecording(andSend: Boolean)
+    fun cancelRecording()
     fun expandShade()
-    fun dismissOverlay()
-    fun expandOverlay()
+    fun closeJarvis()
     fun retryJarvis()
     fun changeAddress()
     fun pickWallpaper()
     fun homeSettings()
     fun checkForUpdate()
     fun installUpdate()
+    fun addPage()
+    fun deletePage()
     fun toast(text: String)
 }
 

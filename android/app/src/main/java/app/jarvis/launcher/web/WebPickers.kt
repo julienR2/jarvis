@@ -55,13 +55,22 @@ class WebPickers(private val activity: ComponentActivity) {
         micPermission.launch(Manifest.permission.RECORD_AUDIO)
     }
 
-    /** Files from anywhere, or a photo taken now. */
-    fun pickFiles(params: WebChromeClient.FileChooserParams, done: (Array<Uri>?) -> Unit) {
+    /** For the page's file input: files from anywhere, or a photo taken now. */
+    fun pickFiles(params: WebChromeClient.FileChooserParams, done: (Array<Uri>?) -> Unit) =
+        pick(
+            params.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE,
+            params.acceptTypes.filter { it.isNotBlank() && it.contains('/') },
+            done,
+        )
+
+    /** For the home bar's 📎: any files, several at once, or a photo taken now. */
+    fun pickAny(done: (Array<Uri>?) -> Unit) = pick(true, emptyList(), done)
+
+    private fun pick(multiple: Boolean, types: List<String>, done: (Array<Uri>?) -> Unit) {
         filesDone?.invoke(null)
         filesDone = done
         val content = Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
-        if (params.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE) content.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-        val types = params.acceptTypes.filter { it.isNotBlank() && it.contains('/') }
+        if (multiple) content.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
         if (types.isNotEmpty()) content.putExtra(Intent.EXTRA_MIME_TYPES, types.toTypedArray())
 
         val extra = ArrayList<Intent>()

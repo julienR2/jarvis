@@ -44,8 +44,6 @@ interface Props {
   autoFocus?: boolean
   /** Focus the input each time this changes to a new truthy value. */
   focusKey?: unknown
-  /** Start recording each time this changes to a new truthy value (Today's `?compose=voice`). */
-  recordKey?: unknown
   /** Replaces the default prompt. */
   placeholder?: string
   /**
@@ -87,7 +85,7 @@ interface Props {
   routineKind?: 'cron' | 'webhook' | null
 }
 
-export default function ChatInput({ onSend, onSendNow, transcribing: transcribingElsewhere, onSendAudio, onCancel, isProcessing, conversationId, onTyping, draftKey, autoFocus, focusKey, recordKey, placeholder, question, reviewInChat, compact, initialText, initialFiles, onInitialFilesConsumed, quote, onClearQuote, model, effort = 'default', onModelChange, onEffortChange, localOnly, onCreateRoutine, routineKind }: Props) {
+export default function ChatInput({ onSend, onSendNow, transcribing: transcribingElsewhere, onSendAudio, onCancel, isProcessing, conversationId, onTyping, draftKey, autoFocus, focusKey, placeholder, question, reviewInChat, compact, initialText, initialFiles, onInitialFilesConsumed, quote, onClearQuote, model, effort = 'default', onModelChange, onEffortChange, localOnly, onCreateRoutine, routineKind }: Props) {
   const [ownKey] = useState(() => `tmp:${Math.random().toString(36).slice(2)}`)
   const key = draftKey ?? conversationId ?? ownKey
   const keyRef = useRef(key)
@@ -563,7 +561,6 @@ export default function ChatInput({ onSend, onSendNow, transcribing: transcribin
                   onTranscribeReady={handleTranscribeOnly}
                   onActiveChange={onAudioActive}
                   textOnly={!!input.trim()}
-                  startKey={recordKey}
                 />
               </div>
               {/* Stop sits left of Send, never the other way round: Send has to

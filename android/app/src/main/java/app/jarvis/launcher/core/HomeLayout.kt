@@ -12,83 +12,141 @@ object ItemKey {
     fun phonePackage(key: String): String? = if (key.startsWith("p:")) key.removePrefix("p:").substringBefore('/') else null
 }
 
+/** A spot on the home screen. */
+sealed interface Spot {
+    data class Cell(val page: Int, val index: Int) : Spot
+    data class Dock(val slot: Int) : Spot
+}
+
 /**
  * Where things sit on the home screen, stored on the phone (principle 3):
- * the curated grid, in order, and the dock's five slots. Items are keys
- * ([ItemKey]); an item is in one place at most.
+ * pages of [CELLS] cells ([COLUMNS] × [ROWS]), each empty or holding an item,
+ * and the dock's [DOCK] slots. An item is in one place at most.
  */
 data class HomeLayout(
-    val grid: List<String> = emptyList(),
+    val pages: List<List<String?>> = listOf(emptyPage()),
     val dock: List<String?> = List(DOCK) { null },
 ) {
     init {
         require(dock.size == DOCK)
+        require(pages.isNotEmpty() && pages.all { it.size == CELLS })
     }
 
-    operator fun contains(key: String) = key in grid || key in dock
+    operator fun contains(key: String) = find(key) != null
 
-    private fun without(key: String) = HomeLayout(grid - key, dock.map { if (it == key) null else it })
+    fun find(key: String): Spot? {
+        dock.indexOf(key).takeIf { it >= 0 }?.let { return Spot.Dock(it) }
+        pages.forEachIndexed { p, cells -> cells.indexOf(key).takeIf { it >= 0 }?.let { return Spot.Cell(p, it) } }
+        return null
+    }
 
-    /** Onto the grid at [at] (end when null); moved there if it was elsewhere. */
-    fun addToGrid(key: String, at: Int? = null): HomeLayout {
-        val base = without(key)
-        val i = (at ?: base.grid.size).coerceIn(0, base.grid.size)
-        return base.copy(grid = base.grid.toMutableList().apply { add(i, key) })
+    fun at(spot: Spot): String? = when (spot) {
+        is Spot.Dock -> dock.getOrNull(spot.slot)
+        is Spot.Cell -> pages.getOrNull(spot.page)?.getOrNull(spot.index)
+    }
+
+    /** Every item on the pages, page by page, in reading order. */
+    val gridItems: List<String> get() = pages.flatten().filterNotNull()
+
+    private fun set(spot: Spot, key: String?): HomeLayout = when (spot) {
+        is Spot.Dock -> copy(dock = dock.toMutableList().also { it[spot.slot] = key })
+        is Spot.Cell -> copy(pages = pages.mapIndexed { p, cells -> if (p == spot.page) cells.toMutableList().also { it[spot.index] = key } else cells })
+    }
+
+    fun remove(key: String): HomeLayout = find(key)?.let { set(it, null) } ?: this
+
+    /** The first empty cell, from page [from] on, then the pages before it. */
+    fun firstFree(from: Int = 0): Spot.Cell? {
+        val order = (from.coerceIn(0, pages.lastIndex) until pages.size) + (0 until from.coerceIn(0, pages.lastIndex))
+        for (p in order) pages[p].indexOf(null).takeIf { it >= 0 }?.let { return Spot.Cell(p, it) }
+        return null
+    }
+
+    /** Into the first free cell from page [page] on; a page is added at the end when all are full. */
+    fun add(key: String, page: Int = 0): HomeLayout {
+        if (key in this) return this
+        val free = firstFree(page) ?: return copy(pages = pages + listOf(emptyPage())).add(key, pages.size)
+        return set(free, key)
     }
 
     /**
-     * Into dock slot [slot]. What was there swaps into the dragged item's old
-     * place when it came from the dock, else goes to the end of the grid.
+     * [key] dropped on [target]. Whatever was there moves to where [key]
+     * came from when it came from the home screen (a swap), else to the
+     * first free cell.
      */
-    fun putInDock(key: String, slot: Int): HomeLayout {
-        require(slot in 0 until DOCK)
-        val from = dock.indexOf(key)
-        val occupant = dock[slot]
-        if (occupant == key) return this
-        var base = without(key)
-        val newDock = base.dock.toMutableList()
-        newDock[slot] = key
+    fun place(key: String, target: Spot): HomeLayout {
+        if (target is Spot.Cell && (target.page !in pages.indices || target.index !in 0 until CELLS)) return this
+        if (target is Spot.Dock && target.slot !in 0 until DOCK) return this
+        val from = find(key)
+        if (from == target) return this
+        val occupant = at(target)
+        var next = (if (from != null) set(from, null) else this).set(target, key)
         if (occupant != null) {
-            if (from >= 0) newDock[from] = occupant
-            else base = base.copy(grid = base.grid - occupant + occupant)
+            next = if (from != null) next.set(from, occupant) else next.add(occupant, (target as? Spot.Cell)?.page ?: 0)
         }
-        return base.copy(dock = newDock)
+        return next
     }
 
     /** Into the first free dock slot; null when the dock is full. */
     fun putInDock(key: String): HomeLayout? {
         if (key in dock) return this
         val free = dock.indexOf(null)
-        return if (free < 0) null else putInDock(key, free)
+        return if (free < 0) null else place(key, Spot.Dock(free))
     }
 
-    fun remove(key: String): HomeLayout = without(key)
+    /** An empty page right after [after]. */
+    fun addPage(after: Int): HomeLayout =
+        copy(pages = pages.toMutableList().apply { add((after + 1).coerceIn(0, size), emptyPage()) })
+
+    /** Page [index] and what's on it are gone from the home screen (still in the drawer). The last page is emptied instead. */
+    fun deletePage(index: Int): HomeLayout = when {
+        index !in pages.indices -> this
+        pages.size == 1 -> copy(pages = listOf(emptyPage()))
+        else -> copy(pages = pages.filterIndexed { i, _ -> i != index })
+    }
 
     /** Drops what [keep] refuses (an uninstalled app, a deleted Jarvis app). */
     fun retain(keep: (String) -> Boolean): HomeLayout =
-        HomeLayout(grid.filter(keep), dock.map { if (it != null && keep(it)) it else null })
+        HomeLayout(pages.map { cells -> cells.map { if (it != null && keep(it)) it else null } }, dock.map { if (it != null && keep(it)) it else null })
 
     fun encode(): String = JSONObject().apply {
-        put("v", 1)
-        put("grid", JSONArray(grid))
+        put("v", 2)
+        put("pages", JSONArray().apply { pages.forEach { cells -> put(JSONArray().apply { cells.forEach { put(it ?: JSONObject.NULL) } }) } })
         put("dock", JSONArray().apply { dock.forEach { put(it ?: JSONObject.NULL) } })
     }.toString()
 
     companion object {
         const val DOCK = 5
+        const val COLUMNS = 4
+        const val ROWS = 6
+        const val CELLS = COLUMNS * ROWS
+
+        fun emptyPage(): List<String?> = List(CELLS) { null }
+
+        private fun JSONArray.keyAt(i: Int): String? = if (i < length() && !isNull(i)) optString(i).takeIf { it.isNotEmpty() } else null
 
         fun decode(json: String?): HomeLayout? {
             if (json.isNullOrBlank()) return null
             return try {
                 val o = JSONObject(json)
-                val g = o.optJSONArray("grid") ?: JSONArray()
                 val d = o.optJSONArray("dock") ?: JSONArray()
-                val grid = (0 until g.length()).mapNotNull { g.optString(it).takeIf { s -> s.isNotEmpty() } }.distinct()
-                val dock = (0 until DOCK).map { i -> if (i < d.length() && !d.isNull(i)) d.optString(i).takeIf { it.isNotEmpty() } else null }
                 // One place per item, even if the stored file says otherwise.
                 val seen = HashSet<String>()
-                val cleanDock = dock.map { k -> if (k != null && seen.add(k)) k else null }
-                HomeLayout(grid.filter { seen.add(it) }, cleanDock)
+                fun once(k: String?) = if (k != null && seen.add(k)) k else null
+                val dock = (0 until DOCK).map { once(d.keyAt(it)) }
+                val pages: List<List<String?>> = if (o.has("pages")) {
+                    val ps = o.getJSONArray("pages")
+                    (0 until ps.length()).map { p ->
+                        val cells = ps.optJSONArray(p) ?: JSONArray()
+                        (0 until CELLS).map { once(cells.keyAt(it)) }
+                    }.ifEmpty { listOf(emptyPage()) }
+                } else {
+                    // v1: one list, in order. Laid out from the first cell, as many pages as it takes.
+                    val g = o.optJSONArray("grid") ?: JSONArray()
+                    val items = (0 until g.length()).mapNotNull { once(g.keyAt(it)) }
+                    items.chunked(CELLS).map { it + List(CELLS - it.size) { null } }.ifEmpty { listOf(emptyPage()) }
+                }
+                HomeLayout(pages, dock)
             } catch (_: Exception) {
                 null
             }

@@ -10,7 +10,6 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.UserHandle
 import android.provider.Settings
-import android.view.inputmethod.InputMethodManager
 import android.webkit.WebChromeClient
 import android.widget.FrameLayout
 import android.widget.Toast
@@ -27,7 +26,6 @@ import androidx.compose.ui.Modifier
 import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
-import app.jarvis.launcher.core.Urls
 import app.jarvis.launcher.ui.DragLayer
 import app.jarvis.launcher.ui.Drawer
 import app.jarvis.launcher.ui.HomeScreen
@@ -35,15 +33,11 @@ import app.jarvis.launcher.ui.JarvisOverlay
 import app.jarvis.launcher.ui.JarvisTheme
 import app.jarvis.launcher.ui.LauncherActions
 import app.jarvis.launcher.ui.LauncherUi
-import app.jarvis.launcher.ui.OverlayMode
 import app.jarvis.launcher.ui.SetupScreen
 import app.jarvis.launcher.web.WebHost
 import app.jarvis.launcher.web.WebPickers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
-import org.json.JSONArray
-import kotlin.coroutines.resume
 
 /**
  * The home screen (docs/launcher.md, direction A). Native and instant: the
@@ -52,6 +46,7 @@ import kotlin.coroutines.resume
  */
 class LauncherActivity : ComponentActivity(), WebHost.Host, LauncherActions {
     private lateinit var model: HomeModel
+    private lateinit var composer: Composer
     private lateinit var pickers: WebPickers
     private val ui = LauncherUi()
     private var container: FrameLayout? = null
@@ -74,6 +69,7 @@ class LauncherActivity : ComponentActivity(), WebHost.Host, LauncherActions {
         // Light icons over the wallpaper; the overlay switches them to suit Jarvis's page.
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
         model = HomeModel(this, lifecycleScope)
+        composer = Composer(this, lifecycleScope) { model.api() }
         pickers = WebPickers(this)
         model.instance?.let { WebHost.prepare(this, it) }
         getSystemService(LauncherApps::class.java).registerCallback(packages)
@@ -86,17 +82,17 @@ class LauncherActivity : ComponentActivity(), WebHost.Host, LauncherActions {
         setContent {
             JarvisTheme {
                 val dark = isSystemInDarkTheme()
-                LaunchedEffect(ui.overlay, dark) {
+                LaunchedEffect(ui.jarvisOpen, dark) {
                     val c = WindowCompat.getInsetsController(window, window.decorView)
-                    c.isAppearanceLightStatusBars = ui.overlay == OverlayMode.Full && !dark
-                    c.isAppearanceLightNavigationBars = ui.overlay != OverlayMode.Hidden && !dark
+                    c.isAppearanceLightStatusBars = ui.jarvisOpen && !dark
+                    c.isAppearanceLightNavigationBars = ui.jarvisOpen && !dark
                 }
                 Box(Modifier.fillMaxSize()) {
-                    HomeScreen(model, ui, this@LauncherActivity)
+                    HomeScreen(model, composer, ui, this@LauncherActivity)
                     Drawer(model, ui, this@LauncherActivity)
                     DragLayer(model, ui)
                     if (model.instance != null) {
-                        JarvisOverlay(ui, this@LauncherActivity) { c ->
+                        JarvisOverlay(ui) { c ->
                             container = c
                             WebHost.attach(c, this@LauncherActivity)
                         }
@@ -141,8 +137,15 @@ class LauncherActivity : ComponentActivity(), WebHost.Host, LauncherActions {
             ui.drawerOpen = false
             ui.homeMenu = false
             ui.drag.cancel()
-            if (ui.overlay != OverlayMode.Hidden) dismissOverlay()
+            ui.blurBar++
+            if (ui.jarvisOpen) closeJarvis()
         }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Leaving mid-dictation keeps the words, as text in the bar, like Jarvis's composer.
+        if (composer.recording) composer.finishRecording(andSend = false, onSent = {}, onFailed = {})
     }
 
     override fun onDestroy() {
@@ -153,8 +156,8 @@ class LauncherActivity : ComponentActivity(), WebHost.Host, LauncherActions {
 
     private fun back() {
         when {
-            ui.overlay == OverlayMode.Full && WebHost.historyIndex() > openedAt && WebHost.canGoBack() -> WebHost.goBack()
-            ui.overlay != OverlayMode.Hidden -> dismissOverlay()
+            ui.jarvisOpen && WebHost.historyIndex() > openedAt && WebHost.canGoBack() -> WebHost.goBack()
+            ui.jarvisOpen -> closeJarvis()
             ui.drawerOpen -> ui.drawerOpen = false
             // The home screen has nowhere to go back to; used as a plain app, it steps aside.
             !isDefaultHome() -> moveTaskToBack(true)
@@ -168,39 +171,33 @@ class LauncherActivity : ComponentActivity(), WebHost.Host, LauncherActions {
 
     // ── Jarvis over the home screen ─────────────────────────────────────────
 
-    /** Shows the WebView in [mode], at [path] when given. [wholeHistory]: back may walk all of it (the ✳). */
-    private fun showOverlay(mode: OverlayMode, path: String?, wholeHistory: Boolean = false) {
+    /**
+     * Jarvis over the home screen, at [path]. Back walks the page's history
+     * down to where it was opened, then comes back here.
+     */
+    private fun showJarvis(path: String) {
         val base = model.instance ?: run { ui.setup = true; return }
         WebHost.prepare(this, base)
         container?.let { WebHost.attach(it, this) }
         val before = WebHost.historyIndex()
-        if (path != null) WebHost.go(path)
-        openedAt = if (wholeHistory) 0 else before + if (path != null) 1 else 0
+        WebHost.go(path)
+        openedAt = before + 1
         ui.drawerOpen = false
-        ui.overlay = mode
+        ui.jarvisOpen = true
         WebHost.webView?.let {
             it.onResume()
-            // The page's own focus() only brings the keyboard up in a focused view.
             it.requestFocus()
         }
     }
 
-    override fun dismissOverlay() {
-        if (ui.overlay == OverlayMode.Sheet) {
-            // Closing the composer mid-dictation keeps the words, as text in its draft —
-            // the same as Jarvis's own "edit first" button, which this presses.
-            WebHost.eval("(function(){var b=document.querySelector('button[title=\"Transcribe to text\"]');if(b)b.click();})()")
-        }
-        ui.overlay = OverlayMode.Hidden
+    override fun closeJarvis() {
+        ui.jarvisOpen = false
         WebHost.webView?.onPause()
         model.refreshJarvis()
     }
 
-    override fun expandOverlay() {
-        ui.overlay = OverlayMode.Full
-    }
-
-    override fun openJarvis() = showOverlay(OverlayMode.Full, if (model.signedOut) "/" else null, wholeHistory = true)
+    /** ✳: Today, a fresh start — nothing to go back to, so back closes it. */
+    override fun openJarvis() = showJarvis("/")
 
     override fun openJarvisApp(app: app.jarvis.launcher.core.JarvisApp, view: String?) {
         val q = when (view) {
@@ -209,81 +206,79 @@ class LauncherActivity : ComponentActivity(), WebHost.Host, LauncherActions {
             "thread" -> "?thread=new"
             else -> ""
         }
-        showOverlay(OverlayMode.Full, "/c/${app.id}$q")
+        showJarvis("/c/${app.id}$q")
     }
 
-    override fun compose(mode: String, text: String?) {
-        if (model.instance == null) {
-            ui.setup = true
-            return
-        }
-        fun go() {
-            if (model.signedOut) {
+    // ── The bar ──────────────────────────────────────────────────────────────
+
+    override fun ask(text: String) {
+        ui.drawerOpen = false
+        composer.edit(app.jarvis.launcher.core.Outgoing.withTranscript(composer.text, text))
+        ui.focusBar++
+    }
+
+    private fun failed(why: Composer.Failure) {
+        when (why) {
+            Composer.Failure.Unreachable -> toast("Jarvis is unreachable — your message is kept")
+            Composer.Failure.SignedOut -> {
                 toast("Sign in to Jarvis first")
                 openJarvis()
-                return
             }
-            showOverlay(OverlayMode.Sheet, Urls.composeRoute(mode, text))
-            if (mode == "files") tapAttach()
-            if (mode == "text") showKeyboard()
-        }
-        if (model.reachable == false) {
-            // Maybe it's back: one quick try before saying it isn't.
-            model.refreshJarvis { ok -> if (ok) go() else toast("Jarvis is unreachable") }
-        } else {
-            go()
+            Composer.Failure.Failed -> toast("Couldn't send — try again")
+            Composer.Failure.Transcription -> toast("Couldn't transcribe the recording")
         }
     }
 
-    /**
-     * The page can't open its file picker without a tap of its own, so the
-     * launcher taps Jarvis's Attach button for the owner, once the composer is
-     * there and the sheet has its size.
-     */
-    private fun tapAttach() {
-        lifecycleScope.launch {
-            delay(400)
-            repeat(25) {
-                val at = evalJson(
-                    """
-                    (function () {
-                      if (location.search.indexOf('compose=') >= 0) return null;
-                      var b = document.querySelector('button[title="Attach file"]');
-                      if (!b) return null;
-                      b.scrollIntoView({ block: 'center' });
-                      var r = b.getBoundingClientRect();
-                      return r.width ? [r.left + r.width / 2, r.top + r.height / 2] : null;
-                    })()
-                    """.trimIndent(),
-                )
-                if (at != null && at.length() == 2) {
-                    WebHost.tap(at.getDouble(0).toFloat(), at.getDouble(1).toFloat())
-                    return@launch
-                }
-                delay(150)
-            }
+    private fun sent(id: String) {
+        ui.blurBar++
+        showJarvis("/c/$id")
+        model.refreshJarvis()
+    }
+
+    override fun send() {
+        if (model.instance == null) { ui.setup = true; return }
+        composer.send(::sent, ::failed)
+    }
+
+    override fun attach() {
+        if (model.instance == null) { ui.setup = true; return }
+        pickers.pickAny { uris -> if (uris != null) composer.attach(uris.toList()) }
+    }
+
+    override fun record() {
+        if (model.instance == null) { ui.setup = true; return }
+        if (model.signedOut) { failed(Composer.Failure.SignedOut); return }
+        pickers.requestMic { granted ->
+            if (!granted) toast("Jarvis Launcher needs the microphone to dictate")
+            else if (!composer.startRecording()) toast("Couldn't start the microphone")
         }
     }
 
-    /** The page focuses its composer; a page alone can't bring the keyboard up, so the launcher does. */
-    private fun showKeyboard() {
-        lifecycleScope.launch {
-            repeat(10) {
-                delay(200)
-                val typing = evalJson("[document.activeElement ? document.activeElement.tagName : '']")?.optString(0) == "TEXTAREA"
-                val v = WebHost.webView
-                if (typing && v != null) {
-                    getSystemService(InputMethodManager::class.java).showSoftInput(v, InputMethodManager.SHOW_IMPLICIT)
-                    return@launch
-                }
-            }
-        }
+    override fun stopRecording(andSend: Boolean) = composer.finishRecording(andSend, ::sent, ::failed)
+
+    override fun cancelRecording() = composer.cancelRecording()
+
+    // ── Pages ────────────────────────────────────────────────────────────────
+
+    override fun addPage() {
+        val at = ui.page
+        model.editLayout { it.addPage(at) }
+        ui.goToPage = at + 1
     }
 
-    private suspend fun evalJson(js: String): JSONArray? = suspendCancellableCoroutine { cont ->
-        WebHost.eval(js) { raw ->
-            cont.resume(try { if (raw == null || raw == "null") null else JSONArray(raw) } catch (_: Exception) { null })
+    override fun deletePage() {
+        val at = ui.page
+        val icons = model.layout.pages.getOrNull(at)?.count { it != null } ?: 0
+        fun go() {
+            model.editLayout { it.deletePage(at) }
+            ui.goToPage = (at - 1).coerceAtLeast(0)
         }
+        if (icons == 0) return go()
+        android.app.AlertDialog.Builder(this)
+            .setMessage(if (icons == 1) "Delete this page? Its icon leaves the home screen; the app stays in the drawer." else "Delete this page? Its $icons icons leave the home screen; the apps stay in the drawer.")
+            .setPositiveButton("Delete") { _, _ -> go() }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     override fun retryJarvis() {

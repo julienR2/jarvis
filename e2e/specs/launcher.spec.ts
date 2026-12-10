@@ -7,7 +7,7 @@ const SECOND_APP = '00000000-0000-4000-8000-000000000008'
 /**
  * What the Jarvis Launcher (android/, docs/launcher.md) asks of the instance.
  * Nothing here changes the desktop or the plain PWA: a public APK route, and
- * URL parameters that only something opening them asks for.
+ * a URL parameter that only the launcher asks for.
  */
 test.describe('launcher', () => {
   test('the APK and its version file: absent until deploy --android, then served without a login', async ({ request }) => {
@@ -36,46 +36,6 @@ test.describe('launcher', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
-  })
-
-  test.describe('the bar opens a new chat\'s composer: ?compose=', () => {
-    test.beforeEach(async ({ page }) => {
-      await signIn(page)
-      await page.setViewportSize({ width: 390, height: 844 })
-    })
-
-    test('text: focused, with what was typed in the launcher, and the parameter gone', async ({ page }) => {
-      await page.goto('?compose=text&at=1&text=book%20the%20garage')
-      const composer = page.getByPlaceholder('How can I help you today?')
-      await expect(composer).toBeFocused()
-      await expect(composer).toHaveValue('book the garage')
-      await expect(page).not.toHaveURL(/compose=/)
-      await composer.fill('')
-    })
-
-    test('voice: already recording, with Jarvis\'s own send and edit-first buttons', async ({ page }) => {
-      await page.goto('?compose=voice&at=2')
-      await expect(page.getByTitle('Send voice message')).toBeVisible()
-      await expect(page.getByTitle('Transcribe to text')).toBeVisible()
-      await expect(page).not.toHaveURL(/compose=/)
-      await page.getByTitle('Cancel recording').click()
-      await expect(page.getByTitle('Tap to record').first()).toBeVisible()
-    })
-
-    test('files: not focused (no keyboard over the picker), the Attach button there for the launcher to tap', async ({ page }) => {
-      await page.goto('?compose=files&at=3')
-      await expect(page).not.toHaveURL(/compose=/)
-      await expect(page.getByPlaceholder('How can I help you today?')).not.toBeFocused()
-      await expect(page.getByTitle('Attach file').first()).toBeInViewport()
-      await expect(page.getByTitle('Send voice message')).toHaveCount(0)
-    })
-
-    test('without it, Today is as it was: nothing focused, nothing recording', async ({ page }) => {
-      await page.goto('')
-      await expect(page.getByPlaceholder('How can I help you today?')).toBeVisible()
-      await expect(page.getByPlaceholder('How can I help you today?')).not.toBeFocused()
-      await expect(page.getByTitle('Tap to record').first()).toBeVisible()
-    })
   })
 
   test('?view= opens a chat with an app on its app or on its chat, once', async ({ page }) => {
