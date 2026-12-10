@@ -32,7 +32,7 @@ test.describe('threads from a passage', () => {
     const quote = panel.locator('blockquote')
     await expect(quote).toContainText('A paragraph with bold, italic, inline code and a link.')
     await expect(quote).not.toContainText('**')
-    await expect(page.getByRole('tablist').getByRole('tab', { name: 'New thread' })).toHaveAttribute('aria-selected', 'true')
+    await expect(page.getByRole('tablist', { name: 'Side panel tabs' }).getByRole('tab', { name: 'New thread' })).toHaveAttribute('aria-selected', 'true')
   })
 
   test('# in a thread beside the chat opens another side chat beside it — the chat\'s, started from that thread', async ({ page }) => {
@@ -51,7 +51,7 @@ test.describe('threads from a passage', () => {
     const inThread = panel.locator('[data-message-id]').filter({ hasText: 'First side chat' }).first()
     await inThread.hover()
     await inThread.getByTestId('thread-message').click()
-    await expect(page.getByRole('tablist').getByRole('tab', { name: 'New thread' })).toHaveAttribute('aria-selected', 'true')
+    await expect(page.getByRole('tablist', { name: 'Side panel tabs' }).getByRole('tab', { name: 'New thread' })).toHaveAttribute('aria-selected', 'true')
     await panel.getByPlaceholder('Write in the side chat…').fill('Second, from the first')
     await panel.getByPlaceholder('Write in the side chat…').press('Enter')
     await expect.poll(() => new URL(page.url()).searchParams.get('thread')).not.toBe(firstId)
@@ -89,7 +89,7 @@ test.describe('threads from a passage', () => {
     await expect(mark).toContainText('A paragraph with bold')
 
     // Closed (its tab), then reopened from its mark.
-    await page.getByRole('tablist').getByRole('button', { name: /^Close A paragraph with/ }).click()
+    await page.getByRole('tablist', { name: 'Side panel tabs' }).getByRole('button', { name: /^Close A paragraph with/ }).click()
     await expect(panel).toHaveCount(0)
     await expect(page).not.toHaveURL(/thread=/)
     await mark.click()
@@ -102,7 +102,7 @@ test.describe('threads from a passage', () => {
     await expect(app.getByTestId('fixture-app')).toBeVisible()
     await selectParagraph(page, 'Done — it is in the preview pane.')
     await page.getByTestId('thread-selection').click()
-    const tabs = page.getByRole('tablist')
+    const tabs = page.getByRole('tablist', { name: 'Side panel tabs' })
     await expect(page.getByTestId('thread-panel')).toBeVisible()
     await expect(tabs.getByRole('tab', { name: 'New thread' })).toHaveAttribute('aria-selected', 'true')
     // The app is still there, one tab away — and the draft thread goes when you leave it.

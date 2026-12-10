@@ -5,7 +5,7 @@ import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import ReactMarkdown from 'react-markdown'
 import rehypeRaw from 'rehype-raw'
 import remarkGfm from 'remark-gfm'
-import { Loader2, ArrowDown, EyeOff, FileText, Hash, Clock, Link2, Archive, MessageSquare, Minimize2, PanelRight } from 'lucide-react'
+import { Loader2, ArrowDown, EyeOff, FileText, Hash, Clock, Link2, Archive, MessageSquare, Minimize2, PanelRight, PanelRightClose, Maximize2, LayoutGrid } from 'lucide-react'
 import {
   api,
   APPS_ORIGIN,
@@ -24,17 +24,18 @@ import ChatInput, { type VoiceExtras } from './ChatInput'
 import { DEFAULT_EFFORT, modelName, useModelCatalogue } from './ModelSelector'
 import AppPreview from './AppPreview'
 import { legacyStorageFor } from '../lib/appStorageHandover'
-import SidePanel, { ARCHIVED_KEY, type PanelKey, type ThreadTab } from './SidePanel'
+import { ARCHIVED_KEY, PaneBody, TabActions, TabStrip, docItem, type StripDrag, type StripEntry, type StripItem } from './SidePanel'
+import { arrange, areaOf, EMPTY_PLACEMENT, moveTab, readPlacement, savePlacement, withoutTab, type Area, type Placement } from '../lib/tabAreas'
 import ArchivedThreads from './ArchivedThreads'
 import { useChatTabs, useTabsStore } from '../stores/tabsStore'
 import { PanelOpenerContext, usePanelOpener } from '../lib/panelOpener'
 import ResizeHandle from './ResizeHandle'
 import { useIsDesktop } from '../hooks/useIsDesktop'
-import { ContentTitle } from './ContentLayout'
+import { SidebarToggle } from './ContentLayout'
 import RunsPill from './RunsPill'
 import RunBlock from './RunBlock'
 import { RoutineChip } from './RoutineCard'
-import ThreadPanel, { type ThreadPanelState } from './ThreadPanel'
+import ThreadPanel from './ThreadPanel'
 import { useShallow } from 'zustand/react/shallow'
 import { createRoutine, routineOf, ROUTINE_CHANGED_EVENT, type Routine } from '../lib/routines'
 import { archiveDeadline, isActiveThread, isForeignRun, readThreadTabs, routineKindOf, saveThreadTabs, ThreadOpenerContext } from '../lib/threads'
@@ -57,6 +58,7 @@ const APP_MAX_PCT = 75
 const APP_PCT_KEY = 'app-pane-pct'
 /** The title bar's layout button: the side panel's toggle, or Show chat. */
 const TITLE_BUTTON = 'inline-flex items-center gap-1.5 rounded-lg px-1.5 py-1 text-[12px] text-text-muted transition-colors hover:bg-surface2 hover:text-text-primary'
+const TAB_ACTION = 'p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface2 transition-colors'
 
 function readAppPct(): number {
   try {
@@ -252,7 +254,8 @@ export default function ChatView({
   // message creates it.
   // `sourceId`: where it is started from — this conversation, or a thread
   // shown beside it (a passage of the thread, then).
-  const [newThread, setNewThread] = useState<{ convId: string; quote: ReplyTo | null; sourceId?: string; text?: string } | null>(null)
+  // `area`: the main area when started from its "+", the side panel otherwise.
+  const [newThread, setNewThread] = useState<{ convId: string; quote: ReplyTo | null; sourceId?: string; text?: string; area?: Area } | null>(null)
   // A side chat the chat's app opened (`jarvis.openThread`), waiting on its
   // first message: the app is answered with its id once sent, null if it is
   // closed or replaced unsent.
@@ -281,7 +284,7 @@ export default function ChatView({
     if (conversationId) saveThreadTabs(conversationId, ids)
   }
   const knownThreads = new Map(threads.map((t) => [t.id, t]))
-  const threadTabs: ThreadTab[] = [
+  const threadTabs: { key: string; title: string; unread: number; routine?: 'cron' | 'webhook' | null }[] = [
     ...[...new Set([...openTabIds, ...(openThreadId ? [openThreadId] : [])])]
       .filter((id) => knownThreads.has(id) || id === openThreadId)
       .map((id) => {
@@ -290,22 +293,12 @@ export default function ChatView({
       }),
     ...(pendingNew ? [{ key: 'thread:new', title: 'New thread', unread: 0 }] : []),
   ]
-  // The thread chosen to be shown: it brings the side pane into view.
-  const threadKey: PanelKey | null = pendingNew ? 'thread:new' : openThreadId ? `thread:${openThreadId}` : null
-  const threadPanel: ThreadPanelState | null =
-    pendingNew ? { kind: 'new', quote: newThread!.quote } : openThreadId ? { kind: 'open', id: openThreadId } : null
-
   // Its archived threads, when opened from the ⋯ menu: a tab of the side
   // pane, for this visit.
   const [archivedFor, setArchivedFor] = useState<string | null>(null)
   const archivedShown = !embedded && !!conversationId && archivedFor === conversationId
   const archivedThreads = threads.filter((t) => !isActiveThread(t)).sort((a, b) => b.updated_at - a.updated_at)
 
-  // The side pane: the chat's app, the tabs opened beside it, its open
-  // threads. A topic's documents alone don't open it — they wait behind the
-  // toggle.
-  const hasPanel = hasApp || tabs.length > 0 || threadTabs.length > 0 || archivedShown
-  const ownsPanel = hasApp || tabs.some((t) => !t.topic && !t.dossier) || threadTabs.length > 0 || archivedShown
   const isDesktop = useIsDesktop()
   // What this chat opens on: what it was last left showing on this device
   // (unset, the default) — unless something was just shared into its
@@ -321,6 +314,41 @@ export default function ChatView({
   // with the previous chat's panes would mount this one's composer hidden.
   if (pane.id !== conversationId) setPane({ id: conversationId, view: openingView() })
   const paneView = pane.id === conversationId ? pane.view : openingView()
+
+  // Two areas: the main one — the chat's own tab, then whatever was moved
+  // there — and the side panel — the app and a dossier's memory, then
+  // documents, links and threads. Where each movable tab sits is kept per
+  // device (lib/tabAreas); a tab with no place yet opens in the side panel.
+  const [placementState, setPlacementState] = useState(() => ({ id: conversationId, p: conversationId && !embedded ? readPlacement(conversationId) : EMPTY_PLACEMENT }))
+  if (placementState.id !== conversationId) setPlacementState({ id: conversationId, p: conversationId && !embedded ? readPlacement(conversationId) : EMPTY_PLACEMENT })
+  const placement = placementState.id === conversationId ? placementState.p : EMPTY_PLACEMENT
+  const setPlacement = (p: Placement) => {
+    setPlacementState({ id: conversationId, p })
+    if (conversationId) savePlacement(conversationId, p)
+  }
+  const newArea: Area = newThread?.area ?? 'side'
+  const arranged = arrange([
+    ...tabs.filter((t) => !t.dossier).map((t) => t.id),
+    ...threadTabs.map((t) => t.key).filter((k) => k !== 'thread:new'),
+    ...(archivedShown ? [ARCHIVED_KEY] : []),
+  ], placement)
+  if (pendingNew) arranged[newArea].push('thread:new')
+  const mainKeys = arranged.main
+  const sideKeys = [...(hasApp ? ['app'] : []), ...tabs.filter((t) => t.dossier).map((t) => t.id), ...arranged.side]
+  const areaOfKey = (key: string): Area => (key === 'chat' ? 'main' : key === 'thread:new' ? newArea : areaOf(key, placement))
+  // The tab each area shows: the one last picked there while it is still
+  // there; otherwise the chat, and in the side panel the app, else the last
+  // document opened, else the last tab.
+  const [picks, setPicks] = useState<{ id: string | undefined; main?: string; side?: string }>({ id: conversationId })
+  const tabPick: { main?: string; side?: string } = picks.id === conversationId ? picks : {}
+  const setPick = (area: Area, key: string) =>
+    setPicks((p) => ({ ...(p.id === conversationId ? p : { id: conversationId }), [area]: key }))
+  const mainActive = tabPick.main && mainKeys.includes(tabPick.main) ? tabPick.main : 'chat'
+  const sideActive = tabPick.side && sideKeys.includes(tabPick.side) ? tabPick.side
+    : hasApp ? 'app'
+    : [...tabs].reverse().find((t) => !t.topic && !t.dossier && sideKeys.includes(t.id))?.id
+      ?? [...tabs].reverse().find((t) => sideKeys.includes(t.id))?.id
+      ?? sideKeys[sideKeys.length - 1] ?? ''
   // Stored as a percentage, not pixels: the split should hold its proportions
   // when the window is resized, which a pixel width does not.
   const [appPct, setAppPct] = useState(readAppPct)
@@ -473,66 +501,108 @@ export default function ChatView({
     useChatStore.getState().setArchived(id, archived)
     if (archived) closeThreadTab(`thread:${id}`)
   }
-  const sidePane: 'app' | null = hasPanel ? 'app' : null
-  // Mobile has room for one pane: "both" (the desktop default) shows the app.
-  // A chat with only documents opens on the chat: they are beside it, not it.
-  // A thread just chosen shows beside the chat (on a phone, instead of it).
-  const baseView: PaneView = paneView ?? (isDesktop ? (ownsPanel ? 'both' : 'chat') : hasApp ? 'app' : 'chat')
-  const view: PaneView = threadKey ? (isDesktop ? (baseView === 'chat' ? 'both' : baseView) : 'app') : baseView
-  const appShown = sidePane === 'app' && view !== 'chat'
-  const chatShown = sidePane !== 'app' || (isDesktop ? view !== 'app' : view === 'chat')
+  // The side panel is always there on desktop — empty, it says what it is
+  // for. A phone has room for one area at a time: "both" (the desktop
+  // default) shows the side one.
+  const sideExists = !embedded && (isDesktop || sideKeys.length > 0)
+  const ownsPanel = hasApp || arranged.side.some((k) => k.startsWith('thread:') || k === ARCHIVED_KEY || tabs.some((t) => t.id === k && !t.topic && !t.dossier))
+  const view: PaneView = paneView ?? (isDesktop ? (ownsPanel ? 'both' : 'chat') : hasApp ? 'app' : 'chat')
+  // `appShown`: the side panel is on screen; `chatShown`: the main area is.
+  const appShown = sideExists && view !== 'chat'
+  const chatShown = !sideExists || (isDesktop ? view !== 'app' : !appShown)
 
-  // Desktop: the chat, both side by side, or the side pane alone. Mobile:
-  // the one pane shown.
+  // Desktop: the main area, both side by side, or the side panel alone.
+  // Mobile: the one area shown.
   function setView(next: PaneView) {
-    // Putting the pane away puts its thread away too, or it would hold it open.
-    if (threadKey && next === 'chat') openThread(null)
+    // Putting the panel away puts its thread away too, or the address would hold it open.
+    if (openThreadId && next === 'chat' && areaOfKey(`thread:${openThreadId}`) === 'side') openThread(null)
     setPane({ id: conversationId, view: next })
     if (conversationId) savePaneView(conversationId, next)
   }
   // The app asking for the chat (jarvis.prefill): beside it on desktop, instead of it on a phone.
   function togglePane(pane: 'chat' | 'app') {
+    if (pane === 'chat') setPick('main', 'chat')
     setView(!isDesktop ? pane : 'both')
   }
   // For the app's `jarvis.prefill`, which brings the chat into view.
-  const chatShownRef = useRef(chatShown)
-  chatShownRef.current = chatShown
+  const chatShownRef = useRef(chatShown && mainActive === 'chat')
+  chatShownRef.current = chatShown && mainActive === 'chat'
   const togglePaneRef = useRef(togglePane)
   togglePaneRef.current = togglePane
-  // Which tab the side pane shows: the app unless something else was picked
-  // (or opened) in this chat — and back to it when that tab closes.
-  const [activeTab, setActiveTab] = useState<{ id: string | undefined; key: PanelKey } | null>(null)
-  const pickedKey = activeTab && activeTab.id === conversationId ? activeTab.key : null
-  const docKey: PanelKey =
-    pickedKey && (pickedKey === 'app' ? hasApp : pickedKey === ARCHIVED_KEY ? archivedShown : tabs.some((t) => t.id === pickedKey)) ? pickedKey
-    : hasApp ? 'app'
-    : [...tabs].reverse().find((t) => !t.topic && !t.dossier)?.id ?? tabs[tabs.length - 1]?.id ?? threadTabs[threadTabs.length - 1]?.key ?? (archivedShown ? ARCHIVED_KEY : 'app')
-  const panelKey: PanelKey = threadKey ?? docKey
-  // The side pane holds the app and nothing else, and isn't beside the chat:
-  // drawn without its strip. Beside the chat, the strip carries the way to a
-  // new thread and the pane's own buttons (expand, close). A thread takes the
-  // same space as the app or a document: a tab among them, expanded with them.
-  const bare = hasApp && tabs.length === 0 && !archivedShown && threadTabs.length === 0 && !(isDesktop && chatShown)
-  const activate = (key: PanelKey) => {
-    if (key.startsWith('thread:')) {
-      if (key !== 'thread:new') openThread(key.slice('thread:'.length))
-      return
+
+  // An area brought into view for this visit, without making it the chat's saved choice.
+  const show = (area: Area) => {
+    if (isDesktop) {
+      if (area === 'side' ? !appShown : !chatShown) setPane({ id: conversationId, view: 'both' })
+    } else if (area === 'side' ? !appShown : !chatShown) {
+      setPane({ id: conversationId, view: area === 'main' ? 'chat' : 'app' })
     }
-    if (threadKey) openThread(null)
-    setActiveTab({ id: conversationId, key })
+  }
+  // A tab picked: its area shows it. A thread goes in the address (`?thread=`:
+  // it survives a reload, and Back leaves it); another tab of the area the
+  // address's thread is in takes it out.
+  const focus = (key: string, area: Area = areaOfKey(key)) => {
+    setPick(area, key)
+    if (key.startsWith('thread:') && key !== 'thread:new') openThread(key.slice('thread:'.length))
+    else if (openThreadId && areaOfKey(`thread:${openThreadId}`) === area) openThread(null)
+    // A new thread not yet written in goes when another tab of its area is picked.
+    else if (pendingNew && key !== 'thread:new' && newArea === area) setNewThread(null)
+    show(area)
+  }
+  // Picked in a strip. On a phone that is also the area the chat opens on next time.
+  const pickTab = (key: string, area: Area = areaOfKey(key)) => {
+    focus(key, area)
+    if (!isDesktop && conversationId) savePaneView(conversationId, area === 'main' ? 'chat' : 'app')
+  }
+  const focusRef = useRef(focus)
+  focusRef.current = focus
+  // A thread opened by its address (the sidebar, a notification, a link, its
+  // mark under a message) or a new one started anywhere: shown in its area.
+  // During render rather than in an effect, so it never flashes the tab before.
+  const threadKey = openThreadId ? `thread:${openThreadId}` : null
+  const freshNew = pendingNew ? newThread : null
+  const [seen, setSeen] = useState<{ id: string | undefined; thread: string | null; fresh: object | null }>({ id: undefined, thread: null, fresh: null })
+  if (!embedded && (seen.id !== conversationId || seen.thread !== threadKey || seen.fresh !== freshNew)) {
+    const sameChat = seen.id === conversationId
+    setSeen({ id: conversationId, thread: threadKey, fresh: freshNew })
+    const key = freshNew && (!sameChat || freshNew !== seen.fresh) ? 'thread:new' : threadKey && (!sameChat || threadKey !== seen.thread) ? threadKey : null
+    if (key) {
+      setPick(areaOfKey(key), key)
+      show(areaOfKey(key))
+    }
   }
 
-  // Show the side pane for this visit, without making it the chat's saved choice.
-  const revealPanel = () => {
-    if (!appShown) setPane({ id: conversationId, view: isDesktop ? 'both' : 'app' })
-  }
-  const startEmptyThread = () => conversationId && setNewThread({ convId: conversationId, quote: null })
+  // A new thread, waiting on its first message: in the side panel, or the
+  // main area when started from its "+".
+  const startEmptyThread = (area: Area = 'side') => conversationId && setNewThread({ convId: conversationId, quote: null, area })
   const openArchived = () => {
     if (!conversationId) return
     setArchivedFor(conversationId)
-    activate(ARCHIVED_KEY)
-    revealPanel()
+    focus(ARCHIVED_KEY)
   }
+
+  // A tab dragged from one strip to the other, or along its own.
+  const [dragging, setDragging] = useState<string | null>(null)
+  const dropTab = (key: string, area: Area, index?: number) => {
+    setDragging(null)
+    if (key === 'thread:new') setNewThread((n) => (n ? { ...n, area } : n))
+    else setPlacement(withoutTab(moveTab(arranged, key, area, index), 'thread:new'))
+    focus(key, area)
+    // The side panel's last tab taken out of it: nothing left to show there.
+    if (area === 'main' && isDesktop && sideKeys.length === 1 && sideKeys[0] === key) setPane({ id: conversationId, view: 'chat' })
+  }
+  const stripDrag = (area: Area): StripDrag | undefined => isDesktop ? {
+    area,
+    dragging,
+    onStart: setDragging,
+    onEnd: () => setDragging(null),
+    onDrop: (key, index) => dropTab(key, area, index),
+  } : undefined
+  // Anywhere over an area takes a tab, to the end of its strip.
+  const areaDrop = (area: Area) => isDesktop && dragging ? {
+    onDragOver: (e: React.DragEvent) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move' },
+    onDrop: (e: React.DragEvent) => { e.preventDefault(); dropTab(dragging, area) },
+  } : {}
 
   // Jarvis opened a tab: bring it forward. On desktop the pane opens beside
   // the chat; on the phone the view is left alone — the link in the answer
@@ -541,8 +611,9 @@ export default function ChatView({
   const focusAsk = useTabsStore((s) => (conversationId ? s.focus[conversationId] : undefined))
   useEffect(() => {
     if (!focusAsk || Date.now() - focusAsk.nonce > 15_000) return
-    activate(focusAsk.tabId)
-    if (isDesktop) revealPanel()
+    const area = areaOfKey(focusAsk.tabId)
+    if (isDesktop || area === 'main') focus(focusAsk.tabId)
+    else setPick(area, focusAsk.tabId)
   }, [focusAsk?.nonce])
 
   // On a phone a file opened from the chat takes the screen in its place, so
@@ -575,15 +646,11 @@ export default function ChatView({
     api.openTab(conversationId, { kind: 'doc', target: path })
       .then(({ tab, tabs }) => {
         useTabsStore.getState().setTabs(conversationId, tabs)
-        setActiveTab({ id: conversationId, key: tab.id })
         if (!isDesktop && !fileEntry.current && chatShownRef.current) {
           window.history.pushState({ ...(window.history.state ?? {}), jarvisFile: true }, '')
           fileEntry.current = true
         }
-        setPane((p) => {
-          const shown = p.id === conversationId && (isDesktop ? p.view === 'both' || p.view === 'app' : p.view === 'app')
-          return shown ? p : { id: conversationId, view: isDesktop ? 'both' : 'app' }
-        })
+        focusRef.current(tab.id)
       })
       .catch((e: Error) => window.__jarvisToast?.info(`Couldn't open it beside the chat: ${e.message}`))
   }, [conversationId, isDesktop])
@@ -1019,31 +1086,15 @@ export default function ChatView({
     hideTimerRef.current = setTimeout(() => setShowFloating(false), 1200)
   }
 
-  // The layout, as in Claude: beside the chat, the side pane has its own
+  // The layout, as in Claude: beside the chat, the side panel has its own
   // buttons (expand, close) at the end of its strip; put away, a button at
-  // the end of the title bar brings it back; alone, "Show chat" does. A
-  // phone has room for one pane: the button switches between the two.
-  const layoutButton = !hasPanel ? null
-    : isDesktop ? (
-      !chatShown ? (
-        <button type='button' onClick={() => setView('both')} aria-label='Show chat' title='Show the chat beside it' className={TITLE_BUTTON}>
-          <Minimize2 size={14} />
-          <span>Show chat</span>
-        </button>
-      ) : !appShown ? (
-        <button type='button' onClick={() => setView('both')} aria-label='Open the side panel' title='Open the side panel' className={TITLE_BUTTON}>
-          <PanelRight size={15} />
-        </button>
-      ) : null
-    ) : chatShown ? (
-      <button type='button' onClick={() => setView('app')} aria-label='Open the side panel' title='Open the side panel' className={TITLE_BUTTON}>
-        <PanelRight size={15} />
-      </button>
-    ) : (
-      <button type='button' onClick={() => setView('chat')} aria-label='Show chat' title='Back to the chat' className={TITLE_BUTTON}>
-        <MessageSquare size={14} />
-      </button>
-    )
+  // the end of the main strip brings it back; alone, "Show chat" does. A
+  // phone has one strip, and its tabs are the way between the two.
+  const layoutButton = isDesktop && chatShown && !appShown ? (
+    <button type='button' onClick={() => setView('both')} aria-label='Open the side panel' title='Open the side panel' className={TITLE_BUTTON}>
+      <PanelRight size={15} />
+    </button>
+  ) : null
 
   // In a thread, its place in the bar goes to closing it: threads go one
   // level deep, so a thread has no threads of its own to list — and the
@@ -1078,7 +1129,7 @@ export default function ChatView({
             onNotifyChange={handleNotifyChange}
             conversationId={conversationId}
             onMove={() => setMoving(true)}
-            onNewThread={ownThreads ? startEmptyThread : undefined}
+            onNewThread={ownThreads ? () => startEmptyThread() : undefined}
             routines={ownThreads && routineCount ? { count: routineCount, onOpen: () => navigate(`/routines?conversation_id=${conversationId}`) } : undefined}
             archivedThreads={ownThreads && archivedThreads.length ? { count: archivedThreads.length, onOpen: openArchived } : undefined}
             onRefreshApp={hasApp ? bumpApp : undefined}
@@ -1095,11 +1146,6 @@ export default function ChatView({
     .filter((t) => t.unread_count > 0 && t.id !== openThreadId && isActiveThread(t))
     .sort((a, b) => b.updated_at - a.updated_at)
 
-  const desktopTitle = (
-    <ContentTitle action={titleActions}>
-      {title}
-    </ContentTitle>
-  )
 
   const renderThread = (key: string) => conversationId && (
     <ThreadPanel
@@ -1110,6 +1156,11 @@ export default function ChatView({
         const waiter = appThreadRef.current
         appThreadRef.current = null
         waiter?.resolve(id)
+        // It keeps the place its new tab had.
+        if (newThread?.area === 'main') {
+          const rest = withoutTab(placement, `thread:${id}`)
+          setPlacement({ ...rest, main: [...rest.main, `thread:${id}`] })
+        }
         openThread(id)
       }}
     />
@@ -1120,6 +1171,95 @@ export default function ChatView({
     openNew: (sourceId: string, quote: ReplyTo | null) => setNewThread({ convId: conversationId, quote, sourceId }),
     open: (id: string) => openThread(id),
   }), [embedded, conversationId, opener, openThread])
+
+  // The strips: each tab, as its strip draws it.
+  const threadByKey = new Map(threadTabs.map((t) => [t.key, t]))
+  const itemOf = (key: string): StripItem | null => {
+    if (key === 'chat') return { key, title: title || 'New chat', hint: title || undefined, icon: null, primary: true }
+    if (key === 'app') return { key, title: 'App', icon: <LayoutGrid size={13} /> }
+    if (key === ARCHIVED_KEY) return { key, title: 'Archived threads', icon: <Archive size={13} />, onClose: () => setArchivedFor(null), movable: true }
+    const t = threadByKey.get(key)
+    if (t) {
+      return {
+        key,
+        title: t.title,
+        icon: t.routine === 'cron' ? <Clock size={13} /> : t.routine === 'webhook' ? <Link2 size={13} /> : <Hash size={13} className='text-accent' />,
+        hint: key === 'thread:new' ? 'New thread' : `${t.routine ? 'Routine' : 'Thread'} — ${t.title}`,
+        badge: t.unread > 0 ? t.unread : undefined,
+        onClose: () => closeThreadTab(key),
+        movable: true,
+      }
+    }
+    const tab = tabs.find((x) => x.id === key)
+    return tab && conversationId ? docItem(conversationId, tab) : null
+  }
+  const items = (keys: string[]) => keys.map(itemOf).filter((i): i is StripItem => !!i)
+  const tabActions = (active: string) => conversationId && active !== 'chat' ? (
+    <TabActions
+      conversationId={conversationId}
+      active={active}
+      tabs={tabs}
+      app={hasApp ? { onRefresh: bumpApp, url: appShareUrl } : undefined}
+      topicId={conv?.section_id ?? null}
+      onArchiveThread={(id) => archiveThread(id, true)}
+    />
+  ) : null
+  const showChatButton = (
+    <button type='button' onClick={() => setView('both')} aria-label='Show chat' title='Show the chat beside it' className={TITLE_BUTTON}>
+      <Minimize2 size={14} />
+      <span>Show chat</span>
+    </button>
+  )
+  const separator = <span className='mx-1 h-4 w-px bg-border' />
+  // Desktop: one strip per area. A phone: one strip, a rule between the two.
+  const mainStrip = !embedded && isDesktop && conversationId ? (
+    <TabStrip
+      label='Chat tabs'
+      testId='main-strip'
+      items={items(['chat', ...mainKeys])}
+      active={mainActive}
+      onSelect={(key) => pickTab(key, 'main')}
+      onNew={ownThreads ? () => startEmptyThread('main') : undefined}
+      drag={stripDrag('main')}
+      actions={<>{tabActions(mainActive)}{titleActions}</>}
+    />
+  ) : null
+  const sideStrip = isDesktop && conversationId ? (
+    <TabStrip
+      label='Side panel tabs'
+      testId='side-strip'
+      items={items(sideKeys)}
+      active={sideActive}
+      onSelect={(key) => pickTab(key, 'side')}
+      onNew={ownThreads ? () => startEmptyThread('side') : undefined}
+      drag={stripDrag('side')}
+      actions={chatShown ? (
+        <>
+          {tabActions(sideActive)}
+          {separator}
+          <button type='button' onClick={() => setView('app')} title='Expand — the side panel alone' aria-label='Expand the side panel' className={TAB_ACTION}>
+            <Maximize2 size={14} />
+          </button>
+          <button type='button' onClick={() => setView('chat')} title='Close the side panel' aria-label='Close the side panel' className={TAB_ACTION}>
+            <PanelRightClose size={14} />
+          </button>
+        </>
+      ) : <>{tabActions(sideActive)}{titleActions}{showChatButton}</>}
+    />
+  ) : null
+  const phoneStrip = !embedded && !isDesktop && conversationId ? (
+    <TabStrip
+      label='Chat tabs'
+      testId='phone-strip'
+      leading={<SidebarToggle />}
+      items={[...items(['chat', ...mainKeys]), ...(sideKeys.length ? ['divider' as const] : []), ...items(sideKeys)] as StripEntry[]}
+      active={chatShown ? mainActive : sideActive}
+      onSelect={(key) => pickTab(key)}
+      onNew={ownThreads ? () => startEmptyThread('side') : undefined}
+      actions={<>{tabActions(chatShown ? mainActive : sideActive)}{titleActions}</>}
+    />
+  ) : null
+  const archivedNode = archivedShown ? <ArchivedThreads threads={archivedThreads} onOpen={openThread} onRestore={(id) => archiveThread(id, false)} /> : null
 
   return (
     <ThreadOpenerContext.Provider value={ownOpener}>
@@ -1170,31 +1310,30 @@ export default function ChatView({
       />
     )}
     <div className='flex flex-col h-full'>
-      {/* Mobile title bar + toggle — above both panes */}
-      {/* Kept whatever the pane shows — app, document or thread — so switching
-          tabs never moves the page under the finger; the chat button is the way back. */}
-      {title && !embedded && (
-        <div className='md:hidden'>
-          <ContentTitle action={titleActions}>
-            {title}
-          </ContentTitle>
-        </div>
-      )}
+      {/* A phone: one strip above whichever area is shown, so switching tabs
+          never moves the page under the finger. */}
+      {phoneStrip}
 
-      {/* Panes */}
-      <div ref={splitRef} className='flex flex-1 min-h-0'>
-        {/* Chat pane — takes whatever the app pane leaves on desktop */}
+      {/* Areas */}
+      <div ref={splitRef} className='relative flex flex-1 min-h-0'>
+        {/* The main area — takes whatever the side panel leaves on desktop */}
         <div
           className={`flex flex-col h-full min-w-0 ${
             !chatShown ? 'hidden'
               : appShown ? 'flex flex-1 border-r border-border'
               : 'flex w-full'
           }`}
+          {...areaDrop('main')}
         >
-          {/* Desktop title — inside chat pane so preview gets full height */}
-          {title && !embedded && <div className='hidden md:block'>{desktopTitle}</div>}
-
-
+          {mainStrip}
+          <PaneBody
+            conversationId={conversationId ?? ''}
+            keys={mainKeys}
+            active={mainActive}
+            tabs={tabs}
+            renderThread={renderThread}
+            archived={archivedNode}
+            chat={<>
           {/* Messages */}
           <div ref={paneRef} className='relative flex-1 min-h-0'>
             <SelectionReply
@@ -1382,9 +1521,11 @@ export default function ChatView({
               : undefined}
             routineKind={routineAsked}
           />
+            </>}
+          />
         </div>
 
-        {/* Side pane: the app, documents, links and threads, as tabs */}
+        {/* Side panel: the app, documents, links and threads, as tabs */}
         {isDesktop && appShown && chatShown && (
           <ResizeHandle
             label='Resize the side panel'
@@ -1402,57 +1543,56 @@ export default function ChatView({
           />
         )}
 
-        {sidePane === 'app' && (
+        {sideExists && (
           // Hidden rather than unmounted, so the app keeps its state while away.
           <div
             className={`${appShown ? 'flex' : 'hidden'} flex-col h-full min-w-0 ${chatShown ? 'shrink-0' : 'flex-1'}`}
             // Only beside the chat: alone, it takes the full width, so a share
             // of a split it isn't part of would just break it.
             style={chatShown ? { width: `${appPct}%` } : undefined}
+            {...areaDrop('side')}
           >
-            {/* The app alone on desktop: the title comes along, toggle included */}
-            {isDesktop && !chatShown && title && desktopTitle}
-            {/* One SidePanel whatever it holds: the app alone (bare), or with tabs.
-                Switching between the two adds or removes the strip around the same
-                app, so its iframe is never reloaded by opening a thread. */}
-            <SidePanel
-                bare={bare}
-                conversationId={conversationId!}
-                tabs={tabs}
-                active={bare ? 'app' : panelKey}
-                onActivate={activate}
-                topicId={conv?.section_id ?? null}
-                threads={threadTabs}
-                onCloseThread={closeThreadTab}
-                onThreadDone={(id) => archiveThread(id, true)}
-                renderThread={renderThread}
-                archived={archivedShown ? {
-                  onClose: () => setArchivedFor(null),
-                  node: <ArchivedThreads threads={archivedThreads} onOpen={openThread} onRestore={(id) => archiveThread(id, false)} />,
-                } : undefined}
-                onNewThread={ownThreads ? startEmptyThread : undefined}
-                onExpand={isDesktop && chatShown ? () => setView('app') : undefined}
-                onHide={isDesktop && chatShown ? () => setView('chat') : undefined}
-                app={hasApp ? {
-                  onRefresh: bumpApp,
-                  url: appShareUrl,
-                  node: (
-                    <AppPreview
-                      appSlug={conv!.app_path!.replace(/^apps\//, '')}
-                      appToken={appShareToken}
-                      refreshKey={appRefreshKey}
-                      onRefresh={bumpApp}
-                      shareIntent={shareIntent}
-                      onShareIntentConsumed={onShareIntentConsumed}
-                      // Alone beside the chat, the app has its own bar (refresh, open); with
-                      // the strip, or alone under the title bar, those are elsewhere.
-                      toolbar={bare && chatShown}
-                      conversationId={conversationId}
-                      onCall={withTabs ? handleAppCall : undefined}
-                    />
-                  ),
-                } : undefined}
-              />
+            {sideStrip}
+            <PaneBody
+              conversationId={conversationId!}
+              keys={sideKeys}
+              active={sideActive}
+              tabs={tabs}
+              renderThread={renderThread}
+              archived={archivedNode}
+              empty={
+                <div data-testid='side-empty' className='flex flex-1 flex-col items-center justify-center gap-2 px-8 text-center text-[13px] text-text-muted'>
+                  <PanelRight size={20} className='mb-1' />
+                  <p className='text-text-secondary'>Threads and documents can sit here, beside the chat.</p>
+                  <p className='text-[12px]'>Drag a tab here, or start a thread with +.</p>
+                </div>
+              }
+              app={hasApp ? (
+                <AppPreview
+                  appSlug={conv!.app_path!.replace(/^apps\//, '')}
+                  appToken={appShareToken}
+                  refreshKey={appRefreshKey}
+                  onRefresh={bumpApp}
+                  shareIntent={shareIntent}
+                  onShareIntentConsumed={onShareIntentConsumed}
+                  toolbar={false}
+                  conversationId={conversationId}
+                  onCall={withTabs ? handleAppCall : undefined}
+                />
+              ) : undefined}
+            />
+          </div>
+        )}
+
+        {/* The side panel put away: dragging a tab shows where to drop it to open it. */}
+        {isDesktop && dragging && !appShown && (
+          <div
+            data-testid='side-drop'
+            onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move' }}
+            onDrop={(e) => { e.preventDefault(); e.stopPropagation(); dropTab(dragging, 'side') }}
+            className='absolute inset-y-0 right-0 z-30 flex w-56 items-center justify-center border-l-2 border-dashed border-accent/60 bg-accent/10 px-6 text-center text-[13px] font-medium text-accent backdrop-blur-[1px]'
+          >
+            Drop to open beside the chat
           </div>
         )}
 

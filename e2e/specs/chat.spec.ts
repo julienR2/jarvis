@@ -148,7 +148,7 @@ test.describe('chat rendering', () => {
     // Nothing about routines in the title bar while nothing runs.
     await expect(page.getByRole('main').getByTestId('runs-pill')).toHaveCount(0)
     await page.getByRole('main').locator('[title="Conversation options"]:visible').first().click()
-    await expect(page.getByRole('button', { name: 'New thread', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'New thread', exact: true }).filter({ hasText: 'New thread' })).toBeVisible()
     await expect(page.getByTestId('menu-routines')).toContainText('1')
     await page.getByTestId('menu-routines').click()
     await expect(page).toHaveURL(/\/routines\?conversation_id=/)
@@ -298,21 +298,22 @@ test.describe('chat rendering', () => {
 
     // Both by default, the app a tab of the side pane, its bar with reload,
     // a new thread, expand and close…
-    const appTab = main.getByRole('tab', { name: 'App' })
+    const appTab = main.getByRole('tab', { name: 'App', exact: true })
     await expect(appTab).toBeVisible()
-    await expect(main.getByTestId('panel-new-thread')).toBeVisible()
+    await expect(main.getByTestId('side-strip-new-thread')).toBeVisible()
     // …closed: the chat alone, the way back at the end of its title bar…
     await main.getByRole('button', { name: 'Close the side panel' }).click()
     await expect(app).toBeHidden()
     await expect(composer).toBeVisible()
     await main.getByRole('button', { name: 'Open the side panel' }).click()
     await expect(app).toBeVisible()
-    // …and expanded: the app alone, with only the title bar (Show chat), its
-    // actions in the ⋯ menu, as on a phone.
+    // …and expanded: the side panel alone, its strip carrying the chat's ⋯
+    // menu and Show chat; the chat's strip is gone with it.
     await main.getByRole('button', { name: 'Expand the side panel' }).click()
     await expect(composer).toBeHidden()
     await expect(app).toBeVisible()
-    await expect(appTab).toBeHidden()
+    await expect(appTab).toBeVisible()
+    await expect(main.getByTestId('main-strip')).toBeHidden()
     await expect(main.getByRole('button', { name: 'Show chat' })).toBeVisible()
     await main.locator('[title="Conversation options"]:visible').click()
     await expect(page.getByRole('button', { name: 'Refresh preview' })).toBeVisible()
@@ -379,7 +380,8 @@ test.describe('chat rendering', () => {
     await page.goto('c/00000000-0000-4000-8000-000000000004')
     await expect(app).toBeVisible()
     await expect(composer).toBeHidden()
-    await page.getByRole('button', { name: 'Show chat' }).click()
+    // The chat is the strip's first tab.
+    await page.getByTestId('phone-strip').locator('[data-primary="true"]').click()
     await expect(composer).toBeVisible()
     await expect(app).toBeHidden()
 

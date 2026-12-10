@@ -1,99 +1,93 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Archive, Brain, ExternalLink, FileText, FolderInput, FolderMinus, FolderOpen, Globe, Hash, LayoutGrid, Maximize2, PanelRightClose, Pin, Plus, RefreshCw, X, Clock, Link2 } from 'lucide-react'
+import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import { Archive, Brain, ExternalLink, FileText, FolderInput, FolderMinus, FolderOpen, Globe, Pin, Plus, RefreshCw, X } from 'lucide-react'
 import { api, tabContentUrl, type ChatTab } from '../api'
-import { useChatStore } from '../stores/chatStore'
 import { useTabsStore } from '../stores/tabsStore'
 import { Markdown } from './MessageBubble'
-import ConversationMenu from './ConversationMenu'
-import NameModal from './NameModal'
 import DossierMemory from './DossierMemory'
+import type { Area } from '../lib/tabAreas'
 
-/** What the side pane shows: the chat's app, one of its tabs, a thread (`thread:<id>`, `thread:new`), or its archived threads. */
-export type PanelKey = 'app' | string
+/**
+ * A chat's tabs, in two areas: the main one (the chat's own tab first, then
+ * whatever was moved there) and the side panel (the app and a dossier's
+ * memory first, then documents, links and threads). On a phone the two are
+ * one strip, a thin rule between them. Each area is a strip — `TabStrip` — and
+ * what its selected tab shows — `PaneBody`.
+ *
+ * A key names a tab: `chat`, `app`, a document's id, `thread:<id>`,
+ * `thread:new`, or the archived list.
+ */
+export type PanelKey = 'chat' | 'app' | string
 
 /** The tab listing the chat's archived threads. */
 export const ARCHIVED_KEY = 'archived-threads'
 
-/** A thread open beside the chat. */
-export interface ThreadTab {
+export interface StripItem {
   key: string
   title: string
-  unread: number
-  /** The routine that runs in it, if one does. */
-  routine?: 'cron' | 'webhook' | null
+  icon: ReactNode
+  hint?: string
+  /** Unread count, while the tab is in the background. */
+  badge?: number
+  /** The preview tab: in italics, replaced by the next one opened. */
+  temporary?: boolean
+  onPin?: () => void
+  onClose?: () => void
+  /** Can be dragged to the other area, or along its own. */
+  movable?: boolean
+  /** The chat's own tab: its name, always first, never closed. */
+  primary?: boolean
 }
 
-interface Props {
-  conversationId: string
-  tabs: ChatTab[]
-  active: PanelKey
-  onActivate: (key: PanelKey) => void
-  /** The chat's app, already built — kept mounted while another tab is shown, so it keeps its state. */
-  app?: { node: ReactNode; onRefresh: () => void; url?: string }
-  /** The chat's topic, when it has one: its tabs can be shared with it. */
-  topicId?: string | null
-  /** Threads open beside the chat, after the documents. */
-  threads?: ThreadTab[]
-  renderThread?: (key: string) => ReactNode
-  onCloseThread?: (key: string) => void
-  /** Done: put a thread away. */
-  onThreadDone?: (id: string) => void
-  /**
-   * Only the app: no strip, the app is the whole pane. Drawn by this same
-   * component rather than by the app alone, so opening a first thread or
-   * document adds the strip around the app instead of reloading it.
-   */
-  bare?: boolean
-  /** The chat's archived threads, open as a tab (from its ⋯ menu). */
-  archived?: { node: ReactNode; onClose: () => void }
-  /** "+" after the tabs: a new thread. */
-  onNewThread?: () => void
-  /** Beside the chat: the pane alone (expand), or put away. */
-  onExpand?: () => void
-  onHide?: () => void
+export type StripEntry = StripItem | 'divider'
+
+export interface StripDrag {
+  area: Area
+  /** The tab being dragged, from either strip. */
+  dragging: string | null
+  onStart: (key: string) => void
+  onEnd: () => void
+  /** Dropped here, before the area's movable tab at `index` (at the end without one). */
+  onDrop: (key: string, index?: number) => void
+}
+
+/** The tab a document opened beside the chat gets. */
+export function docItem(conversationId: string, tab: ChatTab): StripItem {
+  const setTabs = useTabsStore.getState().setTabs
+  return {
+    key: tab.id,
+    title: tab.title,
+    icon: tab.dossier ? <Brain size={13} className='text-accent' /> : tab.topic ? <FolderOpen size={13} /> : tab.kind === 'doc' ? <FileText size={13} /> : <Globe size={13} />,
+    hint: tab.dossier ? "The dossier's memory — what Jarvis keeps current here" : tab.topic ? `Pinned to ${tab.topic.name} — ${tab.target}` : tab.target,
+    temporary: !tab.pinned,
+    onPin: !tab.pinned
+      ? () => api.updateTab(conversationId, tab.id, { pinned: true }).then(({ tabs }) => setTabs(conversationId, tabs)).catch(() => {})
+      : undefined,
+    // A topic's document is the topic's: removed there, not closed here.
+    // …and the dossier's memory stays as long as the dossier does.
+    onClose: tab.topic || tab.dossier
+      ? undefined
+      : () => api.closeTab(conversationId, tab.id).then(({ tabs }) => setTabs(conversationId, tabs)).catch(() => {}),
+    movable: !tab.dossier,
+  }
 }
 
 /**
- * The pane beside the chat once it holds more than the app: one bar — a strip
- * of tabs (the app first, then documents and links in the order they were
- * opened, then threads) with the selected tab's actions at its end — and the
- * tab selected. The temporary tab (unpinned, replaced by the next one opened)
- * is in italics, as in an editor's preview tab; double-click or the pin keeps
- * it. A thread's tab is its title: double-click renames it.
+ * One bar: what comes before the tabs (a phone's menu button), the tabs —
+ * scrolling sideways once they outgrow it — a "+" after them, then the
+ * actions: the selected tab's, then the bar's own. On desktop a movable tab
+ * drags along its strip or onto the other one.
  */
-export default function SidePanel({ conversationId, tabs, active, onActivate, app, topicId, threads = [], renderThread, onCloseThread, onThreadDone, bare, archived, onNewThread, onExpand, onHide }: Props) {
-  const setTabs = useTabsStore((s) => s.setTabs)
-  const bump = useTabsStore((s) => s.bump)
-  const activeTab = tabs.find((t) => t.id === active)
-
-  const pin = (tab: ChatTab) =>
-    api.updateTab(conversationId, tab.id, { pinned: true }).then(({ tabs }) => setTabs(conversationId, tabs)).catch(() => {})
-  const close = (tab: ChatTab) =>
-    api.closeTab(conversationId, tab.id).then(({ tabs }) => setTabs(conversationId, tabs)).catch(() => {})
-  const shareWithTopic = (tab: ChatTab) =>
-    api.shareTabWithTopic(conversationId, tab.id)
-      .then(({ tab: shared, tabs }) => { setTabs(conversationId, tabs); onActivate(shared.id) })
-      .catch((e: Error) => window.__jarvisToast?.error(e.message))
-  // Every chat of the topic gets the new list by event, this one included.
-  const removeFromTopic = (tab: ChatTab) =>
-    api.removeTopicDoc(tab.topic!.id, tab.id).catch((e: Error) => window.__jarvisToast?.error(e.message))
-
-  const activeThread = threads.find((t) => t.key === active)
-  // Threads stay mounted once shown, hidden while another tab is: switching
-  // back is a toggle, not a fresh load of the thread and its whole transcript.
-  // Closing its tab lets it go.
-  const [visited, setVisited] = useState<string[]>([])
-  if (activeThread && !visited.includes(activeThread.key)) setVisited([...visited, activeThread.key])
-  const kept = threads.filter((t) => t.key === active || visited.includes(t.key))
-  const onArchived = active === ARCHIVED_KEY && !!archived
-  const openUrl = onArchived ? undefined : activeThread ? undefined : activeTab ? (activeTab.kind === 'link' ? activeTab.target : tabContentUrl(activeTab)) : app?.url
-  const refresh = onArchived ? undefined : activeThread ? undefined : activeTab ? () => bump(activeTab.id) : app?.onRefresh
-  const threadId = activeThread && activeThread.key !== 'thread:new' ? activeThread.key.slice('thread:'.length) : null
-  const threadNotify = useChatStore((s) => (threadId ? s.conversations[threadId]?.notify : undefined))
-  const [renaming, setRenaming] = useState(false)
-  const renameThread = (key: string, title: string) =>
-    key !== 'thread:new' && useChatStore.getState().patchConversation(key.slice('thread:'.length), { title })
-
+export function TabStrip({ label, items, active, onSelect, onNew, leading, actions, drag, testId }: {
+  label: string
+  items: StripEntry[]
+  active: string
+  onSelect: (key: string) => void
+  onNew?: () => void
+  leading?: ReactNode
+  actions?: ReactNode
+  drag?: StripDrag
+  testId?: string
+}) {
   // The strip scrolls sideways once the tabs outgrow it: a vertical wheel
   // scrolls it too, its edges fade where more tabs hide, and the selected one
   // is always brought into view.
@@ -124,204 +118,234 @@ export default function SidePanel({ conversationId, tabs, active, onActivate, ap
     for (const child of Array.from(el.children)) observer.observe(child)
     measure()
     return () => observer.disconnect()
-  }, [tabs.length, threads.length, !!app, !!archived])
+  }, [items.length])
   useEffect(() => {
     reveal()
     measure()
   }, [active])
   const fade = `linear-gradient(to right, ${hidden.left ? 'transparent' : '#000'}, #000 ${hidden.left ? '1.5rem' : '0'}, #000 calc(100% - ${hidden.right ? '1.5rem' : '0px'}), ${hidden.right ? 'transparent' : '#000'})`
 
-  return (
-    // flex-1, not h-full: alone on desktop the chat's title bar sits above it,
-    // and a full height would push the composer below the window.
-    <div className='flex flex-col flex-1 min-h-0 bg-bg'>
-      {/* box-content: 48px plus its border, like the title bar beside it (ContentTitle). */}
-      {!bare && <div className='flex items-center gap-1 border-b border-border h-12 box-content shrink-0 pl-1.5 pr-2'>
-        <div
-          ref={strip}
-          role='tablist'
-          onScroll={measure}
-          onWheel={(e) => { if (strip.current && Math.abs(e.deltaY) > Math.abs(e.deltaX)) strip.current.scrollLeft += e.deltaY }}
-          style={{ maskImage: fade, WebkitMaskImage: fade }}
-          className='flex flex-1 min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden py-1'
-        >
-          {app && (
-            <TabButton selected={active === 'app'} onSelect={() => onActivate('app')} icon={<LayoutGrid size={13} />} title='App' />
-          )}
-          {tabs.map((tab) => (
-            <TabButton
-              key={tab.id}
-              selected={active === tab.id}
-              onSelect={() => onActivate(tab.id)}
-              onDoubleClick={() => !tab.pinned && pin(tab)}
-              icon={tab.dossier ? <Brain size={13} className='text-accent' /> : tab.topic ? <FolderOpen size={13} /> : tab.kind === 'doc' ? <FileText size={13} /> : <Globe size={13} />}
-              title={tab.title}
-              hint={tab.dossier ? "The dossier's memory — what Jarvis keeps current here" : tab.topic ? `Pinned to ${tab.topic.name} — ${tab.target}` : tab.target}
-              temporary={!tab.pinned}
-              onPin={!tab.pinned ? () => pin(tab) : undefined}
-              // A topic's document is the topic's: removed there, not closed here.
-              // …and the dossier's memory stays as long as the dossier does.
-              onClose={tab.topic || tab.dossier ? undefined : () => close(tab)}
-            />
-          ))}
-          {threads.map((t) => (
-            <TabButton
-              key={t.key}
-              selected={active === t.key}
-              onSelect={() => onActivate(t.key)}
-              icon={t.routine === 'cron' ? <Clock size={13} /> : t.routine === 'webhook' ? <Link2 size={13} /> : <Hash size={13} className='text-accent' />}
-              title={t.title}
-              hint={t.key === 'thread:new' ? 'New thread' : `${t.routine ? 'Routine' : 'Thread'} — ${t.title} (double-click to rename)`}
-              badge={active !== t.key && t.unread > 0 ? t.unread : undefined}
-              onRename={t.key !== 'thread:new' ? (title) => renameThread(t.key, title) : undefined}
-              onClose={onCloseThread ? () => onCloseThread(t.key) : undefined}
-            />
-          ))}
-          {archived && (
-            <TabButton
-              selected={active === ARCHIVED_KEY}
-              onSelect={() => onActivate(ARCHIVED_KEY)}
-              icon={<Archive size={13} />}
-              title='Archived threads'
-              onClose={archived.onClose}
-            />
-          )}
-        </div>
-        {onNewThread && (
-          <button type='button' onClick={onNewThread} title='New thread' aria-label='New thread' data-testid='panel-new-thread' className={`${ACTION} shrink-0`}>
-            <Plus size={14} />
-          </button>
-        )}
-        <div className='flex items-center gap-0.5 shrink-0'>
-          {activeTab && !activeTab.topic && !activeTab.dossier && topicId && (
-            <button onClick={() => shareWithTopic(activeTab)} title='Pin to the category — a tab in each of its chats' className={ACTION}>
-              <FolderInput size={14} />
-            </button>
-          )}
-          {activeTab?.topic && (
-            <button onClick={() => removeFromTopic(activeTab)} title={`Remove from ${activeTab.topic.name}`} className={ACTION}>
-              <FolderMinus size={14} />
-            </button>
-          )}
-          {refresh && (
-            <button onClick={refresh} title='Reload' className={ACTION}>
-              <RefreshCw size={14} />
-            </button>
-          )}
-          {openUrl && (
-            <a href={openUrl} target='_blank' rel='noopener noreferrer' title='Open in new tab' className={ACTION}>
-              <ExternalLink size={14} />
-            </a>
-          )}
-          {/* The thread's own settings — its notifications, not the chat's in the title bar. */}
-          {threadId && onThreadDone && (
-            <span data-testid='thread-menu' className='flex'>
-            <ConversationMenu
-              conversationId={threadId}
-              notify={threadNotify}
-              onNotifyChange={(notify) => useChatStore.getState().patchConversation(threadId, { notify })}
-              onArchive={() => onThreadDone(threadId)}
-              onRename={() => setRenaming(true)}
-            />
-            </span>
-          )}
-          {(onExpand || onHide) && <span className='mx-1 h-4 w-px bg-border' />}
-          {onExpand && (
-            <button type='button' onClick={onExpand} title='Expand — the side panel alone' aria-label='Expand the side panel' className={ACTION}>
-              <Maximize2 size={14} />
-            </button>
-          )}
-          {onHide && (
-            <button type='button' onClick={onHide} title='Close the side panel' aria-label='Close the side panel' className={ACTION}>
-              <PanelRightClose size={14} />
-            </button>
-          )}
-          {renaming && activeThread && (
-            <NameModal
-              title='Edit name'
-              initialValue={activeThread.title}
-              onSubmit={(title) => { if (title !== activeThread.title) renameThread(activeThread.key, title) }}
-              onClose={() => setRenaming(false)}
-            />
-          )}
-        </div>
-      </div>}
+  // Where a dragged tab would land: before the movable tab at this index.
+  const [dropAt, setDropAt] = useState<number | null>(null)
+  const dropIndex = (e: DragEvent) => {
+    const tabs = Array.from(strip.current?.querySelectorAll<HTMLElement>('[data-movable="true"]') ?? [])
+    const i = tabs.findIndex((t) => { const r = t.getBoundingClientRect(); return e.clientX < r.left + r.width / 2 })
+    return i === -1 ? tabs.length : i
+  }
+  const dropping = !!drag?.dragging
+  const dropProps = drag ? {
+    onDragOver: (e: DragEvent) => {
+      if (!drag.dragging) return
+      e.preventDefault()
+      e.dataTransfer.dropEffect = 'move'
+      const i = dropIndex(e)
+      if (i !== dropAt) setDropAt(i)
+    },
+    onDragLeave: (e: DragEvent) => {
+      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropAt(null)
+    },
+    onDrop: (e: DragEvent) => {
+      if (!drag.dragging) return
+      e.preventDefault()
+      e.stopPropagation()
+      drag.onDrop(drag.dragging, dropIndex(e))
+      setDropAt(null)
+    },
+  } : {}
+  useEffect(() => { if (!dropping) setDropAt(null) }, [dropping])
 
-      <div className='relative flex-1 min-h-0 flex flex-col'>
-        {app && <div className={`${active === 'app' ? 'flex' : 'hidden'} flex-1 min-h-0 flex-col`}>{app.node}</div>}
-        {activeTab?.dossier && <DossierMemory conversationId={conversationId} dossierId={activeTab.dossier.id} />}
-        {activeTab?.kind === 'doc' && !activeTab.dossier && <DocView key={activeTab.id} tab={activeTab} />}
-        {activeTab?.kind === 'link' && <LinkView key={activeTab.id} tab={activeTab} />}
-        {onArchived && archived.node}
-        {/* Kept out of sight rather than display:none, which would lose a
-            thread's scroll position. */}
-        {kept.map((t) => (
-          <div
-            key={t.key}
-            aria-hidden={t.key !== active}
-            // The one on screen only: those kept behind are not the thread you are in.
-            data-testid={t.key === active ? 'thread-panel' : undefined}
-            className={t.key === active ? 'flex flex-1 min-h-0 flex-col' : 'invisible pointer-events-none absolute inset-0 flex flex-col'}
-          >
-            {renderThread?.(t.key)}
-          </div>
-        ))}
+  let movableIndex = 0
+  const marker = <span aria-hidden className='h-6 w-0.5 shrink-0 rounded-full bg-accent' />
+  return (
+    // box-content: 48px plus its border, the height of a title bar.
+    <div
+      data-testid={testId}
+      className={`flex items-center gap-1 border-b border-border h-12 box-content shrink-0 pl-1.5 pr-2 transition-colors ${dropAt !== null ? 'bg-accent/5' : ''}`}
+      {...dropProps}
+    >
+      {leading}
+      <div
+        ref={strip}
+        role='tablist'
+        aria-label={label}
+        onScroll={measure}
+        onWheel={(e) => { if (strip.current && Math.abs(e.deltaY) > Math.abs(e.deltaX)) strip.current.scrollLeft += e.deltaY }}
+        style={{ maskImage: fade, WebkitMaskImage: fade }}
+        className='flex flex-1 min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden py-1'
+      >
+        {items.map((item, i) => {
+          if (item === 'divider') return <span key={`divider-${i}`} aria-hidden data-testid='strip-divider' className='mx-1 h-5 w-px shrink-0 bg-border' />
+          const at = item.movable ? movableIndex++ : -1
+          return (
+            <span key={item.key} className='contents'>
+              {at !== -1 && dropAt === at && marker}
+              <TabButton
+                item={item}
+                selected={active === item.key}
+                onSelect={() => onSelect(item.key)}
+                draggable={!!drag && !!item.movable}
+                dragged={drag?.dragging === item.key}
+                onDragStart={() => drag?.onStart(item.key)}
+                onDragEnd={() => drag?.onEnd()}
+              />
+            </span>
+          )
+        })}
+        {dropAt !== null && dropAt === movableIndex && marker}
       </div>
+      {onNew && (
+        <button type='button' onClick={onNew} title='New thread' aria-label='New thread' data-testid={`${testId ?? 'strip'}-new-thread`} className={`${ACTION} shrink-0`}>
+          <Plus size={14} />
+        </button>
+      )}
+      {actions && <div className='flex items-center gap-0.5 shrink-0'>{actions}</div>}
+    </div>
+  )
+}
+
+/** The selected tab's own actions: a thread's archive, a document's or the app's reload and open. */
+export function TabActions({ conversationId, active, tabs, app, topicId, onArchiveThread }: {
+  conversationId: string
+  active: string
+  tabs: ChatTab[]
+  app?: { onRefresh: () => void; url?: string }
+  topicId?: string | null
+  onArchiveThread: (id: string) => void
+}) {
+  const setTabs = useTabsStore((s) => s.setTabs)
+  const bump = useTabsStore((s) => s.bump)
+  const tab = tabs.find((t) => t.id === active)
+  if (active.startsWith('thread:')) {
+    if (active === 'thread:new') return null
+    const id = active.slice('thread:'.length)
+    return (
+      <button type='button' onClick={() => onArchiveThread(id)} title='Archive this thread (it can be brought back from the Archive)' aria-label='Archive this thread' data-testid='thread-archive' className={ACTION}>
+        <Archive size={14} />
+      </button>
+    )
+  }
+  const openUrl = tab ? (tab.kind === 'link' ? tab.target : tabContentUrl(tab)) : active === 'app' ? app?.url : undefined
+  const refresh = tab ? () => bump(tab.id) : active === 'app' ? app?.onRefresh : undefined
+  const shareWithTopic = (tab: ChatTab) =>
+    api.shareTabWithTopic(conversationId, tab.id)
+      .then(({ tabs }) => setTabs(conversationId, tabs))
+      .catch((e: Error) => window.__jarvisToast?.error(e.message))
+  // Every chat of the topic gets the new list by event, this one included.
+  const removeFromTopic = (tab: ChatTab) =>
+    api.removeTopicDoc(tab.topic!.id, tab.id).catch((e: Error) => window.__jarvisToast?.error(e.message))
+  return (
+    <>
+      {tab && !tab.topic && !tab.dossier && topicId && (
+        <button onClick={() => shareWithTopic(tab)} title='Pin to the category — a tab in each of its chats' className={ACTION}>
+          <FolderInput size={14} />
+        </button>
+      )}
+      {tab?.topic && (
+        <button onClick={() => removeFromTopic(tab)} title={`Remove from ${tab.topic.name}`} className={ACTION}>
+          <FolderMinus size={14} />
+        </button>
+      )}
+      {refresh && (
+        <button onClick={refresh} title='Reload' className={ACTION}>
+          <RefreshCw size={14} />
+        </button>
+      )}
+      {openUrl && (
+        <a href={openUrl} target='_blank' rel='noopener noreferrer' title='Open in new tab' className={ACTION}>
+          <ExternalLink size={14} />
+        </a>
+      )}
+    </>
+  )
+}
+
+/**
+ * What an area's selected tab shows. The chat and the app stay mounted while
+ * another tab is shown, and so does a thread once shown — switching back is a
+ * toggle, not a fresh load of its whole transcript; closing its tab lets it go.
+ */
+export function PaneBody({ conversationId, keys, active, tabs, chat, app, renderThread, archived, empty }: {
+  conversationId: string
+  /** Every tab of the area. */
+  keys: string[]
+  active: string
+  tabs: ChatTab[]
+  chat?: ReactNode
+  app?: ReactNode
+  renderThread?: (key: string) => ReactNode
+  archived?: ReactNode
+  /** Shown with no tab at all. */
+  empty?: ReactNode
+}) {
+  const threads = keys.filter((k) => k.startsWith('thread:'))
+  const [visited, setVisited] = useState<string[]>([])
+  if (active.startsWith('thread:') && !visited.includes(active)) setVisited([...visited, active])
+  const kept = threads.filter((k) => k === active || visited.includes(k))
+  const tab = tabs.find((t) => t.id === active)
+  // Kept out of sight rather than display:none, which would lose the scroll position.
+  const shown = (on: boolean) => (on ? 'flex flex-1 min-h-0 flex-col' : 'invisible pointer-events-none absolute inset-0 flex flex-col')
+  return (
+    <div className='relative flex-1 min-h-0 flex flex-col bg-bg'>
+      {chat && <div aria-hidden={active !== 'chat'} className={shown(active === 'chat')}>{chat}</div>}
+      {app && <div className={`${active === 'app' ? 'flex' : 'hidden'} flex-1 min-h-0 flex-col`}>{app}</div>}
+      {tab?.dossier && <DossierMemory conversationId={conversationId} dossierId={tab.dossier.id} />}
+      {tab?.kind === 'doc' && !tab.dossier && <DocView key={tab.id} tab={tab} />}
+      {tab?.kind === 'link' && <LinkView key={tab.id} tab={tab} />}
+      {active === ARCHIVED_KEY && archived}
+      {kept.map((k) => (
+        <div
+          key={k}
+          aria-hidden={k !== active}
+          // The one on screen only: those kept behind are not the thread you are in.
+          data-testid={k === active ? 'thread-panel' : undefined}
+          className={shown(k === active)}
+        >
+          {renderThread?.(k)}
+        </div>
+      ))}
+      {keys.length === 0 && empty}
     </div>
   )
 }
 
 const ACTION = 'p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface2 transition-colors'
 
-function TabButton({
-  selected, onSelect, onDoubleClick, icon, title, hint, temporary, badge, onPin, onRename, onClose,
-}: {
+function TabButton({ item, selected, onSelect, draggable, dragged, onDragStart, onDragEnd }: {
+  item: StripItem
   selected: boolean
   onSelect: () => void
-  onDoubleClick?: () => void
-  icon: ReactNode
-  title: string
-  hint?: string
-  temporary?: boolean
-  /** Unread count, while the tab is in the background. */
-  badge?: number
-  onPin?: () => void
-  /** Double-click edits the title in place. */
-  onRename?: (title: string) => void
-  onClose?: () => void
+  draggable: boolean
+  dragged: boolean
+  onDragStart: () => void
+  onDragEnd: () => void
 }) {
-  const [renaming, setRenaming] = useState<string | null>(null)
-  const save = () => {
-    const next = renaming?.trim()
-    setRenaming(null)
-    if (next && next !== title) onRename?.(next)
-  }
+  const { title, icon, hint, temporary, onPin, onClose, primary } = item
+  const badge = !selected && item.badge ? item.badge : undefined
   return (
     <div
       role='tab'
       aria-selected={selected}
       title={hint ?? title}
       onClick={onSelect}
-      onDoubleClick={onRename ? () => setRenaming(title) : onDoubleClick}
-      className={`group flex items-center gap-1.5 h-8 pl-2.5 ${onPin || onClose ? 'pr-1' : 'pr-2.5'} max-w-[13rem] shrink-0 rounded-lg cursor-pointer text-xs select-none transition-colors ${
+      onDoubleClick={onPin}
+      data-movable={item.movable ? 'true' : undefined}
+      data-primary={primary ? 'true' : undefined}
+      draggable={draggable || undefined}
+      onDragStart={draggable ? (e) => {
+        e.dataTransfer.effectAllowed = 'move'
+        // Firefox starts no drag without data.
+        e.dataTransfer.setData('text/plain', title)
+        onDragStart()
+      } : undefined}
+      onDragEnd={draggable ? onDragEnd : undefined}
+      className={`group flex items-center gap-1.5 h-8 pl-2.5 ${onPin || onClose ? 'pr-1' : 'pr-2.5'} ${primary ? 'max-w-[16rem] border border-border' : 'max-w-[13rem]'} shrink-0 rounded-lg cursor-pointer select-none transition-colors ${
+        primary ? 'text-[13px]' : 'text-xs'
+      } ${
         selected ? 'bg-surface2 text-text-primary font-medium' : 'text-text-muted hover:text-text-primary hover:bg-surface2/60'
-      }`}
+      } ${dragged ? 'opacity-40' : ''}`}
     >
-      <span className='shrink-0'>{icon}</span>
-      {renaming !== null ? (
-        <input
-          autoFocus
-          value={renaming}
-          onChange={(e) => setRenaming(e.target.value)}
-          onBlur={save}
-          onClick={(e) => e.stopPropagation()}
-          onKeyDown={(e) => { if (e.key === 'Enter') save(); if (e.key === 'Escape') setRenaming(null) }}
-          aria-label='Side chat name'
-          className='w-32 min-w-0 rounded border border-border bg-bg px-1 py-0.5 text-xs text-text-primary focus:border-accent focus:outline-none'
-        />
-      ) : (
-        <span className={`truncate ${temporary ? 'italic' : ''}`}>{title}</span>
-      )}
+      {icon && <span className='shrink-0'>{icon}</span>}
+      <span className={`truncate ${temporary ? 'italic' : ''}`}>{title}</span>
       {badge ? <span className='shrink-0 rounded-full bg-accent px-1.5 text-[10px] font-medium text-white'>{badge}</span> : null}
       {onPin && (
         <button
