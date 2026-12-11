@@ -105,38 +105,16 @@ fun Drawer(model: HomeModel, ui: LauncherUi, actions: LauncherActions) {
                 }
                 // Hidden, not gone, while an icon is dragged out of it to the home screen.
                 .alpha(if (ui.drag.active) 0f else 1f)
-                .background(Color(0xFA141210))
+                // Opaque: the search field sits right over the home screen's bar and dock.
+                .background(Color(0xFF141210))
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .imePadding(),
         ) {
-            TextField(
-                value = query,
-                onValueChange = { query = it },
-                singleLine = true,
-                placeholder = { Text("Search apps and Jarvis") },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { submit() }),
-                shape = RoundedCornerShape(26.dp),
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = Color.White.copy(alpha = 0.14f),
-                    unfocusedContainerColor = Color.White.copy(alpha = 0.1f),
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
-                    focusedPlaceholderColor = Color.White.copy(alpha = 0.6f),
-                    unfocusedPlaceholderColor = Color.White.copy(alpha = 0.6f),
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
-                    cursorColor = Color.White,
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-            )
             LazyVerticalGrid(
                 columns = GridCells.Fixed(COLUMNS),
                 state = grid,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.weight(1f).fillMaxWidth(),
             ) {
                 if (jarvis.isNotEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }) { Header("Jarvis") }
@@ -167,6 +145,30 @@ fun Drawer(model: HomeModel, ui: LauncherUi, actions: LauncherActions) {
                     }
                 }
             }
+            // At the bottom, in the thumb's reach; it rides above the keyboard (imePadding).
+            TextField(
+                value = query,
+                onValueChange = { query = it },
+                singleLine = true,
+                placeholder = { Text("Search apps and Jarvis") },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { submit() }),
+                shape = RoundedCornerShape(26.dp),
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = Color.White.copy(alpha = 0.14f),
+                    unfocusedContainerColor = Color.White.copy(alpha = 0.1f),
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
+                    focusedPlaceholderColor = Color.White.copy(alpha = 0.6f),
+                    unfocusedPlaceholderColor = Color.White.copy(alpha = 0.6f),
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                    cursorColor = Color.White,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+            )
         }
     }
 }
