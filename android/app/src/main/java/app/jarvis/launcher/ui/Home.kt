@@ -66,8 +66,6 @@ import app.jarvis.launcher.core.Spot
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
-const val COLUMNS = HomeLayout.COLUMNS
-
 /** Direction A: pages of icons, the Jarvis bar above the dock. */
 @Composable
 fun HomeScreen(model: HomeModel, composer: Composer, ui: LauncherUi, actions: LauncherActions) {
@@ -198,8 +196,8 @@ private fun PageGrid(page: Int, shown: Boolean, model: HomeModel, ui: LauncherUi
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)) {
         (0 until HomeLayout.ROWS).forEach { r ->
             Row(Modifier.fillMaxWidth().weight(1f)) {
-                (0 until COLUMNS).forEach { c ->
-                    val i = r * COLUMNS + c
+                (0 until HomeLayout.COLUMNS).forEach { c ->
+                    val i = r * HomeLayout.COLUMNS + c
                     Box(
                         Modifier
                             .weight(1f)

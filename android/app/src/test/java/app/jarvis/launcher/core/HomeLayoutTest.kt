@@ -85,6 +85,15 @@ class HomeLayoutTest {
         assertEquals(listOf("c", null, "d", null, null), v1.dock)
         assertEquals(listOf("a", "b"), v1.gridItems)
         assertEquals(Spot.Cell(0, 1), v1.find("b"))
+        // v2 was saved with 4 columns: each item keeps its row and column in the wider grid.
+        val v2 = HomeLayout.decode("""{"v":2,"pages":[[null,"a",null,null,"b",null,null,"c"],["d"]],"dock":[]}""")!!
+        assertEquals(Spot.Cell(0, 1), v2.find("a"))
+        assertEquals(Spot.Cell(0, HomeLayout.COLUMNS), v2.find("b"))
+        assertEquals(Spot.Cell(0, HomeLayout.COLUMNS + 3), v2.find("c"))
+        assertEquals(Spot.Cell(1, 0), v2.find("d"))
+        // Saved wider than the grid: what is off the edge goes to the first free cell of its page.
+        val wide = HomeLayout.decode("""{"v":3,"cols":${HomeLayout.COLUMNS + 2},"pages":[[null,null,null,null,null,null,"e"]],"dock":[]}""")!!
+        assertEquals(Spot.Cell(0, 0), wide.find("e"))
         assertNull(HomeLayout.decode("not json"))
         assertNull(HomeLayout.decode(null))
     }

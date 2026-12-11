@@ -110,14 +110,15 @@ data class HomeLayout(
         HomeLayout(pages.map { cells -> cells.map { if (it != null && keep(it)) it else null } }, dock.map { if (it != null && keep(it)) it else null })
 
     fun encode(): String = JSONObject().apply {
-        put("v", 2)
+        put("v", 3)
+        put("cols", COLUMNS)
         put("pages", JSONArray().apply { pages.forEach { cells -> put(JSONArray().apply { cells.forEach { put(it ?: JSONObject.NULL) } }) } })
         put("dock", JSONArray().apply { dock.forEach { put(it ?: JSONObject.NULL) } })
     }.toString()
 
     companion object {
         const val DOCK = 5
-        const val COLUMNS = 4
+        const val COLUMNS = 5
         const val ROWS = 6
         const val CELLS = COLUMNS * ROWS
 
@@ -134,11 +135,22 @@ data class HomeLayout(
                 val seen = HashSet<String>()
                 fun once(k: String?) = if (k != null && seen.add(k)) k else null
                 val dock = (0 until DOCK).map { once(d.keyAt(it)) }
+                // Items that no longer fit where they were (fewer columns), with their page.
+                val spill = mutableListOf<Pair<Int, String>>()
                 val pages: List<List<String?>> = if (o.has("pages")) {
                     val ps = o.getJSONArray("pages")
+                    // Saved with another number of columns (v2 had 4): each item keeps its row and column.
+                    val cols = o.optInt("cols", 4).coerceAtLeast(1)
                     (0 until ps.length()).map { p ->
                         val cells = ps.optJSONArray(p) ?: JSONArray()
-                        (0 until CELLS).map { once(cells.keyAt(it)) }
+                        val page = MutableList<String?>(CELLS) { null }
+                        for (i in 0 until cells.length()) {
+                            val k = once(cells.keyAt(i)) ?: continue
+                            val r = i / cols
+                            val c = i % cols
+                            if (r < ROWS && c < COLUMNS) page[r * COLUMNS + c] = k else spill += p to k
+                        }
+                        page.toList()
                     }.ifEmpty { listOf(emptyPage()) }
                 } else {
                     // v1: one list, in order. Laid out from the first cell, as many pages as it takes.
@@ -146,7 +158,7 @@ data class HomeLayout(
                     val items = (0 until g.length()).mapNotNull { once(g.keyAt(it)) }
                     items.chunked(CELLS).map { it + List(CELLS - it.size) { null } }.ifEmpty { listOf(emptyPage()) }
                 }
-                HomeLayout(pages, dock)
+                spill.fold(HomeLayout(pages, dock)) { l, (p, k) -> l.add(k, p) }
             } catch (_: Exception) {
                 null
             }

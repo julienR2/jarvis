@@ -53,6 +53,9 @@ import app.jarvis.launcher.JarvisEntry
 import app.jarvis.launcher.PhoneEntry
 import app.jarvis.launcher.core.Search
 
+/** The drawer keeps 4 columns, for its long names; the home grid has [app.jarvis.launcher.core.HomeLayout.COLUMNS]. */
+private const val COLUMNS = 4
+
 /**
  * Swipe up: every phone app and every Jarvis app, listed by themselves, and
  * one search over both. Enter opens the first match — or, when nothing
