@@ -208,6 +208,11 @@ table above didn't say.
   marks burnt in). On the host only: Jarvis's own agent can't see `agent/data`.
   Not sent (offline): kept on the phone, sent when the home screen next shows.
   Each report carries the version, device, and the last days of health.
+  With `agent/data/launcher/board.json` (`{ "app": "<slug>" }`) the backend
+  also puts it straight onto that app's ticket board (`report-board.ts`,
+  docs/dev-agent.md): a ticket at the top of *next*, the screenshot copied
+  into the app's folder — where, unlike `agent/data`, Jarvis's agent can see
+  it.
 - *Health:* the launcher samples its CPU time when it comes to the front and
   when it leaves, split into in front / in the background, and counts its
   requests; nothing runs in between. One line per finished day goes to
@@ -230,7 +235,7 @@ table above didn't say.
 
 **The dev agent** (11 Dec). A Paseo schedule runs an agent in this repo every
 two hours, working from a ticket board (an ordinary Jarvis app): bug reports
-from the phone become tickets there, and it builds the next ones, a few
+from the phone land there as tickets, it sorts them out, and it builds the next ones, a few
 related at a time, checks them on the emulator, commits on `main` and deploys
 on its own. It never pushes: Julien reviews the day's commits and pushes.
 Its playbook: [docs/dev-agent.md](dev-agent.md), with

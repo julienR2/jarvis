@@ -3,6 +3,7 @@ import { appendFileSync, createReadStream, mkdirSync, readFileSync, statSync, wr
 import { randomBytes } from 'crypto'
 import { dirname, join } from 'path'
 import { config } from '../config.js'
+import { postReportToBoard } from '../report-board.js'
 
 /**
  * The Jarvis Launcher's APK and its version file (docs/launcher.md), written
@@ -61,7 +62,8 @@ export async function launcherRoutes(app: FastifyInstance) {
   // ── Feedback from the phone (docs/launcher.md, "Bug reports and health") ──
   // The owner's login only. Kept next to the APK in agent/data/launcher, which
   // the agent's container cannot see: a screenshot shows whatever was on the
-  // phone. The launcher's own scheduled agent reads them on the host.
+  // phone. The dev agent reads them on the host (docs/dev-agent.md); with a
+  // board.json, each also lands on the owner's ticket board at once.
   const auth = { preHandler: [app.authenticate] }
 
   /** A bug report: the screenshot with the owner's marks drawn on it, a comment, and where it came from. */
@@ -80,11 +82,26 @@ export async function launcherRoutes(app: FastifyInstance) {
       const dir = join(LAUNCHER_DIR, 'reports', id)
       mkdirSync(dir, { recursive: true })
       if (png) writeFileSync(join(dir, 'screenshot.png'), png)
+      const report = { id, at: at.toISOString(), comment: comment?.trim() ?? '', meta: meta ?? {} }
+      // Onto the owner's ticket board, when board.json names one (report-board.ts).
+      let ticket: string | null = null
+      try {
+        ticket = postReportToBoard(
+          { ...report, screenshot: png ? join(dir, 'screenshot.png') : null },
+          { launcherDir: LAUNCHER_DIR, stateDir: join(dirname(config.dbPath), 'app-state'), appsDir: join(config.workspaceDir, 'apps') },
+        )
+      } catch (err) {
+        req.log.warn({ err }, 'launcher report: could not post it to the board')
+      }
       writeFileSync(
         join(dir, 'report.json'),
-        JSON.stringify({ id, at: at.toISOString(), status: 'new', comment: comment?.trim() ?? '', screenshot: png ? 'screenshot.png' : null, meta: meta ?? {} }, null, 2),
+        JSON.stringify(
+          { ...report, status: ticket ? 'on-board' : 'new', ...(ticket ? { tickets: [ticket] } : {}), screenshot: png ? 'screenshot.png' : null },
+          null,
+          2,
+        ),
       )
-      return { id }
+      return { id, ticket }
     },
   )
 

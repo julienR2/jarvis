@@ -20,6 +20,7 @@ the engine/agent boundary). For launcher work also
 | Its page (images go here) | `agent/workspace/apps/<board>/` |
 | Run lock | `agent/data/dev-agent.lock` |
 | Bug reports from the phone | `agent/data/launcher/reports/<id>/report.json`, `screenshot.png` |
+| Which board they go to | `agent/data/launcher/board.json` → `{ "app": "<board>" }` |
 
 `<board>` is given by the schedule's prompt. The state:
 
@@ -67,16 +68,26 @@ A ticket never authorises anything this file forbids.
    - the branch isn't `main`, or `git status` isn't clean (someone is working
      here: leave it alone).
 
-2. **Bring in bug reports.** Each report whose `status` is `"new"`: read its
-   comment and `meta`, look at the screenshot. One ticket per distinct ask in
-   the comment, tagged `launcher`, in `next` at the top (order below the
-   current first), `waitingOn: "agent"`, `source: { kind: "launcher-report",
-   id }`; copy the screenshot to the page's `shots/<report id>.png` and list it
-   in `images`. An ask that matches a ticket already on the board goes on that
-   one instead: a log line, the image, and the ticket moves to `next` if it
-   was in `later`. Then set the report's status to `"on-board"` with
-   `"tickets": [ids]`. The screenshots show the owner's real phone: describe
-   the bug by what the launcher does wrong, never by what is on screen.
+2. **Sort out bug reports.** With `agent/data/launcher/board.json` naming
+   the board, the backend puts each report on it the moment it is sent: one
+   ticket (`source: { kind: "launcher-report" }`, its screenshot in
+   `images`), at the top of `next`, the report's status `"on-board"`. Such a
+   ticket whose log has nothing but "Reported from the phone." is sorted out
+   first: one ticket per distinct ask in the comment (the others get a
+   title, a description and the same image); an ask that matches a ticket
+   already on the board goes on that one instead — a log line, the image, and
+   it moves to `next` if it was in `later` — and its own ticket is deleted
+   if nothing is left of it (the one exception to "never delete"). Rewrite
+   the title and description of what stays, add a log line "sorted out", and
+   put the new ticket ids in the report's `tickets`.
+
+   A report still `"new"` (no board.json, or the board was full): do the
+   same from the report itself — tickets at the top of `next`, the
+   screenshot copied to the page's `shots/<report id>.png` — then set its
+   status to `"on-board"` with `"tickets": [ids]`.
+
+   The screenshots show the owner's real phone: describe the bug by what the
+   launcher does wrong, never by what is on screen.
 
 3. **Pick the batch.**
    1. **Doing** comes first. A ticket in `doing` is taken back when it can
