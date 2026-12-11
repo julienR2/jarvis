@@ -165,26 +165,30 @@ private fun Pages(model: HomeModel, ui: LauncherUi, actions: LauncherActions) {
             }
         }
     }
-    Box(Modifier.fillMaxSize()) {
-        // Every page stays composed: an icon dragged to the next page is still
-        // held by the gesture that started on its own page.
-        HorizontalPager(pager, Modifier.fillMaxSize(), key = { it }, beyondViewportPageCount = count, userScrollEnabled = !ui.drag.active) { p ->
-            PageGrid(p, p == pager.currentPage, model, ui, actions)
+    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            // Every page stays composed: an icon dragged to the next page is still
+            // held by the gesture that started on its own page.
+            HorizontalPager(pager, Modifier.fillMaxSize(), key = { it }, beyondViewportPageCount = count, userScrollEnabled = !ui.drag.active) { p ->
+                PageGrid(p, p == pager.currentPage, model, ui, actions)
+            }
+            val nothing = model.layout.gridItems.none { model.entry(it) != null } && count == 1
+            if (nothing) {
+                Text(
+                    "Swipe up for all your apps.\nLong-press one to add it here.",
+                    style = onWallpaper.copy(fontSize = 14.sp),
+                    modifier = Modifier.fillMaxWidth().padding(top = 120.dp),
+                )
+            }
         }
+        // The page dots, on their own row: as far from the last row of icons
+        // (its 8dp padding + 4) as from the bar.
         if (count > 1) {
-            Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.padding(top = 4.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 repeat(count) { i ->
                     Box(Modifier.size(6.dp).clip(CircleShape).background(Color.White.copy(alpha = if (i == pager.currentPage) 0.9f else 0.4f)))
                 }
             }
-        }
-        val nothing = model.layout.gridItems.none { model.entry(it) != null } && count == 1
-        if (nothing) {
-            Text(
-                "Swipe up for all your apps.\nLong-press one to add it here.",
-                style = onWallpaper.copy(fontSize = 14.sp),
-                modifier = Modifier.fillMaxWidth().padding(top = 120.dp),
-            )
         }
     }
 }
