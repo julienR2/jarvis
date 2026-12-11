@@ -28,8 +28,12 @@ data class ServedVersion(
             null
         }
 
-        /** Once a day, and at each start (the caller passes force). */
-        const val CHECK_EVERY_MS = 24L * 60 * 60 * 1000
+        /**
+         * Each time the home screen shows, at most every half hour, and at each
+         * start (the caller passes force): an update the launcher's scheduled
+         * agent deployed shows up within the hour. One small GET.
+         */
+        const val CHECK_EVERY_MS = 30L * 60 * 1000
 
         fun due(lastCheck: Long, now: Long) = now - lastCheck >= CHECK_EVERY_MS || now < lastCheck
     }

@@ -94,6 +94,18 @@ class JarvisActivity : ComponentActivity(), WebHost.Host {
         container?.let { WebHost.attach(it, this) }
     }
 
+    override fun onStart() {
+        super.onStart()
+        WebHost.foreground(this, true)
+        Health.foreground(this, true)
+    }
+
+    override fun onStop() {
+        WebHost.foreground(this, false)
+        Health.foreground(this, false)
+        super.onStop()
+    }
+
     override fun onPause() {
         super.onPause()
         WebHost.flush()

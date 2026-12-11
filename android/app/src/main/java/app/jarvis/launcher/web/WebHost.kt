@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Message
 import android.os.SystemClock
 import android.view.MotionEvent
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.PermissionRequest
@@ -103,19 +104,53 @@ object WebHost {
         return v
     }
 
-    /** Shows the WebView in [container], taking it from wherever it was. */
-    fun attach(container: FrameLayout, newHost: Host) {
+    /**
+     * Puts the WebView in [container], taking it from wherever it was.
+     * [shown]: whether the page is on screen there (the home screen keeps it
+     * hidden behind the grid until Jarvis is opened).
+     */
+    fun attach(container: FrameLayout, newHost: Host, shown: Boolean = true) {
         val v = view ?: return
         host = newHost
         wrapper?.baseContext = newHost.activity
-        if (v.parent === container) return
-        (v.parent as? ViewGroup)?.removeView(v)
-        container.addView(v, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-        v.onResume()
+        if (v.parent !== container) {
+            (v.parent as? ViewGroup)?.removeView(v)
+            container.addView(v, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        }
+        setShown(shown)
+    }
+
+    /**
+     * On screen or not. Hidden, the view is INVISIBLE, which the page sees as
+     * `document.visibilityState === 'hidden'`: it stops drawing and animating,
+     * and (inside the launcher only) closes its live streams, whose heartbeat
+     * would otherwise keep the radio awake all day (frontend/src/api.ts).
+     * Its DOM and state stay, so showing it again is instant.
+     */
+    fun setShown(shown: Boolean) {
+        val v = view ?: return
+        v.visibility = if (shown) View.VISIBLE else View.INVISIBLE
+        if (shown) v.onResume() else v.onPause()
+    }
+
+    private val started = HashSet<Host>()
+
+    /**
+     * An activity that can show the page started or stopped. With none
+     * started (screen off, another app in front), every JavaScript timer of
+     * the page stops too — `pauseTimers` is process-wide, hence the count.
+     */
+    fun foreground(h: Host, isStarted: Boolean) {
+        val before = started.isNotEmpty()
+        if (isStarted) started.add(h) else started.remove(h)
+        val now = started.isNotEmpty()
+        if (before == now) return
+        if (now) view?.resumeTimers() else view?.pauseTimers()
     }
 
     /** [oldHost] is going away: nothing of it is kept. */
     fun release(oldHost: Host) {
+        foreground(oldHost, false)
         if (host !== oldHost) return
         host = null
         wrapper?.baseContext = oldHost.activity.applicationContext
@@ -253,7 +288,7 @@ object WebHost {
             instance = null
             if (h != null && base != null) {
                 prepare(h.activity, base)
-                if (parent != null) attach(parent, h)
+                if (parent != null) attach(parent, h, shown = view.visibility == View.VISIBLE)
             }
             return true
         }

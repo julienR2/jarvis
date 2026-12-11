@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'fs'
 import { dirname, join } from 'path'
 import { test, expect, signIn } from '../helpers'
 
@@ -14,7 +14,9 @@ test.describe('launcher', () => {
     // The throwaway backend keeps its data beside the credentials file; the
     // launcher's files go in a folder there, as in agent/data on an instance.
     const dir = join(dirname(process.env.E2E_CREDENTIALS!), 'launcher')
-    rmSync(dir, { recursive: true, force: true })
+    // Its own two files only: the reports test writes in the same folder, in parallel.
+    const own = () => ['version.json', 'jarvis-launcher.apk'].forEach((f) => rmSync(join(dir, f), { force: true }))
+    own()
     expect((await request.get('api/launcher/version.json')).status()).toBe(404)
     expect((await request.get('api/launcher/jarvis-launcher.apk')).status()).toBe(404)
 
@@ -34,7 +36,7 @@ test.describe('launcher', () => {
       expect(a.headers()['content-type']).toBe('application/vnd.android.package-archive')
       expect(Buffer.from(await a.body())).toEqual(apk)
     } finally {
-      rmSync(dir, { recursive: true, force: true })
+      own()
     }
   })
 
@@ -51,5 +53,31 @@ test.describe('launcher', () => {
     await expect(app).toBeVisible()
     await expect(composer).toBeHidden()
     await expect(page).not.toHaveURL(/view=/)
+  })
+
+  test('bug reports and health lines from the phone: the owner only, kept beside the APK', async ({ request }) => {
+    const dir = join(dirname(process.env.E2E_CREDENTIALS!), 'launcher')
+    const creds = JSON.parse(readFileSync(process.env.E2E_CREDENTIALS!, 'utf8'))
+    const { token } = await (await request.post('api/auth/login', { data: creds })).json()
+    const auth = { Authorization: `Bearer ${token}` }
+    // A 1×1 PNG.
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+
+    expect((await request.post('api/launcher/reports', { data: { comment: 'x' } })).status()).toBe(401)
+    expect((await request.post('api/launcher/reports', { headers: auth, data: {} })).status()).toBe(400)
+    expect((await request.post('api/launcher/reports', { headers: auth, data: { comment: 'x', image: 'bm90IGEgcG5n' } })).status()).toBe(400)
+
+    const sent = await request.post('api/launcher/reports', { headers: auth, data: { comment: ' The dock moved ', image: png, meta: { versionCode: 7 } } })
+    expect(sent.status()).toBe(200)
+    const { id } = await sent.json()
+    const report = JSON.parse(readFileSync(join(dir, 'reports', id, 'report.json'), 'utf8'))
+    expect(report).toMatchObject({ id, status: 'new', comment: 'The dock moved', screenshot: 'screenshot.png', meta: { versionCode: 7 } })
+    expect(readFileSync(join(dir, 'reports', id, 'screenshot.png'))).toEqual(Buffer.from(png, 'base64'))
+
+    expect((await request.post('api/launcher/health', { data: { day: '2026-12-10' } })).status()).toBe(401)
+    expect((await request.post('api/launcher/health', { headers: auth, data: { day: '2026-12-10', backgroundCpuSecPerHour: 1.2 } })).status()).toBe(200)
+    const lines = readFileSync(join(dir, 'health.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+    expect(lines.at(-1)).toMatchObject({ day: '2026-12-10', backgroundCpuSecPerHour: 1.2 })
+    expect(existsSync(join(dir, 'reports'))).toBe(readdirSync(join(dir, 'reports')).length > 0)
   })
 })

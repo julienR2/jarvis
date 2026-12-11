@@ -94,7 +94,7 @@ class LauncherActivity : ComponentActivity(), WebHost.Host, LauncherActions {
                     if (model.instance != null) {
                         JarvisOverlay(ui) { c ->
                             container = c
-                            WebHost.attach(c, this@LauncherActivity)
+                            WebHost.attach(c, this@LauncherActivity, shown = ui.jarvisOpen)
                         }
                     }
                     if (ui.setup) {
@@ -102,7 +102,7 @@ class LauncherActivity : ComponentActivity(), WebHost.Host, LauncherActions {
                             model.useInstance(url)
                             WebHost.prepare(this@LauncherActivity, url)
                             ui.setup = false
-                            model.refreshJarvis()
+                            model.refreshJarvis(force = true)
                             model.checkUpdate(force = true)
                         }, onCancel = if (model.instance != null) ({ ui.setup = false }) else null)
                     }
@@ -114,10 +114,12 @@ class LauncherActivity : ComponentActivity(), WebHost.Host, LauncherActions {
 
     override fun onResume() {
         super.onResume()
-        container?.let { WebHost.attach(it, this) }
+        container?.let { WebHost.attach(it, this, shown = ui.jarvisOpen) }
         // Each time the home screen is shown: the apps, their names and counts.
         model.refreshJarvis()
         model.checkUpdate(force = !started)
+        model.api()?.let { api -> lifecycleScope.launch { Health.upload(this@LauncherActivity, api) } }
+        lifecycleScope.launch { app.jarvis.launcher.report.ReportQueue.flush(this@LauncherActivity) }
         started = true
         if (installAfterGrant && packageManager.canRequestPackageInstalls()) {
             installAfterGrant = false
@@ -142,7 +144,15 @@ class LauncherActivity : ComponentActivity(), WebHost.Host, LauncherActions {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        WebHost.foreground(this, true)
+        Health.foreground(this, true)
+    }
+
     override fun onStop() {
+        WebHost.foreground(this, false)
+        Health.foreground(this, false)
         super.onStop()
         // Leaving mid-dictation keeps the words, as text in the bar, like Jarvis's composer.
         if (composer.recording) composer.finishRecording(andSend = false, onSent = {}, onFailed = {})
@@ -178,22 +188,19 @@ class LauncherActivity : ComponentActivity(), WebHost.Host, LauncherActions {
     private fun showJarvis(path: String) {
         val base = model.instance ?: run { ui.setup = true; return }
         WebHost.prepare(this, base)
-        container?.let { WebHost.attach(it, this) }
+        container?.let { WebHost.attach(it, this, shown = true) }
         val before = WebHost.historyIndex()
         WebHost.go(path)
         openedAt = before + 1
         ui.drawerOpen = false
         ui.jarvisOpen = true
-        WebHost.webView?.let {
-            it.onResume()
-            it.requestFocus()
-        }
+        WebHost.webView?.requestFocus()
     }
 
     override fun closeJarvis() {
         ui.jarvisOpen = false
-        WebHost.webView?.onPause()
-        model.refreshJarvis()
+        WebHost.setShown(false)
+        model.refreshJarvis(force = true)
     }
 
     /** ✳: Today, a fresh start — nothing to go back to, so back closes it. */
@@ -232,7 +239,7 @@ class LauncherActivity : ComponentActivity(), WebHost.Host, LauncherActions {
     private fun sent(id: String) {
         ui.blurBar++
         showJarvis("/c/$id")
-        model.refreshJarvis()
+        model.refreshJarvis(force = true)
     }
 
     override fun send() {
@@ -258,6 +265,38 @@ class LauncherActivity : ComponentActivity(), WebHost.Host, LauncherActions {
 
     override fun cancelRecording() = composer.cancelRecording()
 
+    // ── Bug reports ──────────────────────────────────────────────────────────
+
+    /**
+     * With the accessibility button on, a screenshot of the home screen once
+     * the menu has gone; without it, how to turn it on (it's what makes
+     * reporting reachable from any app), or a report without a screenshot.
+     */
+    override fun reportBug() {
+        val service = app.jarvis.launcher.report.BugReportService.instance
+        if (service != null) {
+            lifecycleScope.launch {
+                delay(450)
+                service.capture("menu")
+            }
+            return
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Report a bug from anywhere")
+            .setMessage(
+                "Turn on \"Report a launcher bug\" in Accessibility: it adds a button to the navigation bar " +
+                    "that screenshots any screen for a report. It reads nothing on screen.\n\n" +
+                    "If the switch is greyed out: App info → ⋮ → Allow restricted settings, then try again.\n\n" +
+                    "Meanwhile, any screenshot can be shared to Jarvis Launcher.",
+            )
+            .setPositiveButton("Open Accessibility") { _, _ -> startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+            .setNeutralButton("App info") { _, _ ->
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+            }
+            .setNegativeButton("Write one now") { _, _ -> app.jarvis.launcher.report.ReportActivity.open(this, null, source = "menu") }
+            .show()
+    }
+
     // ── Pages ────────────────────────────────────────────────────────────────
 
     override fun addPage() {
@@ -282,7 +321,7 @@ class LauncherActivity : ComponentActivity(), WebHost.Host, LauncherActions {
     }
 
     override fun retryJarvis() {
-        model.refreshJarvis { ok -> if (ok) WebHost.reload() else toast("Still unreachable") }
+        model.refreshJarvis(force = true) { ok -> if (ok) WebHost.reload() else toast("Still unreachable") }
     }
 
     // ── Icons ──────────────────────────────────────────────────────────────

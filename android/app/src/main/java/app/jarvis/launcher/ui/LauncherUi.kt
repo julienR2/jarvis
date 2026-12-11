@@ -114,6 +114,8 @@ interface LauncherActions {
     fun homeSettings()
     fun checkForUpdate()
     fun installUpdate()
+    /** The bug reporter, from the wallpaper menu (it is also the system's accessibility button). */
+    fun reportBug()
     fun addPage()
     fun deletePage()
     fun toast(text: String)

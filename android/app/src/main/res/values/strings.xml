@@ -2,4 +2,7 @@
 <resources>
     <string name="app_name">Jarvis Launcher</string>
     <string name="jarvis_name">Jarvis</string>
+    <string name="bug_report_name">Report a launcher bug</string>
+    <string name="bug_report_service_summary">A button to report a Jarvis Launcher bug from any screen</string>
+    <string name="bug_report_service_description">Adds a button to the navigation bar. Tapping it takes a screenshot of what is on screen and opens a page to circle what is wrong and say why; the report goes to your own Jarvis. This service reads nothing on screen and does nothing else.</string>
 </resources>

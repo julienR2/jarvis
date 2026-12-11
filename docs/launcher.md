@@ -178,7 +178,7 @@ table above didn't say.
 | First-run dock | The phone's own dialer, messages, mail, browser and camera, when it has defaults for them |
 | Jarvis app tile | The emoji on a cream tile (dark in dark mode), the white Jarvis silhouette (`badge-96.png`) tinted with the accent in a small circle bottom-right, a red badge with unread replies or, when there are none, the amber count the app set |
 | Copy app link | The token from `/api/conversations/:id/app-token`, on the apps origin `version.json` reports (`apps_origin`), else on the instance |
-| Update available | Checked at each start of the launcher and, after that, at most once a day when the home screen shows (or *Check for updates*). A banner above the grid; a tap downloads the APK into the app's cache, checks it against `version.json`'s `sha256`, and hands it to Android's installer. The first time it opens *Install unknown apps* for the launcher and carries on by itself once allowed |
+| Update available | Checked at each start of the launcher and, after that, at most every half hour when the home screen shows (or *Check for updates*), so what the scheduled agent deploys reaches the phone within the hour. A banner above the grid; a tap downloads the APK into the app's cache, checks it against `version.json`'s `sha256`, and hands it to Android's installer. The first time it opens *Install unknown apps* for the launcher and carries on by itself once allowed |
 | Debug builds | Allow plain http and WebView inspection, for a local test stack; release builds don't |
 
 **Left for step 2 and after**
@@ -191,6 +191,50 @@ table above didn't say.
 - Work-profile apps are not listed in the drawer (main profile only).
 - No folders; no edit mode beyond long-press and drag.
 - Opening a Jarvis app lands on the pane it was last left on; the app view replaces that.
+
+**Bug reports and health** (11 Dec)
+
+- *Reporting:* the system's **accessibility button** (navigation bar, or
+  floating with gesture navigation), from any app. A tap takes a screenshot
+  and opens the report page: draw on it with a finger (red), one comment,
+  Send. Also *Report a bug…* in the wallpaper menu, and *Share → Jarvis
+  Launcher* from any screenshot (no setup at all). The service
+  (`report/BugReportService.kt`) asks for nothing but the button and the
+  screenshot: no window content, no other app's events. Turning it on: Settings
+  → Accessibility → *Report a launcher bug*; on a sideloaded APK Android first
+  wants App info → ⋮ → *Allow restricted settings*.
+- *Where reports go:* `POST /api/launcher/reports` (owner's login) →
+  `agent/data/launcher/reports/<id>/` (`report.json`, `screenshot.png` with the
+  marks burnt in). On the host only: Jarvis's own agent can't see `agent/data`.
+  Not sent (offline): kept on the phone, sent when the home screen next shows.
+  Each report carries the version, device, and the last days of health.
+- *Health:* the launcher samples its CPU time when it comes to the front and
+  when it leaves, split into in front / in the background, and counts its
+  requests; nothing runs in between. One line per finished day goes to
+  `POST /api/launcher/health` → `agent/data/launcher/health.jsonl`. Today's
+  figure shows under the version in the wallpaper menu. Expected: background
+  CPU well under 6 s per hour, under 20 requests per hour.
+- *What keeps it light* (checked by `android/tools/idle-cpu.sh` on the
+  emulator: CPU of the launcher and its WebView renderer at rest on the home
+  screen, in the background and screen off, and the streams left open):
+  - Jarvis hidden behind the home screen is really hidden (`INVISIBLE`, which
+    the page sees as `visibilityState === 'hidden'`): it stops drawing.
+  - The page, inside the launcher only (its user agent), closes its live
+    streams when hidden and opens them again when shown; their heartbeat would
+    otherwise wake the radio every 15 seconds all day. The one web addition
+    besides `?view=` (`IN_LAUNCHER` in frontend/src/api.ts).
+  - With no activity of ours started, the WebView's timers are paused.
+  - The Jarvis app list is refreshed when the home screen shows, at most every
+    30 seconds; updates at most every half hour; nothing runs in the
+    background.
+
+**The launcher's scheduled agent** (11 Dec). While the launcher is young, a
+Paseo schedule runs an agent in this repo every two hours: it takes one bug
+report (or a health regression, or the first *Ready* item of
+[android/ROADMAP.md](../android/ROADMAP.md)), builds it, checks it on the
+emulator, commits, and deploys — only when every undeployed commit is its own.
+Its playbook: [android/AGENT.md](../android/AGENT.md). Meant to be removed once
+the launcher settles.
 
 **Testing it without a phone.** `/dev/kvm` and an emulator image
 (`system-images;android-35;google_apis;x86_64`) run fine in Docker on the

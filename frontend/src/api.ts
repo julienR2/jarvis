@@ -3,6 +3,16 @@ import type { Recording } from './lib/dictation'
 
 const BASE = API_BASE
 
+/**
+ * Inside the Jarvis Launcher's WebView (android/, docs/launcher.md): the page
+ * is kept alive behind the phone's home screen all day. There a hidden page
+ * closes its live streams — their heartbeat would wake the phone's radio every
+ * few seconds — and opens them again when shown, as it already does after a
+ * sleep. A browser tab or the PWA never matches, and behaves as before.
+ */
+const IN_LAUNCHER = typeof navigator !== 'undefined' && /JarvisLauncher\//.test(navigator.userAgent)
+const sleepsWhenHidden = () => IN_LAUNCHER && document.visibilityState !== 'visible'
+
 // Origin that serves generated apps. Same origin by default, which keeps a
 // zero-config deploy working; set VITE_APPS_ORIGIN to a different host or port
 // to give apps their own origin, so an app cannot reach the SPA's page or
@@ -507,7 +517,8 @@ export function connectEvents(
   const SLEEP_THRESHOLD = 120_000
 
   function connect() {
-    if (stopped) return
+    // Hidden in the launcher: shown again, the wake-up below connects.
+    if (stopped || sleepsWhenHidden()) return
 
     const token = getToken()
     es = new EventSource(`${BASE}/conversations/${conversationId}/events?token=${token}`)
@@ -534,7 +545,7 @@ export function connectEvents(
   }
 
   function scheduleReconnect() {
-    if (stopped) return
+    if (stopped || sleepsWhenHidden()) return
     const delay = Math.min(baseDelay * 2 ** attempt, maxDelay)
     attempt++
     reconnectTimer = setTimeout(connect, delay)
@@ -553,7 +564,14 @@ export function connectEvents(
 
   // Detect wake-up from sleep: big time gap or dead connection
   function handleWakeUp() {
-    if (document.visibilityState !== 'visible') return
+    if (document.visibilityState !== 'visible') {
+      if (sleepsWhenHidden()) {
+        if (reconnectTimer) clearTimeout(reconnectTimer)
+        es?.close()
+        es = null
+      }
+      return
+    }
     const slept = Date.now() - lastActivityTime > SLEEP_THRESHOLD
     const dead = !es || es.readyState === EventSource.CLOSED
     if (slept || dead) {
@@ -1242,7 +1260,8 @@ export function connectGlobalEvents(
   const SLEEP_THRESHOLD = 120_000
 
   function connect() {
-    if (stopped) return
+    // Hidden in the launcher: shown again, the wake-up below connects.
+    if (stopped || sleepsWhenHidden()) return
 
     const token = getToken()
     es = new EventSource(`${BASE}/events?token=${token}`)
@@ -1267,14 +1286,21 @@ export function connectGlobalEvents(
   }
 
   function scheduleReconnect() {
-    if (stopped) return
+    if (stopped || sleepsWhenHidden()) return
     const delay = Math.min(baseDelay * 2 ** attempt, maxDelay)
     attempt++
     reconnectTimer = setTimeout(connect, delay)
   }
 
   function handleWakeUp() {
-    if (document.visibilityState !== 'visible') return
+    if (document.visibilityState !== 'visible') {
+      if (sleepsWhenHidden()) {
+        if (reconnectTimer) clearTimeout(reconnectTimer)
+        es?.close()
+        es = null
+      }
+      return
+    }
     const slept = Date.now() - lastActivityTime > SLEEP_THRESHOLD
     const dead = !es || es.readyState === EventSource.CLOSED
     if (slept || dead) {

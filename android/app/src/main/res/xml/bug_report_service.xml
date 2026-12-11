@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The bug reporter: the system's accessibility button, and a screenshot when
+  it is tapped. Nothing else — no window content, no gestures, and events from
+  no app but this one (none are used), so it costs nothing while idle.
+-->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeAnnouncement"
+    android:packageNames="app.jarvis.launcher"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagRequestAccessibilityButton"
+    android:canRetrieveWindowContent="false"
+    android:canTakeScreenshot="true"
+    android:notificationTimeout="1000"
+    android:description="@string/bug_report_service_description"
+    android:summary="@string/bug_report_service_summary" />

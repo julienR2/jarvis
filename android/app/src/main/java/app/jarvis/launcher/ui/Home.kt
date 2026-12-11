@@ -333,11 +333,17 @@ private fun HomeMenu(model: HomeModel, ui: LauncherUi, actions: LauncherActions)
             add("Default home app" to actions::homeSettings)
             add("Jarvis address…" to actions::changeAddress)
             add("Check for updates" to actions::checkForUpdate)
+            add("Report a bug…" to actions::reportBug)
         }.forEach { (text, run) ->
             DropdownMenuItem(text = { Text(text) }, onClick = { ui.homeMenu = false; run() })
         }
         HorizontalDivider()
-        DropdownMenuItem(text = { Text("Jarvis Launcher ${BuildConfig.VERSION_NAME}", fontSize = 12.sp) }, onClick = { ui.homeMenu = false }, enabled = false)
+        val health = app.jarvis.launcher.Health.summary(androidx.compose.ui.platform.LocalContext.current)
+        DropdownMenuItem(
+            text = { Text("Jarvis Launcher ${BuildConfig.VERSION_NAME}" + (health?.let { "\n$it" } ?: ""), fontSize = 12.sp) },
+            onClick = { ui.homeMenu = false },
+            enabled = false,
+        )
     }
 }
 

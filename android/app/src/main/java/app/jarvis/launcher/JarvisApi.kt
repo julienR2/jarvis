@@ -35,6 +35,7 @@ class JarvisApi(private val instance: String, private val token: String?) {
         write: ((java.io.OutputStream) -> Unit)? = null,
     ): ApiResult = withContext(Dispatchers.IO) {
         if (auth && token.isNullOrEmpty()) return@withContext ApiResult.SignedOut
+        Health.requests.incrementAndGet()
         val conn = try {
             URL(Urls.api(instance, path)).openConnection() as HttpURLConnection
         } catch (e: IOException) {

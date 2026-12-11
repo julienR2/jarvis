@@ -87,7 +87,7 @@ class HomeModel(context: Context, private val scope: CoroutineScope) {
         if (token == store.token) return
         store.token = token
         signedOut = token == null
-        if (token != null) refreshJarvis()
+        if (token != null) refreshJarvis(force = true)
     }
 
     fun entry(key: String): Entry? =
@@ -104,9 +104,18 @@ class HomeModel(context: Context, private val scope: CoroutineScope) {
         }
     }
 
-    /** Each time the home screen is shown. */
-    fun refreshJarvis(done: (Boolean) -> Unit = {}) {
+    private var lastRefresh = 0L
+
+    /**
+     * Each time the home screen is shown, at most every [REFRESH_EVERY_MS]
+     * unless [force]d (after Jarvis was open, a message sent, a retry): coming
+     * back home many times a minute shouldn't each cost a request.
+     */
+    fun refreshJarvis(force: Boolean = false, done: (Boolean) -> Unit = {}) {
         val api = api() ?: return done(false)
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (!force && lastRefresh != 0L && now - lastRefresh < REFRESH_EVERY_MS) return done(reachable != false)
+        lastRefresh = now
         jarvisJob?.cancel()
         jarvisJob = scope.launch {
             when (val r = api.conversations()) {
@@ -234,5 +243,9 @@ class HomeModel(context: Context, private val scope: CoroutineScope) {
         val r = api.appToken(app.id) as? ApiResult.Ok ?: return null
         val token = JarvisApps.parseAppToken(r.body) ?: return null
         return Urls.appLink(base, store.appsOrigin, app.appPath, token)
+    }
+
+    companion object {
+        const val REFRESH_EVERY_MS = 30_000L
     }
 }
