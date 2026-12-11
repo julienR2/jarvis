@@ -3,8 +3,11 @@ package app.jarvis.launcher.ui
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -33,6 +36,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.jarvis.launcher.Entry
+import app.jarvis.launcher.FolderEntry
 import app.jarvis.launcher.JarvisEntry
 import app.jarvis.launcher.PhoneApp
 import app.jarvis.launcher.PhoneEntry
@@ -54,6 +58,40 @@ fun EntryIcon(entry: Entry, size: Dp, iconOf: (PhoneApp) -> ImageBitmap?) {
     when (entry) {
         is PhoneEntry -> PhoneIcon(entry.app, size, iconOf)
         is JarvisEntry -> JarvisIcon(entry.app, size)
+        is FolderEntry -> FolderIcon(entry, size, iconOf)
+    }
+}
+
+/** A folder: a frosted tile with its first four icons, small, and the unread replies of the Jarvis apps in it. */
+@Composable
+fun FolderIcon(folder: FolderEntry, size: Dp, iconOf: (PhoneApp) -> ImageBitmap?) {
+    val mini = size * 0.36f
+    Box(Modifier.size(size)) {
+        Column(
+            Modifier.size(size).clip(RoundedCornerShape(size * 0.28f)).background(Color.White.copy(alpha = 0.28f)).padding(size * 0.1f),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            folder.items.take(4).chunked(2).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    row.forEach { MiniIcon(it, mini, iconOf) }
+                }
+            }
+        }
+        val unread = folder.items.sumOf { (it as? JarvisEntry)?.app?.unread ?: 0 }
+        if (unread > 0) CountBadge(unread, JarvisColors.danger, Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-6).dp))
+    }
+}
+
+/** An icon inside a folder's tile: no badge, no Jarvis mark. */
+@Composable
+private fun MiniIcon(entry: Entry, size: Dp, iconOf: (PhoneApp) -> ImageBitmap?) {
+    when (entry) {
+        is PhoneEntry -> PhoneIcon(entry.app, size, iconOf)
+        is JarvisEntry -> Box(
+            Modifier.size(size).clip(RoundedCornerShape(size * 0.28f)).background(if (isSystemInDarkTheme()) Color(0xFF2B2824) else Color(0xFFF6F4E8)),
+            contentAlignment = Alignment.Center,
+        ) { Text(entry.app.emoji ?: entry.app.name.take(1).uppercase(), fontSize = (size.value * 0.5f).sp, lineHeight = (size.value * 0.6f).sp) }
+        is FolderEntry -> Box(Modifier.size(size))
     }
 }
 
@@ -108,6 +146,11 @@ private fun Badge(app: JarvisApp, modifier: Modifier) {
         app.appBadge > 0 -> app.appBadge to JarvisColors.warning
         else -> return
     }
+    CountBadge(count, color, modifier)
+}
+
+@Composable
+private fun CountBadge(count: Int, color: Color, modifier: Modifier) {
     Box(
         modifier.widthIn(min = 20.dp).height(20.dp).clip(CircleShape).background(color).padding(horizontal = 5.dp),
         contentAlignment = Alignment.Center,

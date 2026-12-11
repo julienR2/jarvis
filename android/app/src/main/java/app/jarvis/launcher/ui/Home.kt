@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.sp
 import app.jarvis.launcher.BuildConfig
 import app.jarvis.launcher.Composer
 import app.jarvis.launcher.Entry
+import app.jarvis.launcher.FolderEntry
 import app.jarvis.launcher.HomeModel
 import app.jarvis.launcher.JarvisEntry
 import app.jarvis.launcher.PhoneEntry
@@ -90,6 +91,7 @@ fun HomeScreen(model: HomeModel, composer: Composer, ui: LauncherUi, actions: La
             .pointerInput(Unit) { detectTapGestures(onLongPress = { ui.homeMenu = true }) },
     ) {
         Banners(model, actions)
+        GroupTimer(model, ui)
         Box(Modifier.weight(1f).fillMaxWidth()) {
             Pages(model, ui, actions)
             Box(Modifier.align(Alignment.TopEnd).padding(end = 24.dp)) { HomeMenu(model, ui, actions) }
@@ -207,7 +209,7 @@ private fun PageGrid(page: Int, shown: Boolean, model: HomeModel, ui: LauncherUi
                             .weight(1f)
                             .fillMaxSize()
                             .onGloballyPositioned { if (shown) ui.drag.cells[i] = it.boundsInRoot().toBounds() }
-                            .then(if (target == Spot.Cell(page, i)) Modifier.dropHighlight() else Modifier),
+                            .then(if (target == Spot.Cell(page, i)) Modifier.dropHighlight(ui.drag.group) else Modifier),
                         contentAlignment = Alignment.Center,
                     ) {
                         cells[i]?.let(model::entry)?.let { Cell(it, Where.Grid, model, ui, actions) { LabeledIcon(it, model::icon) } }
@@ -218,8 +220,32 @@ private fun PageGrid(page: Int, shown: Boolean, model: HomeModel, ui: LauncherUi
     }
 }
 
-private fun Modifier.dropHighlight() =
-    this.clip(RoundedCornerShape(18.dp)).background(Color.White.copy(alpha = 0.22f))
+/** Where the icon would land; [group]: it makes a folder there (a stronger tile with a ring). */
+private fun Modifier.dropHighlight(group: Boolean = false) =
+    if (group) this.clip(RoundedCornerShape(18.dp)).background(Color.White.copy(alpha = 0.32f)).border(2.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(18.dp))
+    else this.clip(RoundedCornerShape(18.dp)).background(Color.White.copy(alpha = 0.22f))
+
+/**
+ * An icon held still over another one for [GROUP_AFTER_MS]: dropping it there
+ * makes a folder (or puts it in the folder there) instead of swapping. Moving
+ * to another spot starts the wait again. Its own composable, so the drag's
+ * moves don't recompose the whole home screen.
+ */
+@Composable
+private fun GroupTimer(model: HomeModel, ui: LauncherUi) {
+    val key = ui.drag.key
+    val over = if (key != null) ui.drag.target(ui.page) else null
+    val haptic = LocalHapticFeedback.current
+    LaunchedEffect(key, over) {
+        ui.drag.group = false
+        if (key == null || over == null || !model.layout.canGroup(key, over)) return@LaunchedEffect
+        delay(GROUP_AFTER_MS)
+        ui.drag.group = true
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+    }
+}
+
+private const val GROUP_AFTER_MS = 600L
 
 @Composable
 private fun Dock(model: HomeModel, ui: LauncherUi, actions: LauncherActions) {
@@ -233,7 +259,7 @@ private fun Dock(model: HomeModel, ui: LauncherUi, actions: LauncherActions) {
                     .onGloballyPositioned { ui.drag.dockCells[i] = it.boundsInRoot().toBounds() }
                     .then(
                         when {
-                            target == Spot.Dock(i) -> Modifier.dropHighlight()
+                            target == Spot.Dock(i) -> Modifier.dropHighlight(ui.drag.group)
                             ui.drag.active && key == null -> Modifier.border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
                             else -> Modifier
                         },
@@ -265,7 +291,10 @@ fun Cell(entry: Entry, where: Where, model: HomeModel, ui: LauncherUi, actions: 
             .iconGestures(
                 entry.key,
                 object : IconGestures {
-                    override fun onTap() = actions.open(current)
+                    override fun onTap() {
+                        val e = current
+                        if (e is FolderEntry) ui.openFolder = e.key else actions.open(e)
+                    }
                     override fun onLongPress() {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         menu = true
@@ -282,6 +311,7 @@ fun Cell(entry: Entry, where: Where, model: HomeModel, ui: LauncherUi, actions: 
                     override fun onDragEnd() {
                         ui.drag.end(model.layout, ui.page)?.let { next -> model.editLayout { next } }
                         if (where == Where.Drawer) ui.drawerOpen = false
+                        if (where == Where.Folder) ui.openFolder = null
                     }
                 },
             ),
@@ -293,6 +323,14 @@ fun Cell(entry: Entry, where: Where, model: HomeModel, ui: LauncherUi, actions: 
 
 @Composable
 private fun EntryMenu(entry: Entry, where: Where, expanded: Boolean, close: () -> Unit, model: HomeModel, ui: LauncherUi, actions: LauncherActions) {
+    if (entry is FolderEntry) {
+        DropdownMenu(expanded = expanded, onDismissRequest = close) {
+            DropdownMenuItem(text = { Text("Rename…") }, onClick = { close(); ui.renaming = entry.key })
+            // Its apps go back on the home screen, where the folder was and after it.
+            DropdownMenuItem(text = { Text("Remove folder") }, onClick = { close(); model.editLayout { it.ungroup(entry.key) } })
+        }
+        return
+    }
     val own: List<Pair<String, () -> Unit>> = when (entry) {
         is JarvisEntry -> listOf(
             "Open app" to { actions.openJarvisApp(entry.app, "app") },
@@ -305,6 +343,7 @@ private fun EntryMenu(entry: Entry, where: Where, expanded: Boolean, close: () -
             "Uninstall" to { actions.uninstall(entry) },
             "Ask Jarvis about it…" to { actions.ask("About the app “${entry.name}”: ") },
         )
+        is FolderEntry -> emptyList()
     }
     val placing: List<Pair<String, () -> Unit>> = if (where == Where.Drawer && entry.key !in model.layout) listOf(
         "Add to home" to {
@@ -315,7 +354,10 @@ private fun EntryMenu(entry: Entry, where: Where, expanded: Boolean, close: () -
             val next = model.layout.putInDock(entry.key)
             if (next == null) actions.toast("The dock is full: remove one from it first") else model.editLayout { next }
         },
-    ) else listOf("Remove from home" to { model.editLayout { it.remove(entry.key) } })
+    ) else listOfNotNull(
+        if (where == Where.Folder) "Remove from folder" to { model.editLayout { it.takeOut(entry.key, ui.page) } } else null,
+        "Remove from home" to { model.editLayout { it.remove(entry.key) } },
+    )
     DropdownMenu(expanded = expanded, onDismissRequest = close) {
         own.forEach { (text, run) -> DropdownMenuItem(text = { Text(text) }, onClick = { close(); run() }) }
         HorizontalDivider()

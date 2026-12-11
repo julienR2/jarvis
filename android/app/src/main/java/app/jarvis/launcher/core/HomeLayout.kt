@@ -7,6 +7,8 @@ import org.json.JSONObject
 object ItemKey {
     fun phone(pkg: String, cls: String) = "p:$pkg/$cls"
     fun jarvis(id: String) = "j:$id"
+    fun folder(n: Int) = "f:$n"
+    fun isFolder(key: String) = key.startsWith("f:")
     fun isJarvis(key: String) = key.startsWith("j:")
     fun jarvisId(key: String): String? = if (isJarvis(key)) key.removePrefix("j:") else null
     fun phonePackage(key: String): String? = if (key.startsWith("p:")) key.removePrefix("p:").substringBefore('/') else null
@@ -18,21 +20,31 @@ sealed interface Spot {
     data class Dock(val slot: Int) : Spot
 }
 
+/** A folder on the home screen: its name and what it holds, in order (two items at least). */
+data class Folder(val name: String, val items: List<String>)
+
 /**
  * Where things sit on the home screen, stored on the phone (principle 3):
  * pages of [CELLS] cells ([COLUMNS] × [ROWS]), each empty or holding an item,
- * and the dock's [DOCK] slots. An item is in one place at most.
+ * and the dock's [DOCK] slots. An item is in one place at most: a cell, a
+ * slot, or one of the [folders] (whose key, [ItemKey.folder], sits in a cell
+ * or a slot like any item). A folder never holds another folder.
  */
 data class HomeLayout(
     val pages: List<List<String?>> = listOf(emptyPage()),
     val dock: List<String?> = List(DOCK) { null },
+    val folders: Map<String, Folder> = emptyMap(),
 ) {
     init {
         require(dock.size == DOCK)
         require(pages.isNotEmpty() && pages.all { it.size == CELLS })
     }
 
-    operator fun contains(key: String) = find(key) != null
+    /** On the home screen: in a cell, a slot or a folder. */
+    operator fun contains(key: String) = find(key) != null || folderOf(key) != null
+
+    /** The folder holding [key], if any. */
+    fun folderOf(key: String): String? = folders.entries.firstOrNull { key in it.value.items }?.key
 
     fun find(key: String): Spot? {
         dock.indexOf(key).takeIf { it >= 0 }?.let { return Spot.Dock(it) }
@@ -45,7 +57,7 @@ data class HomeLayout(
         is Spot.Cell -> pages.getOrNull(spot.page)?.getOrNull(spot.index)
     }
 
-    /** Every item on the pages, page by page, in reading order. */
+    /** Every item on the pages (folders as one), page by page, in reading order. */
     val gridItems: List<String> get() = pages.flatten().filterNotNull()
 
     private fun set(spot: Spot, key: String?): HomeLayout = when (spot) {
@@ -53,7 +65,24 @@ data class HomeLayout(
         is Spot.Cell -> copy(pages = pages.mapIndexed { p, cells -> if (p == spot.page) cells.toMutableList().also { it[spot.index] = key } else cells })
     }
 
-    fun remove(key: String): HomeLayout = find(key)?.let { set(it, null) } ?: this
+    /** Off the home screen. Out of a folder, the folder goes when one item is left (it takes the folder's place). A folder goes with what it holds. */
+    fun remove(key: String): HomeLayout {
+        folderOf(key)?.let { f -> return withFolder(f, folders.getValue(f).let { it.copy(items = it.items - key) }) }
+        val spot = find(key) ?: return this
+        return set(spot, null).copy(folders = folders - key)
+    }
+
+    /** [f] now holds [folder]'s items; with one or none left it gives way to that item. */
+    private fun withFolder(f: String, folder: Folder): HomeLayout {
+        if (folder.items.size >= 2) return copy(folders = folders + (f to folder))
+        val rest = copy(folders = folders - f)
+        val spot = find(f) ?: return rest
+        return rest.set(spot, folder.items.firstOrNull())
+    }
+
+    /** Out of its folder, into the first free cell from page [page] on. */
+    fun takeOut(key: String, page: Int = 0): HomeLayout =
+        if (folderOf(key) == null) this else remove(key).add(key, page)
 
     /** The first empty cell, from page [from] on, then the pages before it. */
     fun firstFree(from: Int = 0): Spot.Cell? {
@@ -77,6 +106,11 @@ data class HomeLayout(
     fun place(key: String, target: Spot): HomeLayout {
         if (target is Spot.Cell && (target.page !in pages.indices || target.index !in 0 until CELLS)) return this
         if (target is Spot.Dock && target.slot !in 0 until DOCK) return this
+        folderOf(key)?.let { f ->
+            // Back on its own folder: nothing to do. Elsewhere: out of the folder, then placed like a new one.
+            if (at(target) == f) return this
+            return remove(key).place(key, target)
+        }
         val from = find(key)
         if (from == target) return this
         val occupant = at(target)
@@ -85,6 +119,43 @@ data class HomeLayout(
             next = if (from != null) next.set(from, occupant) else next.add(occupant, (target as? Spot.Cell)?.page ?: 0)
         }
         return next
+    }
+
+    /** Can [key], held over [target], be grouped with what's there? */
+    fun canGroup(key: String, target: Spot): Boolean {
+        val there = at(target) ?: return false
+        return there != key && !ItemKey.isFolder(key) && there != folderOf(key)
+    }
+
+    /**
+     * [key] held over [target]: into the folder there, or into a new folder
+     * with the item there, in its place. Anything else is a plain [place].
+     */
+    fun group(key: String, target: Spot): HomeLayout {
+        if (!canGroup(key, target)) return place(key, target)
+        // Out of where it was first: leaving a folder may change what's at a spot, but never at the target.
+        val out = remove(key)
+        val there = out.at(target) ?: return place(key, target)
+        if (ItemKey.isFolder(there)) {
+            val f = out.folders.getValue(there)
+            return out.copy(folders = out.folders + (there to f.copy(items = f.items + key)))
+        }
+        val f = ItemKey.folder((folders.keys.mapNotNull { it.removePrefix("f:").toIntOrNull() }.maxOrNull() ?: 0) + 1)
+        return out.set(target, f).copy(folders = out.folders + (f to Folder("", listOf(there, key))))
+    }
+
+    fun rename(folder: String, name: String): HomeLayout =
+        folders[folder]?.let { copy(folders = folders + (folder to it.copy(name = name.trim()))) } ?: this
+
+    /** The folder goes; its first item takes its place, the others the first free cells after it. */
+    fun ungroup(folder: String): HomeLayout {
+        val f = folders[folder] ?: return this
+        val spot = find(folder)
+        var next = copy(folders = folders - folder)
+        if (spot == null) return next
+        next = next.set(spot, f.items.first())
+        val page = (spot as? Spot.Cell)?.page ?: 0
+        return f.items.drop(1).fold(next) { l, k -> l.add(k, page) }
     }
 
     /** Into the first free dock slot; null when the dock is full. */
@@ -105,15 +176,24 @@ data class HomeLayout(
         else -> copy(pages = pages.filterIndexed { i, _ -> i != index })
     }
 
-    /** Drops what [keep] refuses (an uninstalled app, a deleted Jarvis app). */
-    fun retain(keep: (String) -> Boolean): HomeLayout =
-        HomeLayout(pages.map { cells -> cells.map { if (it != null && keep(it)) it else null } }, dock.map { if (it != null && keep(it)) it else null })
+    /** Drops what [keep] refuses (an uninstalled app, a deleted Jarvis app), from folders too. */
+    fun retain(keep: (String) -> Boolean): HomeLayout {
+        fun ok(k: String?) = if (k != null && (if (ItemKey.isFolder(k)) k in folders else keep(k))) k else null
+        val kept = HomeLayout(pages.map { cells -> cells.map(::ok) }, dock.map(::ok), folders)
+        return folders.entries.fold(kept) { l, (f, folder) ->
+            val items = folder.items.filter(keep)
+            if (items == folder.items) l else l.withFolder(f, folder.copy(items = items))
+        }
+    }
 
     fun encode(): String = JSONObject().apply {
         put("v", 3)
         put("cols", COLUMNS)
         put("pages", JSONArray().apply { pages.forEach { cells -> put(JSONArray().apply { cells.forEach { put(it ?: JSONObject.NULL) } }) } })
         put("dock", JSONArray().apply { dock.forEach { put(it ?: JSONObject.NULL) } })
+        put("folders", JSONObject().apply {
+            folders.forEach { (f, folder) -> put(f, JSONObject().put("name", folder.name).put("items", JSONArray(folder.items))) }
+        })
     }.toString()
 
     companion object {
@@ -159,7 +239,21 @@ data class HomeLayout(
                     val items = (0 until g.length()).mapNotNull { once(g.keyAt(it)) }
                     items.chunked(CELLS).map { it + List(CELLS - it.size) { null } }.ifEmpty { listOf(emptyPage()) }
                 }
-                spill.fold(HomeLayout(pages, dock)) { l, (p, k) -> l.add(k, p) }
+                // Folders: only those placed somewhere, each item once (after the cells and the dock).
+                val fs = o.optJSONObject("folders") ?: JSONObject()
+                val placed = (dock + pages.flatten()).filterNotNull().filter(ItemKey::isFolder).toSet()
+                val folders = placed.associateWith { f ->
+                    val fo = fs.optJSONObject(f)
+                    val items = fo?.optJSONArray("items") ?: JSONArray()
+                    Folder(fo?.optString("name").orEmpty(), (0 until items.length()).mapNotNull { once(items.keyAt(it)) }.filterNot(ItemKey::isFolder))
+                }
+                // A folder with fewer than two items gives way to the one left (or none), as when they leave it.
+                val base = HomeLayout(pages, dock, folders.filterValues { it.items.size >= 2 })
+                val tidy = folders.filterValues { it.items.size < 2 }.entries.fold(base) { l, (f, folder) ->
+                    val spot = l.find(f) ?: return@fold l
+                    l.set(spot, folder.items.firstOrNull())
+                }
+                spill.fold(tidy) { l, (p, k) -> l.add(k, p) }
             } catch (_: Exception) {
                 null
             }

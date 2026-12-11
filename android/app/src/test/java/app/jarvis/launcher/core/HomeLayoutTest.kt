@@ -108,6 +108,72 @@ class HomeLayoutTest {
         assertNull(HomeLayout.decode(null))
     }
 
+    @Test fun `held over another icon, two items make a folder in its place`() {
+        val l = HomeLayout().place(mail, Spot.Cell(0, 3)).place(maps, Spot.Cell(0, 8))
+        assertTrue(l.canGroup(maps, Spot.Cell(0, 3)))
+        assertFalse(l.canGroup(maps, Spot.Cell(0, 9)))
+        val g = l.group(maps, Spot.Cell(0, 3))
+        val f = g.at(Spot.Cell(0, 3))!!
+        assertTrue(ItemKey.isFolder(f))
+        assertEquals(listOf(mail, maps), g.folders.getValue(f).items)
+        assertNull(g.pages[0][8])
+        assertTrue(mail in g && maps in g)
+        assertEquals(listOf(f), g.gridItems)
+        // A third one joins it; a folder can't go into anything.
+        val three = g.place(cam, Spot.Dock(0)).group(cam, Spot.Cell(0, 3))
+        assertEquals(listOf(mail, maps, cam), three.folders.getValue(f).items)
+        assertEquals(List(HomeLayout.DOCK) { null }, three.dock)
+        assertFalse(three.canGroup(f, Spot.Cell(0, 0)))
+        // Folders in the dock too, each with its own key.
+        val dock = three.place("p:x/1", Spot.Dock(1)).place("p:x/2", Spot.Cell(0, 0)).group("p:x/2", Spot.Dock(1))
+        assertEquals(2, dock.folders.size)
+        assertTrue(ItemKey.isFolder(dock.dock[1]!!))
+    }
+
+    @Test fun `out of a folder, dragged away, taken out or removed, the last one left takes its place`() {
+        val g = HomeLayout().place(mail, Spot.Cell(0, 3)).place(maps, Spot.Cell(0, 4)).group(maps, Spot.Cell(0, 3)).group(cam, Spot.Cell(0, 3))
+        val f = g.at(Spot.Cell(0, 3))!!
+        // Dropped back on its own folder: nothing moves.
+        assertEquals(g, g.place(cam, Spot.Cell(0, 3)))
+        assertFalse(g.canGroup(cam, Spot.Cell(0, 3)))
+        val moved = g.place(cam, Spot.Cell(0, 10))
+        assertEquals(cam, moved.pages[0][10])
+        assertEquals(listOf(mail, maps), moved.folders.getValue(f).items)
+        val out = moved.takeOut(maps)
+        assertEquals(mail, out.pages[0][3])
+        assertEquals(Spot.Cell(0, 0), out.find(maps))
+        assertTrue(out.folders.isEmpty())
+        assertEquals(mail, g.remove(cam).remove(maps).pages[0][3])
+        assertFalse(maps in g.remove(maps))
+        // The whole folder off the home screen, with what it holds.
+        val gone = g.remove(f)
+        assertFalse(mail in gone || cam in gone)
+        assertTrue(gone.folders.isEmpty())
+    }
+
+    @Test fun `folders are renamed, ungrouped, pruned, stored`() {
+        val g = HomeLayout().place(mail, Spot.Cell(0, 6)).group(maps, Spot.Cell(0, 6)).group(cam, Spot.Cell(0, 6))
+        val f = g.at(Spot.Cell(0, 6))!!
+        assertEquals("Work", g.rename(f, " Work ").folders.getValue(f).name)
+        val u = g.ungroup(f)
+        assertEquals(mail, u.pages[0][6])
+        assertEquals(Spot.Cell(0, 0), u.find(maps))
+        assertEquals(Spot.Cell(0, 1), u.find(cam))
+        assertTrue(u.folders.isEmpty())
+        // An uninstalled app leaves its folder; the folder itself isn't an app the pruning knows.
+        val pruned = g.retain { it != cam }
+        assertEquals(listOf(mail, maps), pruned.folders.getValue(f).items)
+        assertEquals(mail, g.retain { it == mail }.pages[0][6])
+        val named = g.rename(f, "Work")
+        assertEquals(named, HomeLayout.decode(named.encode()))
+        // Stored with an item twice, or a folder of one: read back as one place per item.
+        val odd = HomeLayout.decode("""{"v":3,"cols":5,"pages":[["f:1","a","f:2","f:9"]],"dock":[],"folders":{"f:1":{"name":"x","items":["a","b","c"]},"f:2":{"name":"","items":["b","d"]}}}""")!!
+        assertEquals(listOf("b", "c"), odd.folders.getValue("f:1").items)
+        assertEquals("d", odd.pages[0][2])
+        assertNull(odd.pages[0][3])
+        assertEquals(setOf("f:1"), odd.folders.keys)
+    }
+
     @Test fun `item keys`() {
         assertEquals("a1", ItemKey.jarvisId(mail))
         assertNull(ItemKey.jarvisId(maps))

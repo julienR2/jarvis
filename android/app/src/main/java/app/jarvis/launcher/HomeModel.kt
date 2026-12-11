@@ -37,6 +37,11 @@ data class JarvisEntry(val app: JarvisApp) : Entry {
     override val name get() = app.name
 }
 
+/** A folder on the home screen, with what it holds that is still there. */
+data class FolderEntry(override val key: String, val title: String, val items: List<Entry>) : Entry {
+    override val name get() = title.ifBlank { "Folder" }
+}
+
 /**
  * The home screen's state. Jarvis owns the content (which apps, their names,
  * emoji and counts), the phone owns the layout (docs/launcher.md, principle 3).
@@ -90,9 +95,11 @@ class HomeModel(context: Context, private val scope: CoroutineScope) {
         if (token != null) refreshJarvis(force = true)
     }
 
-    fun entry(key: String): Entry? =
-        if (ItemKey.isJarvis(key)) jarvisApps.firstOrNull { it.key == key }?.let(::JarvisEntry)
-        else phoneApps.firstOrNull { it.key == key }?.let(::PhoneEntry)
+    fun entry(key: String): Entry? = when {
+        ItemKey.isFolder(key) -> layout.folders[key]?.let { f -> FolderEntry(key, f.name, f.items.mapNotNull(::entry)) }
+        ItemKey.isJarvis(key) -> jarvisApps.firstOrNull { it.key == key }?.let(::JarvisEntry)
+        else -> phoneApps.firstOrNull { it.key == key }?.let(::PhoneEntry)
+    }
 
     fun icon(app: PhoneApp): ImageBitmap? = phone.icon(app)
 

@@ -17,9 +17,11 @@ object Drop {
     /**
      * The layout after dropping [key] on [target]. From the drawer, a drop
      * nowhere still adds it (to the page shown); from the home screen, a drop
-     * nowhere leaves things as they were.
+     * nowhere leaves things as they were. [group]: it was held still over the
+     * target long enough to make a folder with what's there (or join it).
      */
-    fun apply(layout: HomeLayout, key: String, target: Spot?, page: Int, fromDrawer: Boolean): HomeLayout = when {
+    fun apply(layout: HomeLayout, key: String, target: Spot?, page: Int, fromDrawer: Boolean, group: Boolean = false): HomeLayout = when {
+        target != null && group -> layout.group(key, target)
         target != null -> layout.place(key, target)
         fromDrawer -> layout.add(key, page)
         else -> layout

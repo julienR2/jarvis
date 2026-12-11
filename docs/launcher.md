@@ -174,6 +174,7 @@ table above didn't say.
 | Closing the drawer | A swipe down closes it from anywhere when its list is at the top; scrolled, the swipe scrolls up first |
 | Search, Enter | Opens the first match; with none, puts what was typed in the bar (one tap to send: what goes to Jarvis is seen first). The search covers app names only in v1, not chats or items in them |
 | Long-press, phone app | App info · Uninstall · Ask Jarvis about it… (the bar, pre-filled) · Remove from home. In the drawer, *Add to home* and *Add to dock* instead of *Remove* |
+| Folders | Hold a dragged icon still over another one (about half a second: the cell gets a ring, the phone ticks) and drop: the two make a folder in that cell or dock slot; over a folder, it joins it. Dropped at once, it swaps as before. Tap opens it over the home screen (its name on top: tap to rename); its icons open, long-press and drag out like anywhere else. Long-press on the folder: *Rename…*, *Remove folder* (its apps go back on the page). One app left in it: the folder gives way to that app. Folders hold phone and Jarvis apps, never another folder; stored in the layout (`folders`, keys `f:<n>`) |
 | Long-press on the wallpaper | Add page · Delete this page · Wallpaper · Default home app · Jarvis address… · Check for updates · the version |
 | First-run dock | The phone's own dialer, messages, mail, browser and camera, when it has defaults for them |
 | Jarvis app tile | The emoji on a cream tile (dark in dark mode), the white Jarvis silhouette (`badge-96.png`) tinted with the accent in a small circle bottom-right, a red badge with unread replies or, when there are none, the amber count the app set |
@@ -189,7 +190,7 @@ table above didn't say.
   "Jarvis" results); v1 searches app names.
 - The bar offline keeps the draft but doesn't queue it (open question below).
 - Work-profile apps are not listed in the drawer (main profile only).
-- No folders; no edit mode beyond long-press and drag.
+- No edit mode beyond long-press and drag.
 - Opening a Jarvis app lands on the pane it was last left on; the app view replaces that.
 
 **Bug reports and health** (11 Dec)

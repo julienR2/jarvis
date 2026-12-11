@@ -19,7 +19,7 @@ import app.jarvis.launcher.core.HomeLayout
 import app.jarvis.launcher.core.JarvisApp
 import app.jarvis.launcher.core.Spot
 
-enum class Where { Grid, Dock, Drawer }
+enum class Where { Grid, Dock, Drawer, Folder }
 
 fun Rect.toBounds() = Bounds(left, top, right, bottom)
 
@@ -48,6 +48,8 @@ class DragState {
     /** The cells of the page shown, by index. */
     val cells = mutableStateMapOf<Int, Bounds>()
     val dockCells = mutableStateMapOf<Int, Bounds>()
+    /** Held still over another icon long enough: the drop makes a folder with it (or joins it). */
+    var group by mutableStateOf(false)
 
     val active get() = key != null
 
@@ -55,6 +57,7 @@ class DragState {
         this.key = key
         this.from = from
         pos = at
+        group = false
     }
 
     fun target(page: Int): Spot? = Drop.target(pos.x, pos.y, page, cells, dockCells)
@@ -62,13 +65,15 @@ class DragState {
     /** The layout after the drop, or null when nothing was being dragged. */
     fun end(layout: HomeLayout, page: Int): HomeLayout? {
         val k = key ?: return null
-        val result = Drop.apply(layout, k, target(page), page, fromDrawer = from == Where.Drawer)
+        val result = Drop.apply(layout, k, target(page), page, fromDrawer = from == Where.Drawer, group = group)
         key = null
+        group = false
         return result
     }
 
     fun cancel() {
         key = null
+        group = false
     }
 }
 
@@ -78,6 +83,10 @@ class LauncherUi {
     var jarvisOpen by mutableStateOf(false)
     var setup by mutableStateOf(false)
     var homeMenu by mutableStateOf(false)
+    /** The folder shown open over the home screen (its key). */
+    var openFolder by mutableStateOf<String?>(null)
+    /** The folder whose name is being edited. */
+    var renaming by mutableStateOf<String?>(null)
     /** The page shown, kept in step with the pager. */
     var page by mutableIntStateOf(0)
     /** Set to a page to bring it into view (after "Add page"). */

@@ -28,6 +28,8 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import app.jarvis.launcher.ui.DragLayer
 import app.jarvis.launcher.ui.Drawer
+import app.jarvis.launcher.ui.FolderView
+import app.jarvis.launcher.ui.RenameFolder
 import app.jarvis.launcher.ui.HomeScreen
 import app.jarvis.launcher.ui.JarvisOverlay
 import app.jarvis.launcher.ui.JarvisTheme
@@ -90,7 +92,9 @@ class LauncherActivity : ComponentActivity(), WebHost.Host, LauncherActions {
                 Box(Modifier.fillMaxSize()) {
                     HomeScreen(model, composer, ui, this@LauncherActivity)
                     Drawer(model, ui, this@LauncherActivity)
+                    FolderView(model, ui, this@LauncherActivity)
                     DragLayer(model, ui)
+                    RenameFolder(model, ui)
                     if (model.instance != null) {
                         JarvisOverlay(ui) { c ->
                             container = c
@@ -138,6 +142,8 @@ class LauncherActivity : ComponentActivity(), WebHost.Host, LauncherActions {
         if (intent.hasCategory(Intent.CATEGORY_HOME) || intent.hasCategory(Intent.CATEGORY_LAUNCHER)) {
             ui.drawerOpen = false
             ui.homeMenu = false
+            ui.openFolder = null
+            ui.renaming = null
             ui.drag.cancel()
             ui.blurBar++
             if (ui.jarvisOpen) closeJarvis()
@@ -169,6 +175,7 @@ class LauncherActivity : ComponentActivity(), WebHost.Host, LauncherActions {
             ui.jarvisOpen && WebHost.historyIndex() > openedAt && WebHost.canGoBack() -> WebHost.goBack()
             ui.jarvisOpen -> closeJarvis()
             ui.drawerOpen -> ui.drawerOpen = false
+            ui.openFolder != null -> ui.openFolder = null
             // The home screen has nowhere to go back to; used as a plain app, it steps aside.
             !isDefaultHome() -> moveTaskToBack(true)
         }
@@ -337,6 +344,7 @@ class LauncherActivity : ComponentActivity(), WebHost.Host, LauncherActions {
                 ui.drawerOpen = false
             }
             is JarvisEntry -> openJarvisApp(entry.app, null)
+            is FolderEntry -> ui.openFolder = entry.key
         }
     }
 
