@@ -229,10 +229,11 @@ table above didn't say.
     background.
 
 **The launcher's scheduled agent** (11 Dec). While the launcher is young, a
-Paseo schedule runs an agent in this repo every two hours: it takes one bug
+Paseo schedule runs an agent in this repo every two hours: it takes a bug
 report (or a health regression, or the first *Ready* item of
-[android/ROADMAP.md](../android/ROADMAP.md)), builds it, checks it on the
-emulator, commits, and deploys — only when every undeployed commit is its own.
+[android/ROADMAP.md](../android/ROADMAP.md)), plus up to two small related
+ones, builds them, checks them on the emulator, commits on `main` and deploys
+on its own. It never pushes: Julien reviews the day's commits and pushes.
 Its playbook: [android/AGENT.md](../android/AGENT.md). Meant to be removed once
 the launcher settles.
 

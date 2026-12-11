@@ -1,10 +1,11 @@
 # The launcher's scheduled agent — playbook
 
 A Paseo schedule starts a fresh agent in this repo every couple of hours with
-one instruction: follow this file. One run = at most one task, taken from
-start to finish: understood, built, checked, committed, deployed. Julien then
-sees "Update available" on his phone within the hour (the launcher checks
-every half hour).
+one instruction: follow this file. One run = one batch of work (one task, or a
+few small related ones), taken from start to finish: understood, built,
+checked, committed, deployed. Julien then sees "Update available" on his phone
+within the hour (the launcher checks every half hour). He reviews the day's
+commits in the evening and pushes them himself.
 
 Read first: [docs/launcher.md](../docs/launcher.md) (what the launcher is, and
 every decision so far), [ROADMAP.md](ROADMAP.md) (the queue), the root
@@ -36,22 +37,29 @@ screen. The repo is public.
      are about to take) and remove it at the end, whatever happens;
    - the branch isn't `main`, or `git status` isn't clean (someone is working
      here: leave it alone).
-2. **Pick one task**, in this order:
-   1. a report whose `status` is `"new"`, oldest first. Read its comment and
-      `meta` (version, device, health), and look at the screenshot. Reports
-      that describe the same thing are one task: take them together. A report
-      made on an older version than the one published may already be fixed:
-      check before building anything.
-   2. a health regression: the last days of `health.jsonl` with
-      `backgroundCpuSecPerHour` above 6, or `requestsPerHour` above 20.
-   3. the first item under **Ready** in ROADMAP.md.
+2. **Pick the batch.** First scan everything waiting: every report whose
+   `status` is `"new"` (read its comment and `meta` — version, device,
+   health — and look at the screenshot), the last days of `health.jsonl`, and
+   the **Ready** items of ROADMAP.md. Then:
+   1. The lead task, in this order: the oldest new report; else a health
+      regression (`backgroundCpuSecPerHour` above 6, or `requestsPerHour`
+      above 20); else the first Ready item.
+   2. Add to it up to two more that are **small and related**: the same screen
+      or area (the bar, the drawer, the grid, the WebView…), the same files,
+      the kind of change you'd check in the same emulator session. Reports
+      saying the same thing count as one. Don't add a large item, and don't
+      add one to a large lead task: big work goes alone.
+   3. A report made on an older version than the one published may already be
+      fixed: check before building anything.
 
    Nothing to do: remove the lock and end, in one line.
-3. **Mark it.** In each report taken: `"status": "doing"`, `"run": <date>`.
-4. **Unclear, or a decision only Julien can make?** Don't guess. Set the
+3. **Mark the batch.** In each report taken: `"status": "doing"`, `"run": <date>`;
+   update the lock with the whole batch.
+4. **Unclear, or a decision only Julien can make?** Don't guess. Set that
    report's status to `"needs-julien"` with a `"question"` field (one or two
-   precise questions), add the item to **Needs a decision** in ROADMAP.md if it
-   is a feature, commit the roadmap change alone, and end.
+   precise questions), and add the item to **Needs a decision** in ROADMAP.md
+   if it is a feature (that roadmap change is committed with the rest, or alone
+   if nothing else is built). Go on with the rest of the batch.
 5. **Build it.** Mostly in `android/`. Jarvis's web and backend may change
    when the task needs it, under the doc's principle 1: the desktop and the
    plain PWA don't change (gate on the launcher, e.g. its user agent, see
@@ -72,33 +80,39 @@ screen. The repo is public.
      at them). For a feature, use it the way the item describes;
    - `android/tools/idle-cpu.sh` passes;
    - `emulator.sh down`.
-   Not fixed after a real attempt: status `"needs-julien"` with what you
-   found, and end without committing half-work (`git restore`, `git clean`).
-7. **Commit** on `main`, a message in the repo's style (see `git log`),
-   generic about the content, with a trailer naming what it closes:
-   `Launcher-Agent: report <id>` or `Launcher-Agent: roadmap <item>`, then the
-   co-author line. Move the roadmap item to **Done** (dated, with the commit)
-   in the same commit. **Never push.**
-8. **Deploy**, only when everything since the last deploy is the launcher
-   agent's own: every commit in `<deployed.json commit>..HEAD` has a
-   `Launcher-Agent:` trailer. Otherwise don't deploy — someone else's
-   commits are waiting for Julien's review — and note `"deploy": "waiting"` in
-   the report.
+   A task of the batch not fixed after a real attempt: take its changes out
+   (`git restore`, `git clean` on its files), status `"needs-julien"` with what
+   you found, and go on with the others. Never commit half-work.
+7. **Commit** on `main`: one commit per task when they can be told apart,
+   one for tasks that touch the same lines. A message in the repo's style (see
+   `git log`), generic about the content, with a trailer per thing it closes
+   (`Launcher-Agent: report <id>`, `Launcher-Agent: roadmap <item>`), then the
+   co-author line. Move roadmap items to **Done** (dated, with the commit) in
+   the same commit. **Never push**: Julien reviews and pushes.
+8. **Deploy.** Julien has authorized it: the run deploys on its own, and the
+   command is allowed in this repo's Claude Code settings.
    - `docker compose run --rm deploy --android` (with `--android` when
-     `android/` changed; it runs the typechecks, the e2e suite, builds and
-     publishes the APK, and deploys web and backend changes).
-   - It fails: don't retry blindly and don't revert someone's work. Report
-     status `"failed"` with the reason (the end of the log); the commit stays.
+     `android/` changed since the published APK; it runs the typechecks and
+     the e2e suite, builds and publishes the APK, and deploys web and backend
+     changes).
+   - Anything else committed on `main` and not deployed yet goes out with it:
+     before deploying, list `<deployed.json commit>..HEAD`, and name the
+     commits that aren't yours in the final summary, so Julien knows what went
+     live.
+   - It fails: don't retry blindly and don't revert anyone's work. Each report
+     of the batch gets `"status": "failed"` with the reason (the end of the
+     log); the commits stay for Julien.
 9. **Close.** Each report taken: `"status": "done"`, `"commit"`,
    `"version"` (the versionName published, or `"not deployed"`), and a
-   one-line `"note"` for Julien. Remove the lock. End with a short summary:
-   what was taken, what changed, deployed or not.
+   one-line `"note"` for Julien. Remove the lock. End with a short summary for
+   Julien's evening review: what was taken, what changed (one line per
+   commit), how it was checked, the version deployed (and any commits of
+   others that went out with it), and what waits for him.
 
 ## Never
 
 - push, force-push, rewrite history, or touch another branch;
-- deploy someone else's undeployed commits;
 - change `docker-compose.yml`, `scripts/deploy.sh` or the toolchain to make
   a run pass;
 - read or write prod data other than the files above;
-- open more than one task in a run.
+- take more than three tasks, or batch unrelated ones, in a run.
