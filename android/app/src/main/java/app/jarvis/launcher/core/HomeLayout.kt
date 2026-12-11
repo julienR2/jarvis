@@ -119,7 +119,7 @@ data class HomeLayout(
     companion object {
         const val DOCK = 5
         const val COLUMNS = 5
-        const val ROWS = 6
+        const val ROWS = 5
         const val CELLS = COLUMNS * ROWS
 
         fun emptyPage(): List<String?> = List(CELLS) { null }
@@ -135,11 +135,12 @@ data class HomeLayout(
                 val seen = HashSet<String>()
                 fun once(k: String?) = if (k != null && seen.add(k)) k else null
                 val dock = (0 until DOCK).map { once(d.keyAt(it)) }
-                // Items that no longer fit where they were (fewer columns), with their page.
+                // Items that no longer fit where they were (fewer columns or rows), with their page.
                 val spill = mutableListOf<Pair<Int, String>>()
                 val pages: List<List<String?>> = if (o.has("pages")) {
                     val ps = o.getJSONArray("pages")
-                    // Saved with another number of columns (v2 had 4): each item keeps its row and column.
+                    // Saved with another number of columns (v2 had 4): each item keeps its row and column;
+                    // one on a row the grid no longer has (it had 6) goes to its page's first free cell.
                     val cols = o.optInt("cols", 4).coerceAtLeast(1)
                     (0 until ps.length()).map { p ->
                         val cells = ps.optJSONArray(p) ?: JSONArray()

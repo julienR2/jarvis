@@ -94,6 +94,16 @@ class HomeLayoutTest {
         // Saved wider than the grid: what is off the edge goes to the first free cell of its page.
         val wide = HomeLayout.decode("""{"v":3,"cols":${HomeLayout.COLUMNS + 2},"pages":[[null,null,null,null,null,null,"e"]],"dock":[]}""")!!
         assertEquals(Spot.Cell(0, 0), wide.find("e"))
+        // Saved taller than the grid (it had 6 rows): the extra row goes to its page's first free cells,
+        // then to the next page with room when the page is full.
+        val c = HomeLayout.COLUMNS
+        val tall = HomeLayout.decode("""{"v":3,"cols":$c,"pages":[[null,"a",null,null,null,${List(c * (HomeLayout.ROWS - 1)) { "null" }.joinToString(",")},"f"]],"dock":[]}""")!!
+        assertEquals(Spot.Cell(0, 1), tall.find("a"))
+        assertEquals(Spot.Cell(0, 0), tall.find("f"))
+        val full = List(c * (HomeLayout.ROWS + 1)) { "\"k$it\"" }.joinToString(",")
+        val over = HomeLayout.decode("""{"v":3,"cols":$c,"pages":[[$full]],"dock":[]}""")!!
+        assertEquals(Spot.Cell(0, cells - 1), over.find("k${cells - 1}"))
+        assertEquals(Spot.Cell(1, 0), over.find("k$cells"))
         assertNull(HomeLayout.decode("not json"))
         assertNull(HomeLayout.decode(null))
     }
