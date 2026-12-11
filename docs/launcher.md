@@ -149,7 +149,7 @@ table above didn't say.
 
 - *Jarvis Launcher* (`LauncherActivity`): MAIN + LAUNCHER and HOME + DEFAULT,
   so it is an app until chosen as the default home. The wallpaper shows
-  through; grid of 4 columns, the bar, the 5-slot dock.
+  through; grid of 5 columns lined up with the 5-slot dock, the bar between them.
 - *Jarvis* (`JarvisActivity`): the full Jarvis, its own task in Recents,
   selectable by the power-button double-press. Both show **the same WebView**
   (`web/WebHost.kt`), created once per process on a `MutableContextWrapper`
