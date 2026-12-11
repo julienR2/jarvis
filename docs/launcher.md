@@ -228,14 +228,13 @@ table above didn't say.
     30 seconds; updates at most every half hour; nothing runs in the
     background.
 
-**The launcher's scheduled agent** (11 Dec). While the launcher is young, a
-Paseo schedule runs an agent in this repo every two hours: it takes a bug
-report (or a health regression, or the first *Ready* item of
-[android/ROADMAP.md](../android/ROADMAP.md)), plus up to two small related
-ones, builds them, checks them on the emulator, commits on `main` and deploys
+**The dev agent** (11 Dec). A Paseo schedule runs an agent in this repo every
+two hours, working from a ticket board (an ordinary Jarvis app): bug reports
+from the phone become tickets there, and it builds the next ones, a few
+related at a time, checks them on the emulator, commits on `main` and deploys
 on its own. It never pushes: Julien reviews the day's commits and pushes.
-Its playbook: [android/AGENT.md](../android/AGENT.md). Meant to be removed once
-the launcher settles.
+Its playbook: [docs/dev-agent.md](dev-agent.md), with
+[android/AGENT.md](../android/AGENT.md) for launcher work.
 
 **Testing it without a phone.** `/dev/kvm` and an emulator image
 (`system-images;android-35;google_apis;x86_64`) run fine in Docker on the
