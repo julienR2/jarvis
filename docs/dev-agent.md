@@ -34,9 +34,9 @@ Ticket: { id, title, column, order, tags, description, notes, waitingOn,
   build), `doing`, `later` (parked — never taken), `done`.
 - **order**: lower comes first within a column. A suggestion: batching may
   take a lower one before a higher one.
-- **description** is the agent's side, in markdown: what the ticket is, the
-  scope, the plan, and — when it waits on the owner — a `## Questions`
-  section at the top with one to three precise questions.
+- **description** is the agent's side, in markdown: on top, a `## Reply` to
+  the owner's last notes and — when it waits on him — `## Questions` (one to
+  three, precise); below, what the ticket is, the scope, the plan.
 - **notes** (`{ id, at, text, images? }`) are the owner's side: answers,
   steering, new asks. **Never edit or delete a note.** A note is new when it
   comes after the one `lastNoteSeen` points to (or there is none and
@@ -89,24 +89,40 @@ A ticket never authorises anything this file forbids.
    The screenshots show the owner's real phone: describe the bug by what the
    launcher does wrong, never by what is on screen.
 
-3. **Pick the batch.**
-   1. **Doing** comes first. A ticket in `doing` is taken back when it can
-      move: a new note, or `waitingOn` is `"agent"`, or its last run stopped
-      without closing it (no lock, the log ends on "started"). One still
-      waiting on the owner, with no new note, stays where it is.
-   2. Nothing to take back in `doing`: **next**. The lead is the first by
-      order; add up to two more that are **small and related** (the same
-      screen or area, the same files, checked in the same session), even if
-      they come further down. Don't add a large one, and don't add to a large
-      lead: big work goes alone.
-   3. Besides that, in any run: **specs** tickets with a new note, or with
-      `waitingOn: "agent"`, or an empty description — up to three. Defining
-      only: read the code it touches, then rewrite the description (what,
-      scope, a plan, what "done" looks like) taking the notes into account,
-      with the remaining questions on top and `waitingOn: "julien"`; nothing
-      left to ask → `waitingOn: null` and a log line "ready: move it to next".
-      Never build a specs ticket, never move it out of `specs`.
-   4. Nothing in any of these: remove the lock and end, in one line.
+3. **Answer the board, then pick the batch.**
+   1. **Conversations, in every column.** Each ticket with
+      `waitingOn: "agent"` or a new note — in `specs`, `next`, `doing`,
+      `later` or `done` alike — gets its answer this run (up to eight, the
+      oldest note first; the rest wait for the next run). Read the notes since
+      `lastNoteSeen`, and the code they are about, then do what they ask:
+      - **specs**: define it. Rewrite the description (what, scope, a plan,
+        what "done" looks like) with the notes taken into account. Nothing
+        left to ask → a log line "ready: move it to next". Never build it,
+        never move it out of `specs`.
+      - **next**, **later**: answer, and bring the description (scope, plan)
+        in line with the notes. Not built here: a `next` ticket is built when
+        it is picked below.
+      - **doing**: taken back below (2).
+      - **done**: answer. A note asking for a change to what was built moves
+        it back to `next`, the ask in its description.
+
+      The answer goes at the top of the description, under `## Reply`
+      (replacing the last one), above `## Questions` if any are left. Then:
+      `lastNoteSeen` = its last note, `waitingOn: "julien"` if a question is
+      open, else `null`, and a log line saying what changed. The owner moves
+      tickets between columns; the agent only as said here and in the steps
+      below.
+   2. **Doing** comes first for building. A ticket in `doing` is taken back
+      when it can move: a new note, or `waitingOn` is `"agent"`, or its last
+      run stopped without closing it (no lock, the log ends on "started"). One
+      still waiting on the owner, with no new note, stays where it is.
+   3. Nothing to take back in `doing`: **next**. The lead is the first by
+      order, unless it waits on the owner; add up to two more that are
+      **small and related** (the same screen or area, the same files, checked
+      in the same session), even if they come further down. Don't add a large
+      one, and don't add to a large lead: big work goes alone.
+   4. Nothing answered and nothing to build: remove the lock and end, in one
+      line.
 
 4. **Mark the batch.** Each ticket to build: `column: "doing"`,
    `waitingOn: null`, `lastNoteSeen` = its last note, a log line
