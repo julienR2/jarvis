@@ -30,7 +30,8 @@ single answer; a table in the chat is enough.
 ## Creating and updating an app
 
 ```bash
-# 1. Register: creates $WORKSPACE_DIR/apps/$JARVIS_CONVERSATION_ID/ and marks the chat
+# 1. Register: gives the chat an app, or finds the one it has. Answers
+#    {conversation_id, app_path, path}: `path` is the folder to write in.
 curl -s -X POST "$BACKEND_URL/internal/apps" -H "X-Internal-Secret: $INTERNAL_SECRET" \
   -H 'Content-Type: application/json' -d "{\"conversation_id\":\"$JARVIS_CONVERSATION_ID\"}"
 
@@ -40,10 +41,18 @@ curl -s -X POST "$BACKEND_URL/internal/apps" -H "X-Internal-Secret: $INTERNAL_SE
 curl -s -X POST "$BACKEND_URL/internal/apps/$JARVIS_CONVERSATION_ID/notify" -H "X-Internal-Secret: $INTERNAL_SECRET"
 ```
 
-The chat's app folder is `apps/<slug>`, where the slug is in the chat's
-`app_path` (`GET /internal/conversations/$JARVIS_CONVERSATION_ID`). Most are the
-chat's id; some older ones have a name (`apps/todos`, `apps/drive`). Edit the
-one the chat points at.
+**An app belongs to a chat at the top.** In a side chat, the app is its
+chat's: registering from a side chat gives the chat an app (or finds the one it
+already has — a chat has one app), and it shows in the chat's side pane as a
+tab beside the side chat. Refresh, badge and delete with the side chat's id act
+on that same app. So a side chat is a good place to work on its chat's app;
+it never has an app of its own.
+
+The app a conversation works on is `app` in
+`GET /internal/conversations/$JARVIS_CONVERSATION_ID` (`{conversation_id,
+app_path}`, null when there is none). Its folder is `apps/<slug>`: most slugs
+are the chat's id, some older ones a name (`apps/todos`, `apps/drive`). Edit
+the one it points at.
 
 **Delete** only when asked: `DELETE /internal/apps/$JARVIS_CONVERSATION_ID` archives
 the folder to `apps-archive/` (recoverable) and turns the chat back into a plain chat.

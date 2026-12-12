@@ -106,10 +106,30 @@ export function flattenThreads(): void {
 }
 
 /**
+ * Only a chat at the top has an app (app-chat.ts): a side chat is drawn beside
+ * its chat, where its own app would never show. One left from before — an
+ * app built in a side chat — comes out to the top, filed where its chat is.
+ * Run at start-up.
+ */
+export function liftAppThreads(): void {
+  const rows = getDb()
+    .prepare(
+      `SELECT c.id, p.section_id FROM conversations c JOIN conversations p ON p.id = c.parent_id
+        WHERE c.app_path IS NOT NULL`,
+    )
+    .all() as { id: string; section_id: string | null }[]
+  for (const r of rows) {
+    setParent(r.id, null)
+    getDb().prepare('UPDATE conversations SET section_id = COALESCE(section_id, ?) WHERE id = ?').run(r.section_id, r.id)
+  }
+  if (rows.length) console.log(`[threads] ${rows.length} side chat(s) with an app of their own moved to the top`)
+}
+
+/**
  * Hang a conversation under another, or at the top (null). The routine that
  * runs in it, if any, follows — its `conversation_id` is the same fact — so
- * its next fire does not put it back. False when the parent is unknown or
- * would close a loop.
+ * its next fire does not put it back. False when the parent is unknown, would
+ * close a loop, or the conversation has an app (only a chat at the top has one).
  */
 export function setParent(id: string, requested: string | null): boolean {
   const db = getDb()
@@ -117,6 +137,7 @@ export function setParent(id: string, requested: string | null): boolean {
   // Under a thread means under its chat: threads go one level deep.
   const parentId = chatOf(requested)
   if (parentId === id || wouldCycle(id, parentId)) return false
+  if (parentId && getConv(id)?.app_path) return false
   // A chat that becomes a thread brings its threads along, beside it under
   // the new chat, and the routines attached to it are attached there too.
   if (parentId) {

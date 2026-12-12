@@ -4,7 +4,7 @@
  */
 import type { FastifyInstance } from 'fastify'
 import cron from 'node-cron'
-import { mkdirSync, readFileSync, writeFileSync } from 'fs'
+import { readFileSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import { getDb, uuid, normalizeEffort } from '../db.js'
 import { processMessage, type Attachment } from './conversations.js'
@@ -26,6 +26,7 @@ import { addTopicDoc, closeTab, emitTabs, getTab, listTabs, listTopicDocs, openT
 import { isPrivateConversation, privateSql } from '../private.js'
 import { dossierOf, enableDossier, getDossier, memoryPath, treeOf } from '../dossiers.js'
 import { setAppBadge } from '../app-badge.js'
+import { appChatOf, registerApp } from '../app-chat.js'
 import { handleNotifyCall } from '../notify.js'
 
 export function checkSecret(req: any, reply: any): boolean {
@@ -246,8 +247,13 @@ export async function internalRoutes(app: FastifyInstance) {
     const section = conv.section_id ? getSection(conv.section_id) : undefined
     // The routine that runs in it, if any.
     const routine = routineOfThread(conv.id)
+    // The app it works on: its own, or for a side chat its chat's.
+    const appChat = appChatOf(conv.id)
+    const appPath = appChat === conv.id ? conv.app_path
+      : appChat ? (getDb().prepare('SELECT app_path FROM conversations WHERE id = ?').get(appChat) as { app_path: string | null }).app_path : null
     return {
       ...conv,
+      app: appChat && appPath ? { conversation_id: appChat, app_path: appPath } : null,
       routine: routine ? { kind: routine.table === 'crons' ? 'cron' : 'webhook', ...routine.row } : null,
       topic: section ? { id: section.id, name: section.name, context: section.context, context_updated_at: section.context_updated_at } : null,
       dossier: dossierView(conv.id),
@@ -327,7 +333,7 @@ export async function internalRoutes(app: FastifyInstance) {
     }
     if (body.parent_id && isPrivateConversation(body.parent_id)) return reply.code(400).send({ error: 'Unknown parent_id' })
     if (!setParent(req.params.id, body.parent_id ?? null)) {
-      return reply.code(400).send({ error: 'parent_id must be another conversation, not this one or one under it' })
+      return reply.code(400).send({ error: 'parent_id must be another conversation, not this one or one under it — and a chat with an app stays at the top' })
     }
     const conv = getDb().prepare('SELECT id, title, parent_id, section_id FROM conversations WHERE id = ?').get(req.params.id)
     return conv
@@ -701,6 +707,8 @@ export async function internalRoutes(app: FastifyInstance) {
 
   // ── Apps ─────────────────────────────────────────────────────────────────
 
+  // A side chat's app is its chat's (app-chat.ts): registered from one, the
+  // chat gets it — or the side chat is pointed at the one the chat has.
   app.post('/apps', async (req, reply) => {
     if (!checkSecret(req, reply)) return
 
@@ -708,29 +716,15 @@ export async function internalRoutes(app: FastifyInstance) {
     if (!body.conversation_id) {
       return reply.code(400).send({ error: 'conversation_id is required' })
     }
-
-    const conv = getDb()
-      .prepare('SELECT id FROM conversations WHERE id = ?')
-      .get(body.conversation_id) as ConvRow | undefined
-
-    if (!conv) {
-      return reply.code(404).send({ error: 'Conversation not found' })
-    }
-
-    const appDir = join(config.workspaceDir, 'apps', body.conversation_id)
-    mkdirSync(appDir, { recursive: true })
-
-    getDb()
-      .prepare('UPDATE conversations SET app_path = ? WHERE id = ?')
-      .run(`apps/${body.conversation_id}`, body.conversation_id)
-
-    return { ok: true, path: appDir }
+    const app = registerApp(body.conversation_id, config.workspaceDir)
+    if (!app) return reply.code(404).send({ error: 'Conversation not found' })
+    return { ok: true, ...app }
   })
 
   app.post<{ Params: { conversationId: string } }>('/apps/:conversationId/notify', async (req, reply) => {
     if (!checkSecret(req, reply)) return
 
-    emitConversationEvent(req.params.conversationId, { type: 'app_updated' })
+    emitConversationEvent(appChatOf(req.params.conversationId) ?? req.params.conversationId, { type: 'app_updated' })
     return { ok: true }
   })
 
@@ -741,7 +735,7 @@ export async function internalRoutes(app: FastifyInstance) {
     if (!checkSecret(req, reply)) return
     if (isPrivateConversation(req.params.conversationId)) return reply.code(404).send({ error: 'Conversation not found' })
     const { count } = (req.body ?? {}) as { count?: unknown }
-    const error = setAppBadge(req.params.conversationId, count ?? null)
+    const error = setAppBadge(appChatOf(req.params.conversationId) ?? req.params.conversationId, count ?? null)
     if (error) return reply.code(error === 'Conversation not found' ? 404 : 400).send({ error })
     return { ok: true }
   })
@@ -775,7 +769,7 @@ export async function internalRoutes(app: FastifyInstance) {
   app.delete<{ Params: { conversationId: string } }>('/apps/:conversationId', async (req, reply) => {
     if (!checkSecret(req, reply)) return
 
-    const { conversationId } = req.params
+    const conversationId = appChatOf(req.params.conversationId) ?? req.params.conversationId
     const conv = getDb()
       .prepare('SELECT id, app_path FROM conversations WHERE id = ?')
       .get(conversationId) as ConvRow | undefined

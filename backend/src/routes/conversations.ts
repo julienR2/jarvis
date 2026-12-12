@@ -2176,7 +2176,7 @@ export async function conversationRoutes(app: FastifyInstance) {
     const parentId = 'parent_id' in body ? body.parent_id ?? null : 'section_id' in body && target.parent_id ? null : undefined
     if (parentId !== undefined && parentId !== target.parent_id) {
       if (!setParent(req.params.id, parentId)) {
-        return reply.code(400).send({ error: 'parent_id must be another conversation, not this one or one under it' })
+        return reply.code(400).send({ error: 'parent_id must be another conversation, not this one or one under it — and a chat with an app stays at the top' })
       }
     } else if (sets.length === 0 && body.archived === undefined) {
       return reply.code(400).send({ error: 'Nothing to update' })

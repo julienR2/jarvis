@@ -141,7 +141,8 @@ another, or back to the top level, `PATCH /internal/conversations/<id>` with
 `{"parent_id": "<id>"}` or `{"parent_id": null}` — a routine running in it
 follows. A `parent_id` that is a thread means that thread's chat, and a chat
 moved under another brings its threads along beside it. A conversation cannot
-go under itself.
+go under itself, and a chat with an app stays at the top: an app is always a
+chat's, and a side chat works on its chat's app (`apps` skill).
 
 **Say when you had to look.** If you have just read history you did not remember,
 answer from it normally — but never present a reconstruction as recollection. And
