@@ -37,9 +37,28 @@ interface Dictation {
 
 const dictations = new Map<string, Dictation>()
 
+// onnxruntime keeps the buffers it grew for the audio it decoded and never
+// gives them back, so the process only grows with use (one instance reached
+// 9.7 GB). Past STT_MAX_MB, once nothing has come in for a few minutes, the
+// service exits and Docker starts it again (restart: unless-stopped). It
+// waits until no dictation is kept (30 min after its last request), so a
+// phone that lost its connection mid-dictation doesn't have to send it all
+// again; the model reloads in seconds.
+const MAX_RSS = (Number(process.env.STT_MAX_MB) || 3072) * 1048576
+const QUIET_MS = (Number(process.env.STT_QUIET_MIN) || 5) * 60_000
+let inFlight = 0
+let lastRequest = Date.now()
+
 setInterval(() => {
-  const cutoff = Date.now() - IDLE_MS
+  const now = Date.now()
+  const cutoff = now - IDLE_MS
   for (const [id, d] of dictations) if (d.touched < cutoff) dictations.delete(id)
+
+  const rss = process.memoryUsage().rss
+  if (rss > MAX_RSS && inFlight === 0 && dictations.size === 0 && now - lastRequest > QUIET_MS) {
+    console.log(`[stt] ${Math.round(rss / 1048576)}MB, quiet for ${Math.round((now - lastRequest) / 60_000)} min: restarting to give the memory back`)
+    process.exit(0)
+  }
 }, 60_000).unref()
 
 function readBody(req: http.IncomingMessage): Promise<Buffer> {
@@ -172,11 +191,19 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
 
 http
   .createServer((req, res) => {
-    handle(req, res).catch((err: Error) => {
-      console.error('[stt]', err)
-      if (!res.headersSent) send(res, 500, { error: err.message })
-      else res.end()
-    })
+    const counted = req.url !== '/health'
+    if (counted) inFlight++
+    handle(req, res)
+      .catch((err: Error) => {
+        console.error('[stt]', err)
+        if (!res.headersSent) send(res, 500, { error: err.message })
+        else res.end()
+      })
+      .finally(() => {
+        if (!counted) return
+        inFlight--
+        lastRequest = Date.now()
+      })
   })
   .listen(PORT, () => console.log(`[stt] listening on ${PORT}`))
 
