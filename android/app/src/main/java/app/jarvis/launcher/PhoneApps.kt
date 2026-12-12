@@ -7,7 +7,13 @@ import android.content.pm.LauncherApps
 import android.content.pm.ShortcutInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
+import android.graphics.drawable.AdaptiveIconDrawable
+import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Process
 import android.provider.MediaStore
@@ -80,12 +86,31 @@ class PhoneApps(context: Context) {
     private fun shortcutIcon(app: PhoneApp): ImageBitmap? {
         val s = shortcuts[app.key] ?: return null
         val own = launcher.getShortcutIconDrawable(s, ctx.resources.displayMetrics.densityDpi) ?: return null
-        val bmp = own.toBitmap(iconPx, iconPx, Bitmap.Config.ARGB_8888).copy(Bitmap.Config.ARGB_8888, true)
+        val bmp = if (own is AdaptiveIconDrawable) own.toBitmap(iconPx, iconPx, Bitmap.Config.ARGB_8888).copy(Bitmap.Config.ARGB_8888, true)
+        else shaped(own.toBitmap(iconPx, iconPx, Bitmap.Config.ARGB_8888))
         runCatching { ctx.packageManager.getApplicationIcon(s.`package`) }.getOrNull()?.let { badge ->
             val b = (iconPx * 0.4f).toInt()
             Canvas(bmp).drawBitmap(badge.toBitmap(b, b, Bitmap.Config.ARGB_8888), (iconPx - b).toFloat(), (iconPx - b).toFloat(), null)
         }
         return bmp.asImageBitmap()
+    }
+
+    /**
+     * A plain (not adaptive) icon in the phone's icon shape, like the app icons
+     * Android masks itself: one that fills its square is cut to the shape, one
+     * with transparent edges is shrunk onto a white tile of that shape.
+     */
+    private fun shaped(raw: Bitmap): Bitmap {
+        val mask = AdaptiveIconDrawable(ColorDrawable(Color.WHITE), null).apply { setBounds(0, 0, iconPx, iconPx) }.iconMask
+        val out = Bitmap.createBitmap(iconPx, iconPx, Bitmap.Config.ARGB_8888)
+        val c = Canvas(out)
+        c.drawPath(mask, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
+        val e = iconPx - 2
+        val fills = listOf(1 to 1, e to 1, 1 to e, e to e).all { (x, y) -> Color.alpha(raw.getPixel(x, y)) > 200 }
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP) }
+        val inset = if (fills) 0 else (iconPx * 0.16f).toInt()
+        c.drawBitmap(raw, null, Rect(inset, inset, iconPx - inset, iconPx - inset), paint)
+        return out
     }
 
     fun launch(app: PhoneApp, bounds: Rect?) {
