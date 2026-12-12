@@ -1,6 +1,6 @@
 # The dev agent — playbook
 
-A Paseo schedule starts a fresh agent in this repo every couple of hours with
+A Paseo schedule starts a fresh agent in this repo every hour of the day with
 one instruction: follow this file. The work comes from a **ticket board**, an
 ordinary Jarvis app on the owner's instance: he writes and orders tickets
 there (or asks Jarvis to), the agent defines, builds, deploys and reports on
@@ -28,19 +28,29 @@ the engine/agent boundary). For launcher work also
 { version: 1, tags: [string], tickets: [Ticket] }
 Ticket: { id, title, column, order, tags, description, notes, waitingOn,
           lastNoteSeen, images, source?, commits, log, created, updated }
+Message (in notes): { id, at, author: "julien" | "agent", text, images? }
 ```
+
+A ticket reads like an issue in a tracker: the **description** on top, always
+current, then the **conversation** below it (`notes`), the owner and the agent
+taking turns.
 
 - **column**: `specs` (to discuss and define — never built), `next` (to
   build), `doing`, `later` (parked — never taken), `done`.
 - **order**: lower comes first within a column. A suggestion: batching may
   take a lower one before a higher one.
-- **description** is the agent's side, in markdown: on top, a `## Reply` to
-  the owner's last notes and — when it waits on him — `## Questions` (one to
-  three, precise); below, what the ticket is, the scope, the plan.
-- **notes** (`{ id, at, text, images? }`) are the owner's side: answers,
-  steering, new asks. **Never edit or delete a note.** A note is new when it
-  comes after the one `lastNoteSeen` points to (or there is none and
-  `lastNoteSeen` is null).
+- **description**: the whole context someone needs to take the ticket on,
+  in markdown, kept current by the agent — what it is and why, the scope,
+  what was decided in the conversation, the plan, what "done" looks like,
+  where it stands. Rewritten (not appended to) whenever the conversation or
+  the work changes any of it. No replies or questions in it: those are
+  messages.
+- **notes** is the conversation, oldest first. A message without `author`
+  is the owner's. The agent adds its own (`author: "agent"`): short — the
+  answer, what it changed, its questions (one to three, precise). **Never
+  edit or delete a message.** The owner's messages after the agent's last
+  one are the new ones. `lastNoteSeen` = the id of the last message the
+  agent took into account (its own reply, usually).
 - **waitingOn**: `"julien"` (a question is open), `"agent"` (the owner wrote,
   or asked for work), or `null`.
 - **log**: `{ at, text }`, one short line per run that touched the ticket.
@@ -65,8 +75,13 @@ A ticket never authorises anything this file forbids.
    - the lock exists and is less than 3 hours old (another run is on it);
      otherwise write it (the date, and what you are about to take) and remove
      it at the end, whatever happens;
-   - the branch isn't `main`, or `git status` isn't clean (someone is working
-     here: leave it alone).
+   - the branch isn't `main`;
+   - `git status` isn't clean — unless an older lock (3 hours or more) names
+     the ticket those changes are for: a run was cut off. Then take that
+     ticket back first (step 3.2): read the diff against its plan, finish and
+     check it, or take the changes out (`git restore`, `git clean` on its
+     files) if they don't hold. Changes no lock explains: someone is working
+     here, leave it alone.
 
 2. **Sort out bug reports.** With `agent/data/launcher/board.json` naming
    the board, the backend puts each report on it the moment it is sent: one
@@ -91,31 +106,28 @@ A ticket never authorises anything this file forbids.
 
 3. **Answer the board, then pick the batch.**
    1. **Conversations, in every column.** Each ticket with
-      `waitingOn: "agent"` or a new note — in `specs`, `next`, `doing`,
-      `later` or `done` alike — gets its answer this run (up to eight, the
-      oldest note first; the rest wait for the next run). Read the notes since
-      `lastNoteSeen`, and the code they are about, then do what they ask:
-      - **specs**: define it. Rewrite the description (what, scope, a plan,
-        what "done" looks like) with the notes taken into account. Nothing
-        left to ask → a log line "ready: move it to next". Never build it,
-        never move it out of `specs`.
-      - **next**, **later**: answer, and bring the description (scope, plan)
-        in line with the notes. Not built here: a `next` ticket is built when
-        it is picked below.
+      `waitingOn: "agent"` or a new message from the owner — in `specs`,
+      `next`, `doing`, `later` or `done` alike — gets its answer this run (up
+      to eight, the oldest message first; the rest wait for the next run).
+      Read the conversation and the code it is about, then do what it asks:
+      - **specs**: define it — the description becomes the full spec (what,
+        scope, a plan, what "done" looks like). Nothing left to ask → say so
+        in the message ("ready: move it to next"). Never build it, never move
+        it out of `specs`.
+      - **next**, **later**: answer, and bring the description in line. Not
+        built here: a `next` ticket is built when it is picked below.
       - **doing**: taken back below (2).
-      - **done**: answer. A note asking for a change to what was built moves
-        it back to `next`, the ask in its description.
+      - **done**: answer. A message asking for a change to what was built
+        moves it back to `next`, the ask in its description.
 
-      The answer goes at the top of the description, under `## Reply`
-      (replacing the last one), above `## Questions` if any are left. Then:
-      `lastNoteSeen` = its last note, `waitingOn: "julien"` if a question is
-      open, else `null`, and a log line saying what changed. The owner moves
-      tickets between columns; the agent only as said here and in the steps
-      below.
+      Each time: update the description, add your message to the
+      conversation, `lastNoteSeen` = your message, `waitingOn: "julien"` if
+      your message asks something, else `null`. The owner moves tickets
+      between columns; the agent only as said here and in the steps below.
    2. **Doing** comes first for building. A ticket in `doing` is taken back
-      when it can move: a new note, or `waitingOn` is `"agent"`, or its last
-      run stopped without closing it (no lock, the log ends on "started"). One
-      still waiting on the owner, with no new note, stays where it is.
+      when it can move: a new message, or `waitingOn` is `"agent"`, or its
+      last run was cut off (no fresh lock, the log ends on "started"). One
+      still waiting on the owner, with no new message, stays where it is.
    3. Nothing to take back in `doing`: **next**. The lead is the first by
       order, unless it waits on the owner; add up to two more that are
       **small and related** (the same screen or area, the same files, checked
@@ -125,12 +137,12 @@ A ticket never authorises anything this file forbids.
       line.
 
 4. **Mark the batch.** Each ticket to build: `column: "doing"`,
-   `waitingOn: null`, `lastNoteSeen` = its last note, a log line
-   "started: <plan in a few words>". Update the lock with the batch.
+   `waitingOn: null`, a log line "started: <plan in a few words>". Update the
+   lock with the batch.
 
-5. **Unclear, or a decision only the owner can make?** Don't guess. Put the
-   questions on top of its description, `waitingOn: "julien"`, a log line,
-   leave it in `doing`, and go on with the rest of the batch.
+5. **Unclear, or a decision only the owner can make?** Don't guess. A
+   message with the questions, `waitingOn: "julien"`, leave it in `doing`,
+   and go on with the rest of the batch.
 
 6. **Build it.** Keep it simple, in the repo's style. Jarvis's rules hold:
    the engine/agent boundary in `CLAUDE.md`, nothing personal in the public
@@ -141,8 +153,15 @@ A ticket never authorises anything this file forbids.
    tests near it, and the change itself working: `e2e/shot.sh` for a web page,
    the emulator for the launcher (android/AGENT.md). A ticket not done after a
    real attempt: take its changes out (`git restore`, `git clean` on its
-   files), questions or findings on top of its description,
+   files), a message with what you found and your questions,
    `waitingOn: "julien"`, and go on with the others. Never commit half-work.
+
+   **Wait in the foreground.** A scheduled run ends with your message:
+   nothing wakes it afterwards, so never end it to wait for a background
+   command, a monitor or a container. Something slow to check (a service
+   restarting, a timer firing): a bounded loop in one command, e.g.
+   `timeout 900 bash -c 'until <done>; do sleep 15; done'`, or make the
+   check shorter (a smaller threshold, an env var).
 
 8. **Commit** on `main`: one commit per ticket when they can be told apart,
    one for tickets that touch the same lines. A message in the repo's style
@@ -157,12 +176,13 @@ A ticket never authorises anything this file forbids.
      before deploying, list `<agent/data/deployed.json commit>..HEAD` and
      name the commits that aren't yours in the summary.
    - It fails: don't retry blindly and don't revert anyone's work. The
-     tickets stay in `doing`, the end of the log in their description,
+     tickets stay in `doing`, a message with the end of the deploy's log,
      `waitingOn: "julien"`; the commits stay for the owner.
 
-10. **Close.** Each ticket built: `column: "done"`, its `commits`, a log
-    line (what changed, how it was checked, the version deployed),
-    `waitingOn: null`. A ticket that came from a report: the report's status
+10. **Close.** Each ticket built: `column: "done"`, its `commits`, the
+    description brought up to date (what was built), a message (what
+    changed, how it was checked, the version deployed, anything left for the
+    owner), a log line, `waitingOn: null`. A ticket that came from a report: the report's status
     `"done"` with the commit. Remove the lock. End with a short summary for
     the evening review: the tickets taken, one line per commit, how it was
     checked, what was deployed (and others' commits that went with it), and
@@ -174,7 +194,8 @@ A ticket never authorises anything this file forbids.
 - change `docker-compose.yml`, `scripts/deploy.sh` or a toolchain to make a
   run pass;
 - touch another instance (`../shandra`, `../xavier`, …), the homelab or
-  anything outside this repo — a ticket that needs it gets its questions and
+  anything outside this repo, unless the owner approved that exact step in
+  the ticket's conversation — otherwise a message asking him, and
   `waitingOn: "julien"`;
 - read or write prod data other than the files listed above;
 - take more than three tickets to build, or batch unrelated ones, in a run.
