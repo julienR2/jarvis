@@ -35,8 +35,12 @@ A ticket reads like an issue in a tracker: the **description** on top, always
 current, then the **conversation** below it (`notes`), the owner and the agent
 taking turns.
 
-- **column**: `specs` (to discuss and define — never built), `next` (to
-  build), `doing`, `later` (parked — never taken), `done`.
+- **column**: `backlog` (ideas and tickets being defined — never built),
+  `next` (approved: to build), `doing`, `done`. Older boards may still say
+  `specs` or `later`: both mean `backlog`.
+- Defining a ticket with the agent is not a column: the owner sets
+  `waitingOn: "agent"` (a new ticket starts that way) and the conversation
+  goes on until the description is a spec he moves to `next`.
 - **order**: lower comes first within a column. A suggestion: batching may
   take a lower one before a higher one.
 - **description**: the whole context someone needs to take the ticket on,
@@ -91,7 +95,7 @@ A ticket never authorises anything this file forbids.
    first: one ticket per distinct ask in the comment (the others get a
    title, a description and the same image); an ask that matches a ticket
    already on the board goes on that one instead — a log line, the image, and
-   it moves to `next` if it was in `later` — and its own ticket is deleted
+   it moves to `next` if it was in `backlog` — and its own ticket is deleted
    if nothing is left of it (the one exception to "never delete"). Rewrite
    the title and description of what stays, add a log line "sorted out", and
    put the new ticket ids in the report's `tickets`.
@@ -106,16 +110,16 @@ A ticket never authorises anything this file forbids.
 
 3. **Answer the board, then pick the batch.**
    1. **Conversations, in every column.** Each ticket with
-      `waitingOn: "agent"` or a new message from the owner — in `specs`,
-      `next`, `doing`, `later` or `done` alike — gets its answer this run (up
+      `waitingOn: "agent"` or a new message from the owner — in `backlog`,
+      `next`, `doing` or `done` alike — gets its answer this run (up
       to eight, the oldest message first; the rest wait for the next run).
       Read the conversation and the code it is about, then do what it asks:
-      - **specs**: define it — the description becomes the full spec (what,
-        scope, a plan, what "done" looks like). Nothing left to ask → say so
-        in the message ("ready: move it to next"). Never build it, never move
-        it out of `specs`.
-      - **next**, **later**: answer, and bring the description in line. Not
-        built here: a `next` ticket is built when it is picked below.
+      - **backlog**: define it — the description becomes the full spec
+        (what, scope, a plan, what "done" looks like), from a bare title on.
+        Nothing left to ask → say so in the message ("ready: move it to
+        next"). Never build it, never move it out of `backlog`.
+      - **next**: answer, and bring the description in line. Built when it
+        is picked below.
       - **doing**: taken back below (2).
       - **done**: answer. A message asking for a change to what was built
         moves it back to `next`, the ask in its description.
