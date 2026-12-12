@@ -4,18 +4,23 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.LauncherApps
+import android.content.pm.ShortcutInfo
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Rect
 import android.net.Uri
 import android.os.Process
 import android.provider.MediaStore
+import android.provider.Settings
 import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.drawable.toBitmap
 import app.jarvis.launcher.core.ItemKey
+import java.util.concurrent.ConcurrentHashMap
 
-data class PhoneApp(val key: String, val name: String, val component: ComponentName)
+/** A launchable app, or a shortcut an app pinned to the home screen ([shortcutId] set). */
+data class PhoneApp(val key: String, val name: String, val component: ComponentName, val shortcutId: String? = null)
 
 /** The phone's launchable apps, their icons, and what a launcher does with them. */
 class PhoneApps(context: Context) {
@@ -32,9 +37,38 @@ class PhoneApps(context: Context) {
         .map { PhoneApp(ItemKey.phone(it.componentName.packageName, it.componentName.className), it.label.toString(), it.componentName) }
         .sortedBy { it.name.lowercase() }
 
+    private val shortcuts = ConcurrentHashMap<String, ShortcutInfo>()
+
+    /**
+     * The shortcuts pinned to this home screen, still enabled. Null when
+     * Android won't say: only the default home app may read them.
+     */
+    fun pinned(): List<PhoneApp>? {
+        val list = try {
+            if (!launcher.hasShortcutHostPermission()) return null
+            launcher.getShortcuts(
+                LauncherApps.ShortcutQuery().setQueryFlags(LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED),
+                Process.myUserHandle(),
+            ) ?: return null
+        } catch (_: Exception) {
+            return null
+        }
+        val pm = ctx.packageManager
+        return list.filter { it.isEnabled }.map { s ->
+            val key = ItemKey.shortcut(s.`package`, s.id)
+            shortcuts[key] = s
+            // Its icon may have changed with it.
+            icons.remove(key)
+            val label = (s.shortLabel ?: s.longLabel)?.toString()?.takeIf { it.isNotBlank() }
+                ?: runCatching { pm.getApplicationLabel(pm.getApplicationInfo(s.`package`, 0)).toString() }.getOrDefault(s.`package`)
+            PhoneApp(key, label, s.activity ?: ComponentName(s.`package`, ""), s.id)
+        }
+    }
+
     /** Blocking: call off the main thread. */
     fun icon(app: PhoneApp): ImageBitmap? {
         icons.get(app.key)?.let { return it }
+        if (app.shortcutId != null) return shortcutIcon(app)?.also { icons.put(app.key, it) }
         val info = launcher.resolveActivity(Intent(Intent.ACTION_MAIN).setComponent(app.component), Process.myUserHandle())
             ?: return null
         val bmp = info.getBadgedIcon(0).toBitmap(iconPx, iconPx, Bitmap.Config.ARGB_8888).asImageBitmap()
@@ -42,11 +76,35 @@ class PhoneApps(context: Context) {
         return bmp
     }
 
+    /** The shortcut's own icon, with the icon of the app that made it small in a corner, as launchers draw them. */
+    private fun shortcutIcon(app: PhoneApp): ImageBitmap? {
+        val s = shortcuts[app.key] ?: return null
+        val own = launcher.getShortcutIconDrawable(s, ctx.resources.displayMetrics.densityDpi) ?: return null
+        val bmp = own.toBitmap(iconPx, iconPx, Bitmap.Config.ARGB_8888).copy(Bitmap.Config.ARGB_8888, true)
+        runCatching { ctx.packageManager.getApplicationIcon(s.`package`) }.getOrNull()?.let { badge ->
+            val b = (iconPx * 0.4f).toInt()
+            Canvas(bmp).drawBitmap(badge.toBitmap(b, b, Bitmap.Config.ARGB_8888), (iconPx - b).toFloat(), (iconPx - b).toFloat(), null)
+        }
+        return bmp.asImageBitmap()
+    }
+
     fun launch(app: PhoneApp, bounds: Rect?) {
+        if (app.shortcutId != null) {
+            launcher.startShortcut(app.component.packageName, app.shortcutId, bounds, null, Process.myUserHandle())
+            return
+        }
         launcher.startMainActivity(app.component, Process.myUserHandle(), bounds, null)
     }
 
+    /** App info of the app, or of the app that made the shortcut. */
     fun appInfo(app: PhoneApp) {
+        if (app.shortcutId != null) {
+            ctx.startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.component.packageName}"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+            return
+        }
         launcher.startAppDetailsActivity(app.component, Process.myUserHandle(), null, null)
     }
 

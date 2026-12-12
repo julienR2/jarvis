@@ -100,6 +100,19 @@
             </intent-filter>
         </activity>
 
+        <!-- An app pins a shortcut to the home screen ("Add to Home screen"): accepted, no UI. -->
+        <activity
+            android:name=".PinShortcutActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.content.pm.action.CONFIRM_PIN_SHORTCUT" />
+            </intent-filter>
+        </activity>
+
         <service
             android:name=".report.BugReportService"
             android:exported="false"

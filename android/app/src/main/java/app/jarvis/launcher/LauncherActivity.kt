@@ -64,6 +64,8 @@ class LauncherActivity : ComponentActivity(), WebHost.Host, LauncherActions {
         override fun onPackageChanged(packageName: String, user: UserHandle) = model.refreshPhone()
         override fun onPackagesAvailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = model.refreshPhone()
         override fun onPackagesUnavailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = model.refreshPhone()
+        // A pinned shortcut changed, was disabled or unpinned by its app.
+        override fun onShortcutsChanged(packageName: String, shortcuts: MutableList<android.content.pm.ShortcutInfo>, user: UserHandle) = model.refreshPhone()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -119,6 +121,7 @@ class LauncherActivity : ComponentActivity(), WebHost.Host, LauncherActions {
     override fun onResume() {
         super.onResume()
         container?.let { WebHost.attach(it, this, shown = ui.jarvisOpen) }
+        model.placePinned(ui.page)
         // Each time the home screen is shown: the apps, their names and counts.
         model.refreshJarvis()
         model.checkUpdate(force = !started)

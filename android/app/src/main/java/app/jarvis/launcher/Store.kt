@@ -38,6 +38,16 @@ class Store(context: Context) {
         get() = HomeLayout.decode(p.getString("layout", null))
         set(v) = p.edit().putString("layout", v?.encode()).apply()
 
+    /**
+     * Shortcuts accepted while the home screen wasn't showing (PinShortcutActivity),
+     * put on it when it next shows.
+     */
+    fun addPinned(key: String) = p.edit().putString("pinned", (peekPinned() + key).joinToString("\n")).apply()
+
+    fun takePinned(): List<String> = peekPinned().also { if (it.isNotEmpty()) p.edit().remove("pinned").apply() }
+
+    fun peekPinned(): List<String> = p.getString("pinned", null)?.split('\n')?.filter { it.isNotEmpty() }.orEmpty()
+
     /** What was typed in the home bar and not sent yet. */
     var draft: String?
         get() = p.getString("draft", null)

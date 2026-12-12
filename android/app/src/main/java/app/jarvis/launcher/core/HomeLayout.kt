@@ -12,6 +12,18 @@ object ItemKey {
     fun isJarvis(key: String) = key.startsWith("j:")
     fun jarvisId(key: String): String? = if (isJarvis(key)) key.removePrefix("j:") else null
     fun phonePackage(key: String): String? = if (key.startsWith("p:")) key.removePrefix("p:").substringBefore('/') else null
+
+    /** A shortcut an app pinned to the home screen (a site from the browser's "Add to Home screen"…). */
+    fun shortcut(pkg: String, id: String) = "s:$pkg/$id"
+    fun isShortcut(key: String) = key.startsWith("s:")
+
+    /** The package and id of a [shortcut] key (the id may hold a slash; a package can't). */
+    fun shortcutParts(key: String): Pair<String, String>? {
+        if (!isShortcut(key)) return null
+        val rest = key.removePrefix("s:")
+        val slash = rest.indexOf('/')
+        return if (slash <= 0 || slash == rest.lastIndex) null else rest.substring(0, slash) to rest.substring(slash + 1)
+    }
 }
 
 /** A spot on the home screen. */
@@ -183,6 +195,20 @@ data class HomeLayout(
         return folders.entries.fold(kept) { l, (f, folder) ->
             val items = folder.items.filter(keep)
             if (items == folder.items) l else l.withFolder(f, folder.copy(items = items))
+        }
+    }
+
+    /**
+     * After the phone's apps and pinned shortcuts were read: drops the apps
+     * no longer installed ([apps] empty: not read yet, kept) and the shortcuts
+     * no longer pinned or enabled ([shortcuts] null: unknown, e.g. not the
+     * default home app, kept). Jarvis apps are another list's business.
+     */
+    fun retainPhone(apps: Set<String>, shortcuts: Set<String>?): HomeLayout = retain { k ->
+        when {
+            ItemKey.isJarvis(k) -> true
+            ItemKey.isShortcut(k) -> shortcuts == null || k in shortcuts
+            else -> apps.isEmpty() || k in apps
         }
     }
 

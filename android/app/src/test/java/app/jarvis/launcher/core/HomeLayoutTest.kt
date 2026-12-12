@@ -179,4 +179,29 @@ class HomeLayoutTest {
         assertNull(ItemKey.jarvisId(maps))
         assertEquals("com.maps", ItemKey.phonePackage(maps))
     }
+
+    @Test fun `shortcut keys`() {
+        val site = ItemKey.shortcut("com.browser", "site/a?b=1")
+        assertTrue(ItemKey.isShortcut(site))
+        assertFalse(ItemKey.isShortcut(maps))
+        assertEquals("com.browser" to "site/a?b=1", ItemKey.shortcutParts(site))
+        assertNull(ItemKey.shortcutParts(maps))
+        assertNull(ItemKey.shortcutParts("s:com.browser/"))
+        assertNull(ItemKey.phonePackage(site))
+    }
+
+    @Test fun `pinned shortcuts are dropped when no longer pinned, kept while unknown`() {
+        val site = ItemKey.shortcut("com.browser", "s1")
+        val gone = ItemKey.shortcut("com.browser", "s2")
+        val l = HomeLayout().add(mail).add(maps).add(site).add(cam).group(gone, Spot.Cell(0, 3))
+        // Not the default home app: the pinned list can't be read, nothing is dropped.
+        assertEquals(l, l.retainPhone(setOf(maps, cam), null))
+        // The apps not read yet: they stay.
+        assertTrue(maps in l.retainPhone(emptySet(), setOf(site, gone)))
+        val after = l.retainPhone(setOf(maps), setOf(site))
+        assertEquals(listOf(mail, maps, site), after.gridItems)
+        assertTrue(after.folders.isEmpty())
+        val stored = HomeLayout.decode(after.encode())!!
+        assertEquals(after, stored)
+    }
 }

@@ -57,6 +57,9 @@ class HomeModel(context: Context, private val scope: CoroutineScope) {
         private set
     var phoneApps by mutableStateOf<List<PhoneApp>>(emptyList())
         private set
+    /** The shortcuts apps pinned to the home screen (a site from the browser…). */
+    var shortcuts by mutableStateOf<List<PhoneApp>>(emptyList())
+        private set
     var layout by mutableStateOf(store.layout ?: HomeLayout())
         private set
     /** null until the first answer (or failure) since the launcher started. */
@@ -98,6 +101,7 @@ class HomeModel(context: Context, private val scope: CoroutineScope) {
     fun entry(key: String): Entry? = when {
         ItemKey.isFolder(key) -> layout.folders[key]?.let { f -> FolderEntry(key, f.name, f.items.mapNotNull(::entry)) }
         ItemKey.isJarvis(key) -> jarvisApps.firstOrNull { it.key == key }?.let(::JarvisEntry)
+        ItemKey.isShortcut(key) -> shortcuts.firstOrNull { it.key == key }?.let(::PhoneEntry)
         else -> phoneApps.firstOrNull { it.key == key }?.let(::PhoneEntry)
     }
 
@@ -158,18 +162,29 @@ class HomeModel(context: Context, private val scope: CoroutineScope) {
 
     fun refreshPhone() {
         scope.launch {
-            val apps = withContext(Dispatchers.Default) { phone.load() }
+            val (apps, pinned) = withContext(Dispatchers.Default) { phone.load() to phone.pinned() }
             phoneApps = apps
+            if (pinned != null) shortcuts = pinned
             if (store.layout == null) {
                 // First run: the phone's own dialer, messages, mail, browser and camera in the dock.
                 val dock = withContext(Dispatchers.Default) { phone.defaultDock(apps) }
                 layout = HomeLayout(dock = dock)
                 store.layout = layout
-            } else if (apps.isNotEmpty()) {
+            } else {
                 val keys = apps.map { it.key }.toSet()
-                editLayout { l -> l.retain { ItemKey.isJarvis(it) || it in keys } }
+                // Not yet accepted ones are about to be added: kept.
+                val pinnedKeys = pinned?.map { it.key }?.toSet()?.plus(store.peekPinned())
+                editLayout { l -> l.retainPhone(keys, pinnedKeys) }
             }
         }
+    }
+
+    /** Shortcuts pinned while the home screen was away: into the first free cells from [page] on. */
+    fun placePinned(page: Int) {
+        val keys = store.takePinned()
+        if (keys.isEmpty()) return
+        editLayout { l -> keys.fold(l) { acc, k -> acc.add(k, page) } }
+        refreshPhone()
     }
 
     /** The served version, compared with this APK's. [force]: at start; otherwise once a day. */

@@ -338,7 +338,8 @@ private fun EntryMenu(entry: Entry, where: Where, expanded: Boolean, close: () -
             "New thread…" to { actions.openJarvisApp(entry.app, "thread") },
             "Copy app link" to { actions.copyAppLink(entry.app) },
         )
-        is PhoneEntry -> listOf(
+        // A pinned shortcut: the app that made it.
+        is PhoneEntry -> if (entry.app.shortcutId != null) listOf("App info" to { actions.appInfo(entry) }) else listOf(
             "App info" to { actions.appInfo(entry) },
             "Uninstall" to { actions.uninstall(entry) },
             "Ask Jarvis about it…" to { actions.ask("About the app “${entry.name}”: ") },
