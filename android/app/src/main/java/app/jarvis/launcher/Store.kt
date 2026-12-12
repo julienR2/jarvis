@@ -13,7 +13,7 @@ class Store(context: Context) {
         set(v) {
             val e = p.edit().putString("instance", v)
             // Another instance: another login, other apps.
-            if (v != instance) e.remove("token").remove("apps").remove("appsOrigin")
+            if (v != instance) e.remove("token").remove("apps").remove("chats").remove("appsOrigin")
             e.apply()
         }
 
@@ -29,6 +29,11 @@ class Store(context: Context) {
     var appsCache: String?
         get() = p.getString("apps", null)
         set(v) = p.edit().putString("apps", v).apply()
+
+    /** The other chats, for the drawer's search. */
+    var chatsCache: String?
+        get() = p.getString("chats", null)
+        set(v) = p.edit().putString("chats", v).apply()
 
     var appsOrigin: String?
         get() = p.getString("appsOrigin", null)

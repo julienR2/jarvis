@@ -43,4 +43,23 @@ class JarvisAppsTest {
         assertNull(JarvisApps.parseAppToken("""{"error":"Not found"}"""))
         assertNull(JarvisApps.parseAppToken("<html>"))
     }
+
+    @Test fun `chats are top-level, live, without an app, most recent first`() {
+        val json = """
+            [
+              {"id":"a1","title":"✉️ Mail","app_path":"apps/mail","updated_at":50},
+              {"id":"c1","title":"💬 Just a chat","app_path":null,"updated_at":10},
+              {"id":"c2","title":"Plans","app_path":"","updated_at":30},
+              {"id":"t1","title":"# a thread","parent_id":"c1","updated_at":40},
+              {"id":"z1","title":"Old","archived_at":1700000000,"updated_at":60},
+              {"id":"e1","title":"  ","updated_at":70}
+            ]
+        """.trimIndent()
+        val chats = JarvisApps.chatsFromConversations(json)
+        assertEquals(listOf("c2", "c1"), chats.map { it.id })
+        assertEquals("💬", chats[1].emoji)
+        assertEquals("Just a chat", chats[1].name)
+        assertEquals(chats, JarvisApps.chatsFromCache(JarvisApps.chatsToCache(chats)))
+        assertEquals(emptyList<JarvisChat>(), JarvisApps.chatsFromCache("[nope"))
+    }
 }

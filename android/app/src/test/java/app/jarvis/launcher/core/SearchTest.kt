@@ -24,4 +24,11 @@ class SearchTest {
         assertNull(Search.score("zzz", "Mail"))
         assertEquals(names.sortedBy { Search.normalize(it) }, Search.filter("  ", names) { it })
     }
+
+    @Test fun `ranked keeps the given order among equals, and needs a query`() {
+        val recent = listOf("Trip to Lyon", "Taxes 2026", "Lyon hotel", "Notes")
+        assertEquals(listOf("Lyon hotel", "Trip to Lyon"), Search.ranked("lyon", recent) { it })
+        assertEquals(listOf("Trip to Lyon", "Taxes 2026", "Lyon hotel", "Notes"), Search.ranked("t", recent) { it })
+        assertEquals(emptyList<String>(), Search.ranked(" ", recent) { it })
+    }
 }

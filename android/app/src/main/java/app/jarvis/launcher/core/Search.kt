@@ -34,4 +34,15 @@ object Search {
             .sortedWith(compareBy({ it.first }, { normalize(name(it.second)) }))
             .map { it.second }
     }
+
+    /**
+     * Matches only, best first; equal ones keep the order they came in (chats:
+     * the most recent first). Nothing typed matches nothing.
+     */
+    fun <T> ranked(query: String, items: List<T>, name: (T) -> String): List<T> {
+        if (normalize(query).isEmpty()) return emptyList()
+        return items.mapNotNull { item -> score(query, name(item))?.let { it to item } }
+            .sortedBy { it.first }
+            .map { it.second }
+    }
 }

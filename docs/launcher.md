@@ -173,7 +173,8 @@ table above didn't say.
 | Home pages | Each page is a grid of 5 × 5 cells; an icon stays in the cell it is dropped on, and dropping on another icon swaps them. Long-press on the wallpaper → *Add page* (to the right of the one shown) or *Delete this page* (its icons leave the home screen, the apps stay in the drawer; asked first when it has any). Dragging an icon to a side of the screen turns the page |
 | Touches | Whatever is on top (Jarvis, the drawer) takes every touch in its bounds; nothing reaches the home screen under it (the first QA opened apps through Jarvis) |
 | Closing the drawer | A swipe down closes it from anywhere when its list is at the top; scrolled, the swipe scrolls up first |
-| Search, Enter | Opens the first match; with none, puts what was typed in the bar (one tap to send: what goes to Jarvis is seen first). The search covers app names only in v1, not chats or items in them |
+| Search, Enter | Opens the first match (an app, else a chat); with none, puts what was typed in the bar (one tap to send: what goes to Jarvis is seen first) |
+| Search over chats | Once something is typed, Jarvis's other chats (top-level, not archived, without an app) are listed under the apps by title, at most 8, the best match then the most recent first; a tap opens the chat page. They come from the same `GET /api/conversations` the apps do, cached with them (the 300 most recent), so it works offline too. Not the messages inside them, nor items inside apps |
 | Long-press, phone app | App info · Uninstall · Ask Jarvis about it… (the bar, pre-filled) · Remove from home. In the drawer, *Add to home* and *Add to dock* instead of *Remove* |
 | Folders | Hold a dragged icon still over another one (about half a second: the cell gets a ring, the phone ticks) and drop: the two make a folder in that cell or dock slot; over a folder, it joins it. Dropped at once, it swaps as before. Tap opens it over the home screen (its name on top: tap to rename); its icons open, long-press and drag out like anywhere else. Long-press on the folder: *Rename…*, *Remove folder* (its apps go back on the page). One app left in it: the folder gives way to that app. Folders hold phone and Jarvis apps, never another folder; stored in the layout (`folders`, keys `f:<n>`) |
 | Pinned shortcuts | An app's *Add to Home screen* (a browser's site, a contact, a place…) lands on the page shown, in its first free cell, with no dialog of ours (the app already asked): `PinShortcutActivity` answers Android's `CONFIRM_PIN_SHORTCUT`, which only the default home app gets. Drawn with the shortcut's icon and the app's small badge; tap opens it; long-press: *App info* (of the app that made it), *Remove from home*. It sits in a cell, the dock or a folder like any item (key `s:<package>/<id>`), and goes when its app is uninstalled or disables it. Home screen only, not in the drawer |
@@ -186,8 +187,8 @@ table above didn't say.
 
 **Left for after**
 
-- Search over chats and items inside apps (the wireframe's "Chats" and
-  "Jarvis" results); v1 searches app names.
+- Search inside chats' messages and items inside apps (the wireframe's
+  "Jarvis" results); the search finds chats by title only.
 - The bar offline keeps the draft but doesn't queue it (open question below).
 - Work-profile apps are not listed in the drawer (main profile only).
 - No edit mode beyond long-press and drag.

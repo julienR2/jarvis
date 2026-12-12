@@ -227,6 +227,8 @@ class LauncherActivity : ComponentActivity(), WebHost.Host, LauncherActions {
         showJarvis("/c/${app.id}$q")
     }
 
+    override fun openChat(chat: app.jarvis.launcher.core.JarvisChat) = showJarvis("/c/${chat.id}")
+
     // ── The bar ──────────────────────────────────────────────────────────────
 
     override fun ask(text: String) {

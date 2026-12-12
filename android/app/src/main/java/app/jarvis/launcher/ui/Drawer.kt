@@ -13,6 +13,8 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -45,21 +47,27 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.jarvis.launcher.Entry
 import app.jarvis.launcher.HomeModel
 import app.jarvis.launcher.JarvisEntry
 import app.jarvis.launcher.PhoneEntry
+import app.jarvis.launcher.core.JarvisChat
 import app.jarvis.launcher.core.Search
 
 /** The drawer keeps 4 columns, for its long names; the home grid has [app.jarvis.launcher.core.HomeLayout.COLUMNS]. */
 private const val COLUMNS = 4
 
+/** Chats shown at most for a search: past that, typing more finds it. */
+private const val MAX_CHATS = 8
+
 /**
  * Swipe up: every phone app and every Jarvis app, listed by themselves, and
- * one search over both. Enter opens the first match — or, when nothing
- * matches, asks Jarvis (the composer opens with what was typed).
+ * one search over both and over Jarvis's other chats (by title, under the
+ * apps). Enter opens the first match — or, when nothing matches, asks
+ * Jarvis (the composer opens with what was typed).
  */
 @Composable
 fun Drawer(model: HomeModel, ui: LauncherUi, actions: LauncherActions) {
@@ -72,13 +80,19 @@ fun Drawer(model: HomeModel, ui: LauncherUi, actions: LauncherActions) {
         val keyboard = LocalSoftwareKeyboardController.current
         val jarvis = Search.filter(query, model.jarvisApps.map(::JarvisEntry)) { it.name }
         val phone = Search.filter(query, model.phoneApps.map(::PhoneEntry)) { it.name }
+        // Only once something is typed, under the apps: the best matches, the most recent first.
+        val chats = Search.ranked(query, model.jarvisChats) { it.name }.take(MAX_CHATS)
         val close = with(LocalDensity.current) { 64.dp.toPx() }
         val grid = rememberLazyGridState()
         fun submit() {
             val first: Entry? = jarvis.firstOrNull() ?: phone.firstOrNull()
             keyboard?.hide()
             if (query.isBlank()) return
-            if (first != null) actions.open(first) else actions.ask(query.trim())
+            when {
+                first != null -> actions.open(first)
+                chats.isNotEmpty() -> actions.openChat(chats.first())
+                else -> actions.ask(query.trim())
+            }
         }
         Column(
             Modifier
@@ -128,6 +142,12 @@ fun Drawer(model: HomeModel, ui: LauncherUi, actions: LauncherActions) {
                         Box(contentAlignment = Alignment.Center) { Cell(e, Where.Drawer, model, ui, actions) { LabeledIcon(e, model::icon) } }
                     }
                 }
+                if (chats.isNotEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) { Header("Chats") }
+                    items(chats, key = { "chat:" + it.id }, span = { GridItemSpan(maxLineSpan) }) { c ->
+                        ChatRow(c) { actions.openChat(c) }
+                    }
+                }
                 if (query.isNotBlank()) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         Text(
@@ -170,6 +190,20 @@ fun Drawer(model: HomeModel, ui: LauncherUi, actions: LauncherActions) {
                     .padding(horizontal = 16.dp, vertical = 12.dp),
             )
         }
+    }
+}
+
+@Composable
+private fun ChatRow(chat: JarvisChat, onClick: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+    ) {
+        Text(chat.emoji ?: "💬", fontSize = 20.sp, modifier = Modifier.width(32.dp))
+        Text(chat.name, color = Color.White, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

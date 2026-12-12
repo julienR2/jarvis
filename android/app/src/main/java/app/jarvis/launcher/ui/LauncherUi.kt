@@ -17,6 +17,7 @@ import app.jarvis.launcher.core.Bounds
 import app.jarvis.launcher.core.Drop
 import app.jarvis.launcher.core.HomeLayout
 import app.jarvis.launcher.core.JarvisApp
+import app.jarvis.launcher.core.JarvisChat
 import app.jarvis.launcher.core.Spot
 
 enum class Where { Grid, Dock, Drawer, Folder }
@@ -103,6 +104,8 @@ interface LauncherActions {
     fun open(entry: Entry)
     /** [view]: null or "app" = the app view, "chat" = its chat page, "thread" = a new thread there. */
     fun openJarvisApp(app: JarvisApp, view: String?)
+    /** A chat found by the drawer's search: its page in Jarvis. */
+    fun openChat(chat: JarvisChat)
     fun copyAppLink(app: JarvisApp)
     fun appInfo(entry: Entry)
     fun uninstall(entry: Entry)

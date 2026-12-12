@@ -10,6 +10,7 @@ import app.jarvis.launcher.core.HomeLayout
 import app.jarvis.launcher.core.ItemKey
 import app.jarvis.launcher.core.JarvisApp
 import app.jarvis.launcher.core.JarvisApps
+import app.jarvis.launcher.core.JarvisChat
 import app.jarvis.launcher.core.ServedVersion
 import app.jarvis.launcher.core.Urls
 import kotlinx.coroutines.CoroutineScope
@@ -55,6 +56,9 @@ class HomeModel(context: Context, private val scope: CoroutineScope) {
         private set
     var jarvisApps by mutableStateOf(JarvisApps.fromCache(store.appsCache))
         private set
+    /** The chats without an app, most recent first: the drawer's search finds them. */
+    var jarvisChats by mutableStateOf(JarvisApps.chatsFromCache(store.chatsCache))
+        private set
     var phoneApps by mutableStateOf<List<PhoneApp>>(emptyList())
         private set
     /** The shortcuts apps pinned to the home screen (a site from the browser…). */
@@ -82,6 +86,7 @@ class HomeModel(context: Context, private val scope: CoroutineScope) {
         if (url != store.instance) {
             store.instance = url
             jarvisApps = emptyList()
+            jarvisChats = emptyList()
             // Another instance's apps have no meaning here.
             editLayout { l -> l.retain { !ItemKey.isJarvis(it) } }
         }
@@ -137,6 +142,10 @@ class HomeModel(context: Context, private val scope: CoroutineScope) {
                         signedOut = false
                         jarvisApps = apps
                         store.appsCache = JarvisApps.toCache(apps)
+                        try { JarvisApps.chatsFromConversations(r.body) } catch (_: Exception) { null }?.let {
+                            jarvisChats = it
+                            store.chatsCache = JarvisApps.chatsToCache(it)
+                        }
                         val ids = apps.map { it.key }.toSet()
                         editLayout { l -> l.retain { !ItemKey.isJarvis(it) || it in ids } }
                     }
