@@ -204,7 +204,7 @@ thread…* still open the chat page as before.
 | Topic | Decision |
 |---|---|
 | The app | Full screen, no strip above it |
-| The button | A small round Jarvis icon floating in the app's top-right corner (it may hide a corner of the app). A red dot when a thread replied |
+| The button | A small round chat icon floating in the app's bottom-right corner, discreet: the surface colour, a thin border, muted (it may hide a corner of the app). A red dot when a thread replied. Moved from the top right, in the accent colour, on 12 Dec |
 | The sheet | 80% of the height (one snap point), over the app dimmed: the chat's strip — the chat, then its threads and documents as tabs, `+` for a new thread, the ⋯ menu — and the tab shown. No sidebar toggle: the full Jarvis is the bar's ✳ and Jarvis's own icon in the drawer |
 | Closing it | Back, a drag down by its top (past a quarter, or a flick), or a tap on the app above it |
 | History | The sheet is `&sheet=1`, an entry of its own: back closes it, then the app (the launcher's own back, unchanged). Closed by a drag or a tap, the page goes back to before it, past the threads opened in it, so back never reopens it |

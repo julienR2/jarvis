@@ -5,7 +5,7 @@ import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import ReactMarkdown from 'react-markdown'
 import rehypeRaw from 'rehype-raw'
 import remarkGfm from 'remark-gfm'
-import { Loader2, ArrowDown, EyeOff, FileText, Hash, Clock, Link2, Archive, MessageSquare, Minimize2, PanelRight, PanelRightClose, Maximize2, LayoutGrid } from 'lucide-react'
+import { Loader2, ArrowDown, EyeOff, FileText, Hash, Clock, Link2, Archive, MessageCircle, MessageSquare, Minimize2, PanelRight, PanelRightClose, Maximize2, LayoutGrid } from 'lucide-react'
 import {
   api,
   APPS_ORIGIN,
@@ -325,7 +325,7 @@ export default function ChatView({
     setSearchParams((p) => { p.delete('view'); return p }, { replace: true })
   }, [viewParam, conversationId])
   // `?view=launcher`: the launcher's app view (docs/launcher.md, step 2) — the
-  // app full screen, the chat and its threads in a sheet that the Jarvis button
+  // app full screen, the chat and its threads in a sheet that the chat button
   // in its corner opens. Only inside the launcher, on a phone; it stays in the
   // address, and the sheet is `&sheet=1` on top of it, so the phone's back
   // closes the sheet, then the app.
@@ -1440,9 +1440,9 @@ export default function ChatView({
                 aria-label='Open the chat'
                 title='The chat and its threads'
                 data-testid='app-view-jarvis'
-                className='absolute right-3 top-3 z-30 flex h-10 w-10 items-center justify-center rounded-full bg-accent shadow-lg ring-1 ring-black/10 active:scale-95 transition-transform'
+                className='absolute bottom-4 right-4 z-30 flex h-10 w-10 items-center justify-center rounded-full border border-border bg-surface/90 text-text-secondary shadow-md backdrop-blur-sm active:scale-95 transition-transform'
               >
-                <img src={`${BASE_PATH}/icons/badge-96.png`} alt='' className='h-6 w-6' />
+                <MessageCircle size={18} />
                 {threadNews.length > 0 && <span className='absolute -right-0.5 -top-0.5 h-3 w-3 rounded-full border-2 border-bg bg-red-500' />}
               </button>
             )}

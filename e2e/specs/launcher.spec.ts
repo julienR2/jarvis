@@ -66,7 +66,7 @@ test.describe('launcher', () => {
   test.describe('in the launcher', () => {
     test.use({ userAgent: 'Mozilla/5.0 (Linux; Android 15) Chrome/131.0 Mobile JarvisLauncher/1.0', viewport: { width: 390, height: 844 } })
 
-    test('the app view: the app full screen, its chat and threads in a sheet the Jarvis button opens; back closes it', async ({ page }) => {
+    test('the app view: the app full screen, its chat and threads in a sheet the chat button opens; back closes it', async ({ page }) => {
       await signIn(page)
       const app = page.locator('iframe[title="App preview"]')
       const sheet = page.getByTestId('app-view-sheet')
@@ -76,6 +76,10 @@ test.describe('launcher', () => {
       await expect(app).toBeVisible()
       await expect(page.getByTestId('phone-strip')).toHaveCount(0)
       await expect(sheet).toBeHidden()
+      // A discreet button in the app's bottom-right corner.
+      const at = (await button.boundingBox())!
+      expect(at.x + at.width).toBeGreaterThan(390 - 32)
+      expect(at.y + at.height).toBeGreaterThan(844 - 32)
 
       await button.click()
       await expect(page).toHaveURL(/view=launcher&sheet=1/)
