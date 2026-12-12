@@ -10,7 +10,7 @@ const BASE = API_BASE
  * few seconds — and opens them again when shown, as it already does after a
  * sleep. A browser tab or the PWA never matches, and behaves as before.
  */
-const IN_LAUNCHER = typeof navigator !== 'undefined' && /JarvisLauncher\//.test(navigator.userAgent)
+export const IN_LAUNCHER = typeof navigator !== 'undefined' && /JarvisLauncher\//.test(navigator.userAgent)
 const sleepsWhenHidden = () => IN_LAUNCHER && document.visibilityState !== 'visible'
 
 // Origin that serves generated apps. Same origin by default, which keeps a

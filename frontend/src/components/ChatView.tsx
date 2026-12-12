@@ -9,6 +9,7 @@ import { Loader2, ArrowDown, EyeOff, FileText, Hash, Clock, Link2, Archive, Mess
 import {
   api,
   APPS_ORIGIN,
+  IN_LAUNCHER,
   pendingQuestionOf,
   reviewOf,
   type Message,
@@ -323,6 +324,13 @@ export default function ChatView({
     setPane({ id: conversationId, view: viewParam })
     setSearchParams((p) => { p.delete('view'); return p }, { replace: true })
   }, [viewParam, conversationId])
+  // `?view=launcher`: the launcher's app view (docs/launcher.md, step 2) — the
+  // app full screen, the chat and its threads in a sheet that the Jarvis button
+  // in its corner opens. Only inside the launcher, on a phone; it stays in the
+  // address, and the sheet is `&sheet=1` on top of it, so the phone's back
+  // closes the sheet, then the app.
+  const appView = IN_LAUNCHER && !embedded && !isDesktop && hasApp && viewParam === 'launcher'
+  const sheetOpen = appView && searchParams.get('sheet') === '1'
 
   // Two areas: the main one — the chat's own tab, then whatever was moved
   // there — and the side panel — the app and a dossier's memory, then
@@ -530,14 +538,49 @@ export default function ChatView({
   }
   // The app asking for the chat (jarvis.prefill): beside it on desktop, instead of it on a phone.
   function togglePane(pane: 'chat' | 'app') {
+    if (appView) return pane === 'chat' ? focus('chat') : closeSheet()
     if (pane === 'chat') setPick('main', 'chat')
     setView(!isDesktop ? pane : 'both')
   }
   // For the app's `jarvis.prefill`, which brings the chat into view.
-  const chatShownRef = useRef(chatShown && mainActive === 'chat')
-  chatShownRef.current = chatShown && mainActive === 'chat'
+  // In the app view it always asks: opening the sheet on the chat is a no-op when it shows.
+  const chatShownRef = useRef(!appView && chatShown && mainActive === 'chat')
+  chatShownRef.current = !appView && chatShown && mainActive === 'chat'
   const togglePaneRef = useRef(togglePane)
   togglePaneRef.current = togglePane
+
+  // The app view's sheet: the chat, then every tab but the app. Opening it is
+  // an entry in the history; putting it away goes back to before it, past the
+  // threads opened in it, so back never reopens it.
+  const sheetFrom = useRef<number | null>(null)
+  const [sheetPick, setSheetPick] = useState<{ id: string | undefined; key: string }>({ id: conversationId, key: 'chat' })
+  const [sheetWanted, setSheetWanted] = useState(false)
+  const sheetRest = [...mainKeys, ...sideKeys.filter((k) => k !== 'app')]
+  const sheetActive = sheetPick.id === conversationId && sheetRest.includes(sheetPick.key) ? sheetPick.key : 'chat'
+  const historyIdx = () => (window.history.state as { idx?: unknown } | null)?.idx
+  function openSheet() {
+    // The address as it is now, not as this render saw it: a thread opened by
+    // the same tap is already in it.
+    const p = new URLSearchParams(window.location.search)
+    if (!appView || p.get('sheet') === '1') return
+    const idx = historyIdx()
+    sheetFrom.current = typeof idx === 'number' ? idx : null
+    p.set('sheet', '1')
+    navigate({ search: `?${p}` })
+  }
+  function closeSheet() {
+    if (!sheetOpen) return
+    const from = sheetFrom.current
+    const now = historyIdx()
+    sheetFrom.current = null
+    if (from !== null && typeof now === 'number' && now > from) window.history.go(from - now)
+    else setSearchParams((p) => { p.delete('sheet'); return p }, { replace: true })
+  }
+  useEffect(() => {
+    if (!sheetWanted) return
+    setSheetWanted(false)
+    openSheet()
+  }, [sheetWanted])
 
   // An area brought into view for this visit, without making it the chat's saved choice.
   const show = (area: Area) => {
@@ -557,6 +600,13 @@ export default function ChatView({
     // A new thread not yet written in goes when another tab of its area is picked.
     else if (pendingNew && key !== 'thread:new' && newArea === area) setNewThread(null)
     show(area)
+    if (appView) {
+      if (key === 'app') closeSheet()
+      else {
+        setSheetPick({ id: conversationId, key })
+        openSheet()
+      }
+    }
   }
   // Picked in a strip. On a phone that is also the area the chat opens on next time.
   const pickTab = (key: string, area: Area = areaOfKey(key)) => {
@@ -578,6 +628,10 @@ export default function ChatView({
     if (key) {
       setPick(areaOfKey(key), key)
       show(areaOfKey(key))
+      if (appView) {
+        setSheetPick({ id: conversationId, key })
+        setSheetWanted(true)
+      }
     }
   }
 
@@ -1268,6 +1322,56 @@ export default function ChatView({
       actions={<>{tabActions(chatShown ? mainActive : sideActive)}{titleActions}</>}
     />
   ) : null
+  // Dragging the sheet down by its top: it follows the finger, and let go
+  // past a quarter of its height (or flicked) it goes.
+  const sheetRef = useRef<HTMLDivElement>(null)
+  const sheetTouch = useRef<{ x: number; y: number; at: number; dy: number; down: boolean | null } | null>(null)
+  const sheetDrag = {
+    onTouchStart: (e: React.TouchEvent) => {
+      const t = e.touches[0]
+      sheetTouch.current = { x: t.clientX, y: t.clientY, at: Date.now(), dy: 0, down: null }
+    },
+    onTouchMove: (e: React.TouchEvent) => {
+      const d = sheetTouch.current
+      const el = sheetRef.current
+      if (!d || !el) return
+      const t = e.touches[0]
+      const dx = t.clientX - d.x
+      d.dy = t.clientY - d.y
+      // Decided on the first few pixels: sideways is the strip's own scroll.
+      if (d.down === null && Math.hypot(dx, d.dy) > 8) d.down = d.dy > 0 && Math.abs(d.dy) > Math.abs(dx)
+      if (!d.down) return
+      el.style.transition = 'none'
+      el.style.transform = `translateY(${Math.max(0, d.dy)}px)`
+    },
+    onTouchEnd: () => {
+      const d = sheetTouch.current
+      const el = sheetRef.current
+      sheetTouch.current = null
+      if (!d?.down || !el) return
+      el.style.transition = ''
+      el.style.transform = ''
+      const flicked = d.dy > 40 && d.dy / Math.max(1, Date.now() - d.at) > 0.5
+      if (d.dy > el.clientHeight / 4 || flicked) closeSheet()
+    },
+    onTouchCancel: () => {
+      sheetTouch.current = null
+      if (sheetRef.current) sheetRef.current.style.transition = sheetRef.current.style.transform = ''
+    },
+  }
+  // The app view's sheet: its strip has no sidebar toggle — the full Jarvis
+  // is the launcher's, from its bar and its drawer.
+  const sheetStrip = appView && conversationId ? (
+    <TabStrip
+      label='Chat tabs'
+      testId='sheet-strip'
+      items={items(['chat', ...sheetRest])}
+      active={sheetActive}
+      onSelect={(key) => focus(key)}
+      onNew={ownThreads ? () => startEmptyThread('side') : undefined}
+      actions={<>{tabActions(sheetActive)}{titleActions}</>}
+    />
+  ) : null
   const archivedNode = archivedShown ? <ArchivedThreads threads={archivedThreads} onOpen={openThread} onRestore={(id) => archiveThread(id, false)} /> : null
 
   return (
@@ -1321,13 +1425,42 @@ export default function ChatView({
     <div className='flex flex-col h-full'>
       {/* A phone: one strip above whichever area is shown, so switching tabs
           never moves the page under the finger. */}
-      {phoneStrip}
+      {!appView && phoneStrip}
 
       {/* Areas */}
-      <div ref={splitRef} className='relative flex flex-1 min-h-0'>
-        {/* The main area — takes whatever the side panel leaves on desktop */}
+      {/* The app view clips its sheet put away below: overflow, it would let
+          the page scroll to it when something in it takes the focus. */}
+      <div ref={splitRef} className={`relative flex flex-1 min-h-0 ${appView ? 'overflow-clip' : ''}`}>
+        {appView && (
+          <>
+            {!sheetOpen && (
+              <button
+                type='button'
+                onClick={() => focus(sheetActive)}
+                aria-label='Open the chat'
+                title='The chat and its threads'
+                data-testid='app-view-jarvis'
+                className='absolute right-3 top-3 z-30 flex h-10 w-10 items-center justify-center rounded-full bg-accent shadow-lg ring-1 ring-black/10 active:scale-95 transition-transform'
+              >
+                <img src={`${BASE_PATH}/icons/badge-96.png`} alt='' className='h-6 w-6' />
+                {threadNews.length > 0 && <span className='absolute -right-0.5 -top-0.5 h-3 w-3 rounded-full border-2 border-bg bg-red-500' />}
+              </button>
+            )}
+            <div
+              aria-hidden
+              onClick={closeSheet}
+              className={`absolute inset-0 z-30 bg-black/40 transition-opacity duration-200 ${sheetOpen ? 'opacity-100' : 'pointer-events-none opacity-0'}`}
+            />
+          </>
+        )}
+        {/* The main area — takes whatever the side panel leaves on desktop;
+            in the app view, the sheet */}
         <div
-          className={`flex flex-col h-full min-w-0 ${
+          ref={sheetRef}
+          data-testid={appView ? 'app-view-sheet' : undefined}
+          className={appView
+            ? `absolute inset-x-0 bottom-0 z-40 flex h-[80%] flex-col overflow-hidden rounded-t-2xl border-t border-border bg-bg shadow-2xl transition-[transform,visibility] duration-200 ${sheetOpen ? 'visible translate-y-0' : 'invisible translate-y-full'}`
+            : `flex flex-col h-full min-w-0 ${
             !chatShown ? 'hidden'
               : appShown ? 'flex flex-1 border-r border-border'
               : 'flex w-full'
@@ -1335,10 +1468,19 @@ export default function ChatView({
           {...areaDrop('main')}
         >
           {mainStrip}
+          {appView && (
+            // Dragged down, the sheet follows the finger and goes past a quarter of its height.
+            <div className='shrink-0 touch-none' {...sheetDrag}>
+              <div className='flex justify-center pt-2 pb-1'>
+                <span className='h-1 w-10 rounded-full bg-border' />
+              </div>
+              {sheetStrip}
+            </div>
+          )}
           <PaneBody
             conversationId={conversationId ?? ''}
-            keys={mainKeys}
-            active={mainActive}
+            keys={appView ? sheetRest : mainKeys}
+            active={appView ? sheetActive : mainActive}
             tabs={tabs}
             renderThread={renderThread}
             archived={archivedNode}
@@ -1555,17 +1697,18 @@ export default function ChatView({
         {sideExists && (
           // Hidden rather than unmounted, so the app keeps its state while away.
           <div
-            className={`${appShown ? 'flex' : 'hidden'} flex-col h-full min-w-0 ${chatShown ? 'shrink-0' : 'flex-1'}`}
+            className={appView ? 'flex flex-1 flex-col h-full min-w-0' : `${appShown ? 'flex' : 'hidden'} flex-col h-full min-w-0 ${chatShown ? 'shrink-0' : 'flex-1'}`}
             // Only beside the chat: alone, it takes the full width, so a share
             // of a split it isn't part of would just break it.
-            style={chatShown ? { width: `${appPct}%` } : undefined}
+            style={chatShown && !appView ? { width: `${appPct}%` } : undefined}
             {...areaDrop('side')}
           >
             {sideStrip}
             <PaneBody
               conversationId={conversationId!}
-              keys={sideKeys}
-              active={sideActive}
+              // The app view: the app alone behind the sheet, which has the rest.
+              keys={appView ? ['app'] : sideKeys}
+              active={appView ? 'app' : sideActive}
               tabs={tabs}
               renderThread={renderThread}
               archived={archivedNode}

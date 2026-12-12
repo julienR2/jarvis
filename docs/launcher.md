@@ -1,7 +1,8 @@
 # Jarvis launcher — design
 
-Status: **step 1 built**, December 2026 (`android/`). See *Built* below for
-what exists and the decisions taken while building it.
+Status: **step 1 built**, December 2026 (`android/`), and **step 2, the app
+view**. See *Built* below for what exists and the decisions taken while
+building it.
 
 An Android home screen with Jarvis built in. Phone apps and Jarvis apps sit
 side by side, and Jarvis is one tap away from anywhere. It replaces the
@@ -41,7 +42,7 @@ is not in this repo, because it uses real examples.
 | Drawer | Swipe up. All phone apps, plus every Jarvis app, listed automatically. One search over both; nothing found → Enter asks Jarvis |
 | Long-press, Jarvis app | Open app · Open its chat · New thread… · Copy app link · Remove from home |
 | Long-press, phone app | App info · Uninstall · Ask Jarvis about it… · Remove from home |
-| Opening a Jarvis app | v1: Jarvis's existing chat page for it, in the launcher's WebView. Later: the **app view**, with the app full screen and its chat and threads in a pull-up sheet, as a separate page only the launcher uses |
+| Opening a Jarvis app | The **app view** (step 2): the app full screen, its chat and threads in a sheet. See *Built: step 2* |
 | Offline | The grid, dock and drawer always work (native). Jarvis shows "unreachable". Queued messages come later |
 | Jarvis bar | Sends to a **new chat** each time, like starting one in Jarvis. The Jarvis icon at its left opens the full Jarvis |
 | Bar: typing, voice, files | **Native, on the home screen itself** (changed after the first QA, 10 Dec: opening Jarvis's composer in a sheet felt like a shortcut, not a bar). It behaves like Jarvis's composer: type, 📎 opens the picker directly, 🎙 records with ✕ cancel · ✎ edit first (the transcript lands in the field) · ➤ send once transcribed. Send shows a loader on ➤, creates the chat, uploads, posts, then opens Jarvis on the new chat. The draft is the phone's own, not shared with Jarvis's Today draft |
@@ -183,16 +184,30 @@ table above didn't say.
 | Update available | Checked at each start of the launcher and, after that, at most every half hour when the home screen shows (or *Check for updates*), so what the scheduled agent deploys reaches the phone within the hour. A banner above the grid; a tap downloads the APK into the app's cache, checks it against `version.json`'s `sha256`, and hands it to Android's installer. The first time it opens *Install unknown apps* for the launcher and carries on by itself once allowed |
 | Debug builds | Allow plain http and WebView inspection, for a local test stack; release builds don't |
 
-**Left for step 2 and after**
+**Left for after**
 
-- The app view (step 2): opening a Jarvis app still lands on its chat page,
-  and "Open app" / "Open its chat" pick the pane with `?view=`.
 - Search over chats and items inside apps (the wireframe's "Chats" and
   "Jarvis" results); v1 searches app names.
 - The bar offline keeps the draft but doesn't queue it (open question below).
 - Work-profile apps are not listed in the drawer (main profile only).
 - No edit mode beyond long-press and drag.
-- Opening a Jarvis app lands on the pane it was last left on; the app view replaces that.
+
+## Built: step 2, the app view (12 Dec)
+
+A Jarvis app's tile (home, dock, folder, drawer) and *Open app* open
+`/c/<id>?view=launcher`: the chat page, laid out differently inside the
+launcher only (`IN_LAUNCHER`, on a phone width, a chat with an app). Anywhere
+else the parameter changes nothing. *Open its chat* (`?view=chat`) and *New
+thread…* still open the chat page as before.
+
+| Topic | Decision |
+|---|---|
+| The app | Full screen, no strip above it |
+| The button | A small round Jarvis icon floating in the app's top-right corner (it may hide a corner of the app). A red dot when a thread replied |
+| The sheet | 80% of the height (one snap point), over the app dimmed: the chat's strip — the chat, then its threads and documents as tabs, `+` for a new thread, the ⋯ menu — and the tab shown. No sidebar toggle: the full Jarvis is the bar's ✳ and Jarvis's own icon in the drawer |
+| Closing it | Back, a drag down by its top (past a quarter, or a flick), or a tap on the app above it |
+| History | The sheet is `&sheet=1`, an entry of its own: back closes it, then the app (the launcher's own back, unchanged). Closed by a drag or a tap, the page goes back to before it, past the threads opened in it, so back never reopens it |
+| Kept | The sheet is put away, not unmounted: drafts, scroll and threads stay. The app's `jarvis.prefill` opens it on the chat |
 
 **Bug reports and health** (11 Dec)
 

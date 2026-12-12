@@ -218,7 +218,8 @@ class LauncherActivity : ComponentActivity(), WebHost.Host, LauncherActions {
 
     override fun openJarvisApp(app: app.jarvis.launcher.core.JarvisApp, view: String?) {
         val q = when (view) {
-            "app" -> "?view=app"
+            // The app view: the app full screen, its chat in a sheet (docs/launcher.md).
+            null, "app" -> "?view=launcher"
             "chat" -> "?view=chat"
             "thread" -> "?thread=new"
             else -> ""

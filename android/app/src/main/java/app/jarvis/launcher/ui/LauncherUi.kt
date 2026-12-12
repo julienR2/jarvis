@@ -101,7 +101,7 @@ class LauncherUi {
 /** What the screen asks the activity to do. */
 interface LauncherActions {
     fun open(entry: Entry)
-    /** [view]: "app", "chat" or "thread" (a new one); null = the chat page as it opens. */
+    /** [view]: null or "app" = the app view, "chat" = its chat page, "thread" = a new thread there. */
     fun openJarvisApp(app: JarvisApp, view: String?)
     fun copyAppLink(app: JarvisApp)
     fun appInfo(entry: Entry)
