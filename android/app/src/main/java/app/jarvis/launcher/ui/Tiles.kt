@@ -159,9 +159,15 @@ private fun CountBadge(count: Int, color: Color, modifier: Modifier) {
     }
 }
 
+/**
+ * An icon at rest, on the grid, the dock, in the drawer and in a folder: the
+ * size of the phone's own launcher, which leaves air around it in the cells.
+ */
+val ICON_SIZE = 48.dp
+
 /** An icon with its name under it, as on the grid and in the drawer. */
 @Composable
-fun LabeledIcon(entry: Entry, iconOf: (PhoneApp) -> ImageBitmap?, labelStyle: TextStyle = onWallpaper, size: Dp = 54.dp) {
+fun LabeledIcon(entry: Entry, iconOf: (PhoneApp) -> ImageBitmap?, labelStyle: TextStyle = onWallpaper, size: Dp = ICON_SIZE) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(vertical = 6.dp)) {
         EntryIcon(entry, size, iconOf)
         Spacer(Modifier.height(6.dp))

@@ -266,7 +266,7 @@ private fun Dock(model: HomeModel, ui: LauncherUi, actions: LauncherActions) {
                     ),
                 contentAlignment = Alignment.Center,
             ) {
-                key?.let(model::entry)?.let { Cell(it, Where.Dock, model, ui, actions) { EntryIcon(it, 54.dp, model::icon) } }
+                key?.let(model::entry)?.let { Cell(it, Where.Dock, model, ui, actions) { EntryIcon(it, ICON_SIZE, model::icon) } }
             }
         }
     }
