@@ -69,6 +69,36 @@ function assignKeys(rows: FieldRow[]): Map<number, string> {
   return out
 }
 
+// Where well-known services take their keys: a suggestion for a connector's
+// hosts, which the person confirms (never set on their behalf).
+const KNOWN_HOSTS: Array<[RegExp, string[]]> = [
+  [/github/i, ['api.github.com', 'github.com', 'uploads.github.com']],
+  [/slack/i, ['slack.com']],
+  [/linear/i, ['api.linear.app']],
+  [/notion/i, ['api.notion.com']],
+  [/elevenlabs/i, ['api.elevenlabs.io']],
+  [/imagerouter/i, ['api.imagerouter.io']],
+  [/fathom/i, ['api.fathom.ai']],
+  [/brevo/i, ['api.brevo.com']],
+  [/posthog/i, ['us.posthog.com', 'eu.posthog.com', 'app.posthog.com']],
+  [/lunch ?money/i, ['dev.lunchmoney.app']],
+  [/openai/i, ['api.openai.com']],
+  [/anthropic/i, ['api.anthropic.com']],
+]
+
+/** The service's known hosts, and the host of each address among its text fields. */
+function suggestHosts(name: string, fields: FieldRow[]): string[] {
+  const out = new Set<string>()
+  for (const [re, list] of KNOWN_HOSTS) if (re.test(name)) list.forEach((h) => out.add(h))
+  for (const f of fields) {
+    if (f.type === 'password' || !/^https?:\/\//i.test(f.value.trim())) continue
+    try { out.add(new URL(f.value.trim()).hostname.toLowerCase()) } catch { /* */ }
+  }
+  return [...out]
+}
+
+const splitHosts = (text: string) => text.split(/[\s,]+/).filter(Boolean)
+
 type AuthMode = 'none' | 'header' | 'cookie' | 'query'
 interface ProxyForm {
   enabled: boolean
@@ -270,6 +300,7 @@ function ConnectorModal({
       : [blankRow()],
   )
   const [hideValues, setHideValues] = useState(!!existing?.hideValues)
+  const [hosts, setHosts] = useState((existing?.hosts ?? []).join(', '))
   const [proxy, setProxy] = useState<ProxyForm>(() => {
     const p = existing?.proxy
     const uidOf = (key?: string) => (key ? fields.find((f) => f.key === key)?.uid ?? null : null)
@@ -330,6 +361,7 @@ function ConnectorModal({
       fields: validFields.map((f) => ({ key: keys.get(f.uid), label: f.label.trim(), value: f.value, type: f.type })),
       proxy: proxyPayload,
       hideValues,
+      hosts: splitHosts(hosts),
     }
 
     setSaving(true)
@@ -427,6 +459,8 @@ function ConnectorModal({
           <Plus size={13} /> Add field
         </button>
 
+        <HostsSection hosts={hosts} setHosts={setHosts} suggested={suggestHosts(name, fields)} />
+
         <AccessSection
           fields={fields}
           hideValues={hideValues}
@@ -452,6 +486,43 @@ function ConnectorModal({
           </button>
         </div>
       </div>
+    </div>
+  )
+}
+
+// ── Where its secrets may go ──────────────────────────────────────────────────
+
+/**
+ * The hosts a connector's secrets are bound to. In the agent's sandbox, Jarvis
+ * then holds a placeholder that turns into the real value only on requests to
+ * these. The person sets them — a suggestion is one click, never automatic.
+ */
+function HostsSection({ hosts, setHosts, suggested }: { hosts: string; setHosts: (v: string) => void; suggested: string[] }) {
+  const current = new Set(splitHosts(hosts).map((h) => h.toLowerCase()))
+  const missing = suggested.filter((h) => !current.has(h))
+  return (
+    <div className='border-t border-border pt-3 mb-4'>
+      <label htmlFor='connector-hosts' className='text-xs font-medium text-text-muted mb-1 block'>Where its secrets may go</label>
+      <p className='text-[11px] text-text-muted mb-2'>
+        The hosts its keys are sent to, e.g. api.github.com. With the agent's sandbox on, Jarvis only holds a
+        placeholder that works toward these. Leave empty for mail, signing keys or website logins.
+      </p>
+      <input
+        id='connector-hosts'
+        value={hosts}
+        onChange={(e) => setHosts(e.target.value)}
+        placeholder='api.example.com, example.com'
+        className='w-full bg-surface2 border border-border text-text-primary rounded-lg px-2.5 py-1.5 text-xs focus:border-accent focus:outline-none'
+      />
+      {missing.length > 0 && (
+        <button
+          type='button'
+          onClick={() => setHosts([...splitHosts(hosts), ...missing].join(', '))}
+          className='text-[11px] text-accent hover:text-accent-hover transition-colors mt-1.5 text-left'
+        >
+          Add {missing.join(', ')}
+        </button>
+      )}
     </div>
   )
 }

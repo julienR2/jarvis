@@ -38,6 +38,11 @@ export interface Connector {
   // Secret fields are withheld from the agent; it reaches the service through
   // the proxy instead. Non-secret fields (a URL, an address) stay readable.
   hideValues: boolean
+  // Where its secrets may be sent: in the agent's sandbox, a connector with
+  // hosts has its secrets masked, and the real value goes only to these
+  // (agent-sandbox.ts). Set by the person, never by the agent — a steered agent
+  // could otherwise bind a key to a host it controls. Empty: not masked.
+  hosts: string[]
   created_at: number
   updated_at: number
 }
@@ -49,6 +54,7 @@ export interface ConnectorInput {
   fields?: Array<{ key?: string; label: string; value: string; type?: ConnectorField['type'] }>
   proxy?: ConnectorProxy | null
   hideValues?: boolean
+  hosts?: string[]
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -97,11 +103,32 @@ function normalizeProxy(p: ConnectorProxy): ConnectorProxy {
   return out
 }
 
+/** Bare hostnames, lowercased, deduplicated: `https://API.github.com/x` → `api.github.com`. */
+export function normalizeHosts(input: unknown): string[] {
+  if (!Array.isArray(input)) return []
+  const out = new Set<string>()
+  for (const v of input) {
+    if (typeof v !== 'string' || !v.trim()) continue
+    const raw = v.trim()
+    let host: string
+    try {
+      host = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : `https://${raw}`).hostname
+    } catch {
+      throw new Error(`Not a host: ${raw}`)
+    }
+    if (!host || host.includes('*')) throw new Error(`Not a host: ${raw}`)
+    out.add(host.toLowerCase())
+  }
+  return [...out]
+}
+
 function rowToConnector(row: ConnectorRow): Connector {
   let fields: ConnectorField[] = []
   let proxy: ConnectorProxy | undefined
   try { fields = JSON.parse(row.fields_json) } catch { /* */ }
   try { proxy = row.proxy_json ? JSON.parse(row.proxy_json) as ConnectorProxy : undefined } catch { /* */ }
+  let hosts: string[] = []
+  try { hosts = row.hosts_json ? JSON.parse(row.hosts_json) : [] } catch { /* */ }
   return {
     id: row.id,
     name: row.name,
@@ -110,6 +137,7 @@ function rowToConnector(row: ConnectorRow): Connector {
     fields,
     proxy,
     hideValues: !!row.hide_values,
+    hosts,
     created_at: row.created_at,
     updated_at: row.updated_at,
   }
@@ -135,9 +163,10 @@ export function createConnector(input: ConnectorInput): Connector {
   if (getConnector(id)) throw new Error('A connector with this name already exists')
 
   const fields = normalizeFields(input.fields)
+  const hosts = normalizeHosts(input.hosts)
   getDb().prepare(`
-    INSERT INTO connectors (id, name, description, icon, fields_json, proxy_json, hide_values)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO connectors (id, name, description, icon, fields_json, proxy_json, hide_values, hosts_json)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     id,
     name,
@@ -146,6 +175,7 @@ export function createConnector(input: ConnectorInput): Connector {
     JSON.stringify(fields),
     input.proxy ? JSON.stringify(normalizeProxy(input.proxy)) : null,
     input.hideValues ? 1 : 0,
+    JSON.stringify(hosts),
   )
   return getConnector(id)!
 }
@@ -157,9 +187,10 @@ export function updateConnector(id: string, input: ConnectorInput): Connector | 
   const fields = input.fields ? normalizeFields(input.fields) : existing.fields
   const proxy = input.proxy === undefined ? existing.proxy : (input.proxy ? normalizeProxy(input.proxy) : undefined)
   const hideValues = input.hideValues === undefined ? existing.hideValues : !!input.hideValues
+  const hosts = input.hosts === undefined ? existing.hosts : normalizeHosts(input.hosts)
   getDb().prepare(`
     UPDATE connectors
-    SET name = ?, description = ?, icon = ?, fields_json = ?, proxy_json = ?, hide_values = ?, updated_at = unixepoch()
+    SET name = ?, description = ?, icon = ?, fields_json = ?, proxy_json = ?, hide_values = ?, hosts_json = ?, updated_at = unixepoch()
     WHERE id = ?
   `).run(
     input.name?.trim() || existing.name,
@@ -168,6 +199,7 @@ export function updateConnector(id: string, input: ConnectorInput): Connector | 
     JSON.stringify(fields),
     proxy ? JSON.stringify(proxy) : null,
     hideValues ? 1 : 0,
+    JSON.stringify(hosts),
     id,
   )
   return getConnector(id)!
@@ -186,7 +218,8 @@ export interface AgentConnectorInput {
  * it can already read in full — there it holds every value, so nothing new
  * comes within its reach. One whose values are hidden is the person's to
  * change: a proxy pointed elsewhere would carry the secret there. Name, icon,
- * and whether the values are hidden stay the person's too.
+ * whether the values are hidden and where its secrets may go (`hosts`) stay
+ * the person's too.
  */
 export function agentUpdateConnector(id: string, input: AgentConnectorInput): Connector | null {
   const existing = getConnector(id)

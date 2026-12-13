@@ -19,7 +19,7 @@ import { pushForConversation } from '../push.js'
 import { config } from '../config.js'
 import { transcribeFile } from '../stt.js'
 import { hasInternalSecret } from '../security.js'
-import { AGENT_SANDBOX, connectorHosts, maskedVars } from '../agent-sandbox.js'
+import { AGENT_SANDBOX, maskedVars } from '../agent-sandbox.js'
 import type { CronRow, WebhookRow, ConvRow } from '../types.js'
 import { afterRoutineWrite, chatOf, checkRoutineRefs, routineOfThread, setParent } from '../threads.js'
 import { addTopicDoc, closeTab, emitTabs, getTab, listTabs, listTopicDocs, openTab, removeTopicDoc } from '../tabs.js'
@@ -886,12 +886,12 @@ export async function internalRoutes(app: FastifyInstance) {
           return v ? { key: f.key, label: f.label, variable: v } : { key: f.key, label: f.label, value: f.value }
         }),
         env,
-        hosts: connectorHosts(conn),
+        hosts: conn.hosts,
         note:
           'Secret values are already in your environment, under the variables listed (' +
           inEnv.map((m) => `$${m.variable}`).join(', ') +
           '). They hold a placeholder: use them as you would the value, in a header or a request body, and the ' +
-          `sandbox's proxy puts the real value in — only on requests to ${connectorHosts(conn).join(', ')}. ` +
+          `sandbox's proxy puts the real value in — only on requests to ${conn.hosts.join(', ')}. ` +
           'Printing one shows the placeholder; that is expected.',
       }
     }

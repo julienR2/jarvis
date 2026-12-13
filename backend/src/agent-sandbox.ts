@@ -7,8 +7,9 @@
 // which hosts they may go. The engine receives the list with each message and
 // uses it when it spawns the CLI.
 //
-// A connector is masked when its secrets are sent as-is over HTTP(S) to hosts
-// we know: an API key in a header, a password in a login body. Plain HTTP too —
+// A connector is masked when the person has said where its secrets go (its
+// `hosts`, in Settings → Connectors) — they are sent as-is over HTTP(S) there:
+// an API key in a header, a password in a login body. Plain HTTP too —
 // a self-hosted service reached by its container name on a Docker network (the
 // engine turns on the proxy's plaintext injection for that). One whose secret is
 // used to compute something (a signature, a JWT), or spoken in a protocol the
@@ -26,48 +27,6 @@ export interface MaskedVar {
   hosts: string[]
 }
 
-// Hosts of well-known APIs, matched against the connector's id. An instance of
-// one of these (`brevo-work`, `github`) gets its secrets bound to them.
-const KNOWN_HOSTS: Array<[RegExp, string[]]> = [
-  [/github/, ['api.github.com', 'github.com', 'uploads.github.com']],
-  [/slack/, ['slack.com']],
-  [/linear/, ['api.linear.app']],
-  [/notion/, ['api.notion.com']],
-  [/elevenlabs/, ['api.elevenlabs.io']],
-  [/imagerouter/, ['api.imagerouter.io']],
-  [/fathom/, ['api.fathom.ai']],
-  [/brevo/, ['api.brevo.com']],
-  [/posthog/, ['us.posthog.com', 'eu.posthog.com', 'app.posthog.com']],
-  [/lunch-?money/, ['dev.lunchmoney.app']],
-]
-
-// Field keys holding where the service lives: their host is where its secrets
-// may go (PocketBase, WAHA, Copyparty, Immich — all self-hosted).
-const URL_FIELD = /(URL|HOST)$/
-
-function hostOf(value: string): string | null {
-  const v = value.trim()
-  if (!v) return null
-  try {
-    return new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(v) ? v : `https://${v}`).hostname || null
-  } catch {
-    return null
-  }
-}
-
-/** The hosts a connector's secrets may be sent to; empty means it can't be masked. */
-export function connectorHosts(conn: Connector): string[] {
-  const hosts = new Set<string>()
-  for (const [re, list] of KNOWN_HOSTS) if (re.test(conn.id)) list.forEach((h) => hosts.add(h))
-  for (const f of conn.fields) {
-    if ((f.type ?? 'password') !== 'password' && URL_FIELD.test(f.key)) {
-      const h = hostOf(f.value)
-      if (h) hosts.add(h)
-    }
-  }
-  return [...hosts]
-}
-
 const isSecret = (f: { type?: string }) => (f.type ?? 'password') === 'password'
 
 /**
@@ -76,12 +35,12 @@ const isSecret = (f: { type?: string }) => (f.type ?? 'password') === 'password'
  * own (`BREVO_WORK_API_KEY`).
  */
 export function maskedVars(connectors: Connector[] = getAllConnectors()): Map<string, MaskedVar & { connector: string; key: string }> {
-  const masked = connectors.filter((c) => connectorHosts(c).length > 0)
+  const masked = connectors.filter((c) => c.hosts.length > 0)
   const count = new Map<string, number>()
   for (const c of masked) for (const f of c.fields) if (isSecret(f)) count.set(f.key, (count.get(f.key) ?? 0) + 1)
   const out = new Map<string, MaskedVar & { connector: string; key: string }>()
   for (const c of masked) {
-    const hosts = connectorHosts(c)
+    const hosts = c.hosts
     for (const f of c.fields) {
       if (!isSecret(f) || !f.value) continue
       const name = (count.get(f.key) ?? 0) > 1 ? `${c.id.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}_${f.key}` : f.key

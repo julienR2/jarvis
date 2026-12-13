@@ -1088,6 +1088,8 @@ export interface ConnectorInfo {
   proxy?: ConnectorProxy
   /** Secret values are withheld from Jarvis; it calls the service through the proxy. */
   hideValues?: boolean
+  /** Where its secrets may be sent; in the agent's sandbox they are masked toward these. */
+  hosts?: string[]
   created_at: number
   updated_at: number
 }
@@ -1134,6 +1136,7 @@ export interface ConnectorInput {
   fields?: Array<{ key?: string; label: string; value: string; type?: ConnectorField['type'] }>
   proxy?: ConnectorProxy | null
   hideValues?: boolean
+  hosts?: string[]
 }
 
 /** A tab beside a chat: a document (a file Jarvis can keep editing) or a link. */

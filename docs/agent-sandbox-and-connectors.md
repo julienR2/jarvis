@@ -118,7 +118,10 @@ request) inside the program that holds it. With a placeholder in its place the
 signature is simply wrong. So the signing has to happen where the key is: in
 a broker, or in a Jarvis adapter.
 
-Per-connector settings: its hosts, whether routines (crons, webhooks) may use
+Per-connector settings: its hosts (done: `hosts` on each connector, set in
+Settings → Connectors with a one-click suggestion from the service's name and
+its address fields; the agent can't change it; a connector with hosts is the
+one the sandbox masks), whether routines (crons, webhooks) may use
 it or only conversations a person started, and whether apps may use it.
 
 ### 4. Mail — decided: open

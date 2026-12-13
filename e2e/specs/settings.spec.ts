@@ -129,6 +129,34 @@ test.describe('settings', () => {
     await expect(page.getByRole('button', { name: 'Credential field' })).toContainText('API key')
   })
 
+  test('customize › a connector\'s hosts: suggested from its name and address, set by the person', async ({ page }) => {
+    const name = `GitHub ${Date.now()}`
+    await page.goto('settings/customize?tab=connectors')
+    await page.getByRole('button', { name: /Add connector/ }).click()
+    await page.getByPlaceholder('e.g. Notion, Gmail (papa)').fill(name)
+    await page.getByPlaceholder('Label').first().fill('Token')
+    await page.getByPlaceholder('Value').first().fill('ghp-test')
+    await page.getByRole('button', { name: 'Add field' }).click()
+    await page.getByPlaceholder('Label').nth(1).fill('Mirror URL')
+    await page.getByPlaceholder('Value').nth(1).fill('https://git.example.org/api')
+    await page.getByRole('button', { name: 'Field type' }).nth(1).click()
+    await page.getByRole('option', { name: 'Text' }).click()
+
+    const hosts = page.getByLabel('Where its secrets may go')
+    await expect(hosts).toHaveValue('')
+    await page.getByRole('button', { name: /^Add api\.github\.com/ }).click()
+    await expect(hosts).toHaveValue('api.github.com, github.com, uploads.github.com, git.example.org')
+    await hosts.fill('https://API.github.com/v3, github.com')
+    await page.getByRole('button', { name: 'Create' }).click()
+
+    const card = page.locator('div')
+      .filter({ has: page.getByText(name, { exact: true }) })
+      .filter({ has: page.getByRole('button', { name: 'Edit' }) })
+      .last()
+    await card.getByRole('button', { name: 'Edit' }).click()
+    await expect(page.getByLabel('Where its secrets may go')).toHaveValue('api.github.com, github.com')
+  })
+
   test('old addresses land where their content went', async ({ page }) => {
     await page.goto('connectors')
     await expect(page).toHaveURL(/\/settings\/customize\?tab=connectors$/)

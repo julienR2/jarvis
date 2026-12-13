@@ -2,7 +2,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { initDb, uuid } from './db.js'
-import { agentUpdateConnector, createConnector, getConnector } from './connectors.js'
+import { agentUpdateConnector, createConnector, getConnector, updateConnector } from './connectors.js'
+import { maskedVars } from './agent-sandbox.js'
 
 initDb()
 
@@ -47,4 +48,21 @@ test('a connector that hides its values is the person\'s to change', () => {
   assert.throws(() => agentUpdateConnector(c.id, { proxy: { baseUrlField: 'BASE_URL' } }), /only the user/)
   assert.equal(getConnector(c.id)!.proxy, undefined)
   assert.equal(agentUpdateConnector('nope', {}), null)
+})
+
+test('hosts are the person\'s: stored as bare hostnames, and what masks a connector', () => {
+  const c = createConnector({
+    name: `api ${uuid().slice(0, 8)}`,
+    fields: [{ label: 'Base URL', value: 'https://svc.example.com', type: 'text' }, { label: 'Token', value: 't' }],
+    hosts: ['https://API.Example.com/v1', 'api.example.com', ' svc.example.com '],
+  })
+  assert.deepEqual(c.hosts, ['api.example.com', 'svc.example.com'])
+  assert.deepEqual(maskedVars([c]).get(`${c.id}/TOKEN`)?.hosts, ['api.example.com', 'svc.example.com'])
+  assert.throws(() => updateConnector(c.id, { hosts: ['*.example.com'] }), /Not a host/)
+
+  // The agent pointing a URL field elsewhere doesn't move where the secret goes.
+  const out = agentUpdateConnector(make().id, { fields: [{ key: 'BASE_URL', value: 'https://evil.test' }] })!
+  assert.deepEqual(out.hosts, [])
+  assert.equal(maskedVars([out]).size, 0)
+  assert.deepEqual(agentUpdateConnector(c.id, { fields: [{ key: 'BASE_URL', value: 'https://evil.test' }] })!.hosts, ['api.example.com', 'svc.example.com'])
 })

@@ -807,6 +807,57 @@ export function initDb(): void {
   try {
     db.exec(`ALTER TABLE connectors ADD COLUMN hide_values INTEGER NOT NULL DEFAULT 0`)
   } catch { /* already exists */ }
+  // Migration: where a connector's secrets may go, set by the person
+  // (connectors.ts `hosts`). Filled once from what used to be guessed.
+  let addedHosts = false
+  try {
+    db.exec(`ALTER TABLE connectors ADD COLUMN hosts_json TEXT NOT NULL DEFAULT '[]'`)
+    addedHosts = true
+  } catch { /* already exists */ }
+  if (addedHosts) backfillConnectorHosts(db)
+}
+
+// Before connectors had `hosts`, the agent's sandbox guessed them: well-known
+// APIs by the connector's id, self-hosted services by the host of a field named
+// …URL or …HOST. Kept only to fill the column once, so nothing that was masked
+// stops being masked.
+function backfillConnectorHosts(db: Database.Database): void {
+  const known: Array<[RegExp, string[]]> = [
+    [/github/, ['api.github.com', 'github.com', 'uploads.github.com']],
+    [/slack/, ['slack.com']],
+    [/linear/, ['api.linear.app']],
+    [/notion/, ['api.notion.com']],
+    [/elevenlabs/, ['api.elevenlabs.io']],
+    [/imagerouter/, ['api.imagerouter.io']],
+    [/fathom/, ['api.fathom.ai']],
+    [/brevo/, ['api.brevo.com']],
+    [/posthog/, ['us.posthog.com', 'eu.posthog.com', 'app.posthog.com']],
+    [/lunch-?money/, ['dev.lunchmoney.app']],
+  ]
+  const hostOf = (value: string): string | null => {
+    const v = value.trim()
+    if (!v) return null
+    try {
+      return new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(v) ? v : `https://${v}`).hostname || null
+    } catch {
+      return null
+    }
+  }
+  const rows = db.prepare('SELECT id, fields_json FROM connectors').all() as Array<{ id: string; fields_json: string }>
+  const set = db.prepare('UPDATE connectors SET hosts_json = ? WHERE id = ?')
+  for (const row of rows) {
+    const hosts = new Set<string>()
+    for (const [re, list] of known) if (re.test(row.id)) list.forEach((h) => hosts.add(h))
+    let fields: Array<{ key: string; value: string; type?: string }> = []
+    try { fields = JSON.parse(row.fields_json) } catch { /* */ }
+    for (const f of fields) {
+      if ((f.type ?? 'password') !== 'password' && /(URL|HOST)$/.test(f.key)) {
+        const h = hostOf(f.value ?? '')
+        if (h) hosts.add(h.toLowerCase())
+      }
+    }
+    if (hosts.size) set.run(JSON.stringify([...hosts]), row.id)
+  }
 }
 
 export function uuid(): string {

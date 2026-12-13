@@ -40,11 +40,15 @@ export async function connectorRoutes(app: FastifyInstance) {
     }
   })
 
-  // PATCH /:id — update a connector (name, icon, fields, proxy)
+  // PATCH /:id — update a connector (name, icon, fields, proxy, hosts)
   app.patch<{ Params: { id: string } }>('/:id', auth, async (req, reply) => {
-    const updated = updateConnector(req.params.id, (req.body ?? {}) as ConnectorInput)
-    if (!updated) return reply.code(404).send({ error: 'Unknown connector' })
-    return updated
+    try {
+      const updated = updateConnector(req.params.id, (req.body ?? {}) as ConnectorInput)
+      if (!updated) return reply.code(404).send({ error: 'Unknown connector' })
+      return updated
+    } catch (err: any) {
+      return reply.code(400).send({ error: err?.message ?? 'Invalid connector' })
+    }
   })
 
   // DELETE /:id — remove a connector entirely

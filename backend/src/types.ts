@@ -216,6 +216,7 @@ export interface ConnectorRow {
   fields_json: string
   proxy_json: string | null
   hide_values: number
+  hosts_json: string
   created_at: number
   updated_at: number
 }
