@@ -25,6 +25,8 @@
  *   jarvis.onMessage(fn)      each finished answer in the chat: { id, role, text }
  *   jarvis.setBadge(n)        the count shown on the chat (and in the app icon's
  *                             total); null or 0 clears it — see app-badge.ts
+ *   jarvis.transcribe(audio)  the words in a recording (a Blob or File, any
+ *                             format ffmpeg reads), by Jarvis's own speech-to-text
  *
  * Calls return promises; they reject when the bridge is unavailable.
  *
@@ -81,6 +83,10 @@ const SCRIPT = `(function () {
     openConversation: function (id) { return call('openConversation', { id: String(id) }) },
     context: function () { return call('context', {}) },
     setBadge: function (n) { return call('setBadge', { count: n == null ? null : Number(n) }) },
+    transcribe: function (audio) {
+      if (!(audio instanceof Blob)) return Promise.reject(new Error('transcribe takes a Blob or File'))
+      return call('transcribe', { audio: audio })
+    },
     onMessage: function (fn) {
       listeners.push(fn)
       return function () { listeners = listeners.filter(function (g) { return g !== fn }) }

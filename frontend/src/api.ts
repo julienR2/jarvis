@@ -421,6 +421,12 @@ export const api = {
     return upload('/conversations/audio', form)
   },
 
+  /** A whole recording, transcribed — for an app's `jarvis.transcribe`. */
+  transcribeBlob: (audio: Blob): Promise<{ transcript: string }> => {
+    const form = new FormData()
+    form.append('file', audio, audio instanceof File && audio.name ? audio.name : 'audio')
+    return upload('/conversations/audio', form)
+  },
   /** Audio from byte `offset` of a dictation on; answers with how much the server holds. */
   appendDictation: async (id: string, offset: number, pcm16: Uint8Array<ArrayBuffer>): Promise<{ received: number }> => {
     const answer = await dictationRequest<{ received: number }>('PUT', `/dictation/${id}?offset=${offset}`, pcm16, 'application/octet-stream')

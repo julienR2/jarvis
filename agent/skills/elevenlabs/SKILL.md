@@ -17,7 +17,7 @@ Uses the **`elevenlabs`** connector → sets `$ELEVENLABS_API_KEY`. Load it per 
 
 Voice input in Jarvis is transcribed locally (the `stt` service — see the `whisper` skill); the backend falls back to ElevenLabs only when that fails. This skill is for ad-hoc transcription / synthesis work outside that flow.
 
-A device or app outside Jarvis that needs a transcript should not hold this key: it sends its audio to Jarvis (`jarvis-api` skill), which uses this connector as its fallback.
+Not the way to give an app or a device speech-to-text: an app in Jarvis uses `jarvis.transcribe` (`apps` skill), a device outside sends its audio to Jarvis (`jarvis-api` skill). Use this skill only when the user asks for ElevenLabs, or needs what Jarvis's own engine lacks (speaker labels, timestamps, speech synthesis).
 
 ---
 

@@ -110,6 +110,7 @@ if (jarvis.available) {                                    // false when opened 
   const { conversationId, title, topicId } = await jarvis.context()
   const stop = jarvis.onMessage(({ id, text }) => render(text))   // each answer that finishes in the chat
   await jarvis.setBadge(unhandled.length)                  // the count on the chat; null or 0 clears it
+  const words = await jarvis.transcribe(blob)              // a recording (Blob/File) → its transcript
 }
 ```
 
@@ -135,6 +136,12 @@ if (jarvis.available) {                                    // false when opened 
   the user closes it unsent. `{ text, quote, send: true }` starts it at once
   with `text` as the first message (the side chat answers) and resolves with
   its id straight away. A side chat is titled from its first exchange.
+- `transcribe(audio)` turns a recording into text with Jarvis's own
+  speech-to-text — the engine behind the chat's voice input. Record with
+  `MediaRecorder` (webm/opus) or pass any audio File the user picked; any
+  format ffmpeg reads. Resolves with the transcript; rejects with
+  `No speech detected` on silence (treat that as "nothing heard"). Use it
+  for any voice feature in an app: no key, no connector to set up.
 - `openConversation(id)` opens a conversation inside Jarvis (never a browser
   tab): a side chat of this chat beside the app, any other chat in place of
   this one. It rejects for an id that doesn't exist (deleted).

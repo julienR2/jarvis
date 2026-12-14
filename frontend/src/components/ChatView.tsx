@@ -801,6 +801,13 @@ export default function ChatView({
         await api.setAppBadge(conversationId, count)
         return true
       }
+      // A recording the app made, into words: the same route as the
+      // composer's voice input, so the same engine.
+      case 'transcribe': {
+        if (!(args.audio instanceof Blob)) throw new Error('transcribe takes a Blob or File')
+        const { transcript } = await api.transcribeBlob(args.audio)
+        return transcript
+      }
       default:
         throw new Error(`Unknown jarvis method: ${method}`)
     }

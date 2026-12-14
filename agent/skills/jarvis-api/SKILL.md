@@ -52,20 +52,16 @@ curl -s -X POST "https://<jarvis public host>/api/conversations/audio" \
   mp3, flac… A device with raw PCM should wrap it in a WAV header (16 kHz,
   16-bit, mono is plenty — about 32 KB per second).
 - **Size:** up to 100 MB. Long recordings are fine; they are cut at pauses.
-- **Engine:** Jarvis's local speech-to-text (Parakeet, on the server's CPU,
-  ~1 s for a short turn). If it fails and the `elevenlabs` connector is set
-  up, ElevenLabs is tried on the server. The device never holds a
-  speech-to-text key.
+- **Engine:** Jarvis's own speech-to-text (Parakeet, on the server's CPU,
+  ~1 s for a short turn), with a fallback on the server should it fail. The
+  device holds no speech-to-text key and calls no other service.
 - **Languages:** 25 European ones, English and French among them, detected
-  per recording. No language hint, timestamps or speaker labels — for those,
-  the `elevenlabs` skill (from inside Jarvis).
+  per recording. No language hint, timestamps or speaker labels.
 - **Answers:** `200 {"transcript": "…"}` · `400 {"error":"No audio file"}` ·
   `400 {"error":"No speech detected"}` (silence: treat it as "nothing heard",
-  not as a failure) · `502 {"error":"…"}` (the engines failed; retry or fall
-  back) · `401`.
+  not as a failure) · `502 {"error":"…"}` (transcription failed; retry) · `401`.
 - Synchronous: the answer comes when the transcript is ready. Silence before
-  the first word costs time and, with ElevenLabs, can produce invented text —
-  trim it on the device if you can.
+  the first word only costs time — trim it on the device if that's easy.
 
 The usual voice loop for a device: record → this route → show the user what
 was heard → send the text on, to a webhook (one routine handles every turn,
@@ -103,9 +99,9 @@ Creating webhooks, `thread_key`, `/cancel`: the `routines` skill.
 
 - Streaming audio while it is spoken (the web app's live dictation) — send
   whole recordings.
-- Speaking an answer (text-to-speech): there is no route; a device that needs
-  audio back goes through the `elevenlabs` connector's proxy, or you
-  generate the audio inside Jarvis with the `elevenlabs` skill.
-- An app inside Jarvis transcribing audio: its app token can't reach
-  `/conversations/audio`. Use the `elevenlabs` connector's proxy (`apps` and
-  `connectors` skills), or tell the user this is missing.
+- Speaking an answer (text-to-speech): there is no route. Tell the user
+  rather than wiring a device to an outside service on your own.
+
+An app **inside** Jarvis (the side pane) doesn't use these routes: it
+transcribes with `jarvis.transcribe(blob)` and talks to its chat through
+`window.jarvis` (`apps` skill) — no API key.
