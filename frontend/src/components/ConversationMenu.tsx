@@ -211,8 +211,10 @@ const ConversationMenu = forwardRef<ConversationMenuHandle, Props>(
                       }}
                       className='w-full flex items-center gap-2.5 px-2 py-1.5 text-sm text-text-secondary hover:bg-surface2 transition-colors rounded-lg'
                     >
-                      <KeyRound size={14} />
-                      New link (the old one stops working)
+                      <KeyRound size={14} className='shrink-0' />
+                      {/* Long enough to wrap in the menu's width: keep it
+                          left-aligned like the other items, not centered. */}
+                      <span className='flex-1 text-left'>New link (the old one stops working)</span>
                     </button>
                     {/* The link's token can write the app's saved state too
                         (routes/apps.ts), for this app only: say so. */}
