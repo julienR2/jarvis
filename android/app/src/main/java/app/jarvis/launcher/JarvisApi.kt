@@ -32,6 +32,8 @@ class JarvisApi(private val instance: String, private val token: String?) {
         auth: Boolean = true,
         contentType: String? = null,
         timeoutMs: Int = 10_000,
+        /** Known ahead: sent with a Content-Length rather than chunked. */
+        length: Int? = null,
         write: ((java.io.OutputStream) -> Unit)? = null,
     ): ApiResult = withContext(Dispatchers.IO) {
         if (auth && token.isNullOrEmpty()) return@withContext ApiResult.SignedOut
@@ -50,7 +52,7 @@ class JarvisApi(private val instance: String, private val token: String?) {
             if (write != null) {
                 conn.doOutput = true
                 contentType?.let { conn.setRequestProperty("Content-Type", it) }
-                conn.setChunkedStreamingMode(64 * 1024)
+                if (length != null) conn.setFixedLengthStreamingMode(length) else conn.setChunkedStreamingMode(64 * 1024)
                 conn.outputStream.use(write)
             }
             val status = conn.responseCode
@@ -70,6 +72,12 @@ class JarvisApi(private val instance: String, private val token: String?) {
     }
 
     suspend fun get(path: String, auth: Boolean = true) = call("GET", path, auth)
+
+    /**
+     * With a body of its own, like [finishDictation]: a bare DELETE is refused
+     * (415). Of a known length: a proxy may drop a chunked DELETE's body.
+     */
+    suspend fun delete(path: String) = call("DELETE", path, contentType = "application/json", length = 2) { it.write("{}".toByteArray()) }
 
     suspend fun postJson(path: String, json: String, timeoutMs: Int = 15_000) =
         call("POST", path, contentType = "application/json", timeoutMs = timeoutMs) { it.write(json.toByteArray()) }
@@ -98,5 +106,5 @@ class JarvisApi(private val instance: String, private val token: String?) {
     suspend fun finishDictation(id: String, length: Int) =
         call("POST", "dictation/$id/finish?length=$length", contentType = "application/json", timeoutMs = 120_000) { it.write("{}".toByteArray()) }
 
-    suspend fun dropDictation(id: String) = call("DELETE", "dictation/$id")
+    suspend fun dropDictation(id: String) = delete("dictation/$id")
 }

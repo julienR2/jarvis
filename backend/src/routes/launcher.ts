@@ -4,6 +4,7 @@ import { randomBytes } from 'crypto'
 import { dirname, join } from 'path'
 import { config } from '../config.js'
 import { postReportToBoard } from '../report-board.js'
+import { parseDay, saveDay, wipe } from '../launches.js'
 
 /**
  * The Jarvis Launcher's APK and its version file (docs/launcher.md), written
@@ -111,6 +112,23 @@ export async function launcherRoutes(app: FastifyInstance) {
     if (!line || typeof line !== 'object' || typeof line.day !== 'string') return reply.code(400).send({ error: 'A day is required' })
     mkdirSync(LAUNCHER_DIR, { recursive: true })
     appendFileSync(join(LAUNCHER_DIR, 'health.jsonl'), JSON.stringify({ ...line, received: new Date().toISOString() }) + '\n')
+    return { ok: true }
+  })
+
+  /**
+   * A finished day of app launches (launches.ts): the apps the launcher opened,
+   * and when. Sent once a day, again if the phone didn't hear back.
+   */
+  app.post<{ Body: unknown }>('/launches', { ...auth, bodyLimit: 1024 * 1024 }, async (req, reply) => {
+    const day = parseDay(req.body)
+    if (!day) return reply.code(400).send({ error: 'A day and its launches are required' })
+    saveDay(LAUNCHER_DIR, day)
+    return { ok: true }
+  })
+
+  /** The owner turned recording off on the phone: what was kept goes too. */
+  app.delete('/launches', auth, async () => {
+    wipe(LAUNCHER_DIR)
     return { ok: true }
   })
 }

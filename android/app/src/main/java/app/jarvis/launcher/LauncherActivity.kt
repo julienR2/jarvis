@@ -125,7 +125,12 @@ class LauncherActivity : ComponentActivity(), WebHost.Host, LauncherActions {
         // Each time the home screen is shown: the apps, their names and counts.
         model.refreshJarvis()
         model.checkUpdate(force = !started)
-        model.api()?.let { api -> lifecycleScope.launch { Health.upload(this@LauncherActivity, api) } }
+        model.api()?.let { api ->
+            lifecycleScope.launch {
+                Health.upload(this@LauncherActivity, api)
+                Launches.upload(this@LauncherActivity, api)
+            }
+        }
         lifecycleScope.launch { app.jarvis.launcher.report.ReportQueue.flush(this@LauncherActivity) }
         started = true
         if (installAfterGrant && packageManager.canRequestPackageInstalls()) {
@@ -344,6 +349,7 @@ class LauncherActivity : ComponentActivity(), WebHost.Host, LauncherActions {
             is PhoneEntry -> {
                 try {
                     model.phone.launch(entry.app, null)
+                    Launches.record(this, entry.app)
                 } catch (_: Exception) {
                     toast("Couldn't open ${entry.name}")
                 }
@@ -402,6 +408,16 @@ class LauncherActivity : ComponentActivity(), WebHost.Host, LauncherActions {
         } catch (_: Exception) {
             startActivity(Intent(Settings.ACTION_SETTINGS))
         }
+    }
+
+    override fun recordLaunches(on: Boolean) {
+        Launches.setOn(this, on)
+        if (on) {
+            toast("Recording the apps you open from here")
+            return
+        }
+        toast("Stopped. What was recorded is deleted")
+        model.api()?.let { api -> lifecycleScope.launch { Launches.upload(this@LauncherActivity, api) } }
     }
 
     override fun checkForUpdate() {

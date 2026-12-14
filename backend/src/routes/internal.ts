@@ -28,6 +28,8 @@ import { dossierOf, enableDossier, getDossier, memoryPath, treeOf } from '../dos
 import { setAppBadge } from '../app-badge.js'
 import { appChatOf, registerApp } from '../app-chat.js'
 import { handleNotifyCall } from '../notify.js'
+import { query as queryLaunches } from '../launches.js'
+import { LAUNCHER_DIR } from './launcher.js'
 
 export function checkSecret(req: any, reply: any): boolean {
   if (!hasInternalSecret(req)) {
@@ -747,6 +749,16 @@ export async function internalRoutes(app: FastifyInstance) {
   // container directly — it lives on a different Docker network — but it can
   // reach the backend, which proxies the upload to stt:9000. Language is
   // auto-detected. Returns { transcript }.
+  // The phone apps the owner opened from the Jarvis Launcher, and when (launches.ts).
+  // Read-only: the file sits in agent/data, which the agent cannot see.
+  app.get<{ Querystring: { from?: string; to?: string } }>('/launches', async (req, reply) => {
+    if (!checkSecret(req, reply)) return
+    const { from, to } = req.query
+    const day = /^\d{4}-\d{2}-\d{2}$/
+    if ((from && !day.test(from)) || (to && !day.test(to))) return reply.code(400).send({ error: 'from and to are days: YYYY-MM-DD' })
+    return { days: queryLaunches(LAUNCHER_DIR, from, to) }
+  })
+
   app.post('/transcribe', async (req, reply) => {
     if (!checkSecret(req, reply)) return
 

@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -382,8 +383,15 @@ private fun HomeMenu(model: HomeModel, ui: LauncherUi, actions: LauncherActions)
         }.forEach { (text, run) ->
             DropdownMenuItem(text = { Text(text) }, onClick = { ui.homeMenu = false; run() })
         }
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val recording = app.jarvis.launcher.Launches.isOn(context)
+        DropdownMenuItem(
+            text = { Text("Record app launches") },
+            trailingIcon = { Switch(checked = recording, onCheckedChange = null) },
+            onClick = { ui.homeMenu = false; actions.recordLaunches(!recording) },
+        )
         HorizontalDivider()
-        val health = app.jarvis.launcher.Health.summary(androidx.compose.ui.platform.LocalContext.current)
+        val health = app.jarvis.launcher.Health.summary(context)
         DropdownMenuItem(
             text = { Text("Jarvis Launcher ${BuildConfig.VERSION_NAME}" + (health?.let { "\n$it" } ?: ""), fontSize = 12.sp) },
             onClick = { ui.homeMenu = false },

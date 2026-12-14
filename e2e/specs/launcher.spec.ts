@@ -137,4 +137,35 @@ test.describe('launcher', () => {
     expect(lines.at(-1)).toMatchObject({ day: '2026-12-10', backgroundCpuSecPerHour: 1.2 })
     expect(existsSync(join(dir, 'reports'))).toBe(readdirSync(join(dir, 'reports')).length > 0)
   })
+
+  test('app launches from the phone: the owner sends a day, Jarvis reads it, the off switch wipes it', async ({ request }) => {
+    const run = dirname(process.env.E2E_CREDENTIALS!)
+    const creds = JSON.parse(readFileSync(process.env.E2E_CREDENTIALS!, 'utf8'))
+    const { token } = await (await request.post('api/auth/login', { data: creds })).json()
+    const auth = { Authorization: `Bearer ${token}` }
+    const internal = { 'X-Internal-Secret': JSON.parse(readFileSync(join(run, 'secrets.json'), 'utf8')).internal as string }
+    const day = new Date().toISOString().slice(0, 10)
+    const launches = [
+      { package: 'org.example.mail', label: 'Mail', at: `${day}T08:01:00+01:00` },
+      { package: 'org.example.maps', label: 'Maps', at: `${day}T08:30:00+01:00` },
+      { package: 'org.example.mail', label: 'Mail', at: `${day}T12:00:00+01:00` },
+    ]
+
+    expect((await request.post('api/launcher/launches', { data: { day, launches } })).status()).toBe(401)
+    expect((await request.post('api/launcher/launches', { headers: auth, data: { day: 'yesterday', launches } })).status()).toBe(400)
+    // Sent twice (a retry): kept once.
+    for (let i = 0; i < 2; i++) expect((await request.post('api/launcher/launches', { headers: auth, data: { day, launches } })).status()).toBe(200)
+
+    // Jarvis's agent reads it on the backend directly, like the other /internal routes.
+    const api = process.env.E2E_API || 'http://127.0.0.1:3105'
+    expect((await request.get(`${api}/internal/launches`)).status()).toBe(403)
+    const read = await request.get(`${api}/internal/launches?from=${day}&to=${day}`, { headers: internal })
+    expect(read.status()).toBe(200)
+    const { days } = await read.json()
+    expect(days).toHaveLength(1)
+    expect(days[0]).toMatchObject({ day, total: 3, apps: [{ package: 'org.example.mail', label: 'Mail', count: 2 }, { package: 'org.example.maps', count: 1 }] })
+
+    expect((await request.delete('api/launcher/launches', { headers: auth })).status()).toBe(200)
+    expect((await (await request.get(`${api}/internal/launches`, { headers: internal })).json()).days).toEqual([])
+  })
 })

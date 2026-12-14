@@ -125,6 +125,8 @@ interface LauncherActions {
     fun pickWallpaper()
     fun homeSettings()
     fun checkForUpdate()
+    /** The wallpaper menu's switch: off stops recording app launches and deletes them (Launches). */
+    fun recordLaunches(on: Boolean)
     fun installUpdate()
     /** The bug reporter, from the wallpaper menu (it is also the system's accessibility button). */
     fun reportBug()

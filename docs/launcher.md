@@ -251,6 +251,23 @@ thread…* still open the chat page as before.
     30 seconds; updates at most every half hour; nothing runs in the
     background.
 
+**App launches** (14 Dec). So that Jarvis can answer questions about the
+owner's habits ("what do I open in the morning?"), the launcher writes down
+each phone app it opens itself — home, dock, folders, drawer, search — as
+`{ package, label, at }`, `at` in the phone's local time. Only those: no
+*Usage access* permission, no time spent in the app, nothing in the
+background; an app opened from a notification or the recents isn't seen.
+When the home screen shows, each finished day goes in one request to
+`POST /api/launcher/launches` and leaves the phone once accepted (sent again,
+it replaces the first). The backend keeps one line per day in
+`agent/data/launcher/launches.jsonl`, the last 90 days (`launches.ts`).
+Jarvis's agent, which can't see `agent/data`, reads it through
+`GET /internal/launches?from=&to=` (each day with a count per app). *Record
+app launches* in the wallpaper menu, on by default: off stops it and deletes
+what the phone holds, and what the instance holds
+(`DELETE /api/launcher/launches`, retried when the home screen next shows if
+it was offline).
+
 **The dev agent** (11 Dec). A Paseo schedule runs an agent in this repo every
 two hours, working from a ticket board (an ordinary Jarvis app): bug reports
 from the phone land there as tickets, it sorts them out, and it builds the next ones, a few
