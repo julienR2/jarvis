@@ -122,6 +122,8 @@ Either way, a JSON body becomes the run's `Webhook payload:` appended to the pro
 `?sync=1` waits and returns the run's answer as `response` (what the Pebble
 uses); without it the call returns at once. `POST …/<token>/cancel` stops a
 running run.
+The body is JSON only (1 MB) and lands whole in the prompt: a device that
+records audio transcribes it first (`jarvis-api` skill) and sends the text.
 
 ## Choosing the right mechanism
 

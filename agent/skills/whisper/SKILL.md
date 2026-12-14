@@ -37,3 +37,4 @@ There is no translation, forced language, timestamps or subtitle output. For sub
 - Supported formats: mp3, wav, m4a, ogg, flac, webm, mp4 and more (ffmpeg-backed).
 - Long recordings are fine: they are cut at pauses and transcribed piece by piece.
 - This is the same engine the backend uses for voice input.
+- `stt:9000` is only reachable from inside Jarvis. Code that runs elsewhere (a phone, a watch, a device) transcribes through Jarvis's public `POST /api/conversations/audio` with an API key — `jarvis-api` skill.

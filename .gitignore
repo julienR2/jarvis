@@ -44,6 +44,7 @@ agent/skills/*
 !agent/skills/github/
 !agent/skills/elevenlabs/
 !agent/skills/whisper/
+!agent/skills/jarvis-api/
 !agent/skills/pocketbase/
 !agent/skills/browser/
 !agent/skills/media/
