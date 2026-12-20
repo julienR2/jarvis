@@ -17,7 +17,7 @@ available" on his phone within the hour (the launcher checks every half hour).
 | Build, tests | `android/tools/gradle.sh testDebugUnitTest assembleDebug` |
 | Try it | `android/tools/emulator.sh up` (stack + emulator, signed in, launcher as home), `shot`, `tap`, `js`, `adb`, `down` |
 | Battery check | `android/tools/idle-cpu.sh` (after `emulator.sh up`) |
-| The sheet in the launcher | In-process (`ui/Panel.kt`, under the home's bar): aim the bar (tap its icon, pick one), tap the strip; what it shows: `emulator.sh js 'JSON.stringify(window.jarvisSheet)'`. Gestures on the icon: `emulator.sh adb shell input motionevent DOWN/MOVE/UP x y` |
+| The sheet in the launcher | In-process (`ui/Panel.kt`, under the home's bar): tap a Jarvis app's tile (the fixtures' apps are in the drawer), or aim the bar (tap its icon, pick one) and tap the strip; what it shows: `emulator.sh js 'JSON.stringify(window.jarvisSheet)'`. Gestures on the icon: `emulator.sh adb shell input motionevent DOWN/MOVE/UP x y` |
 | Open `SheetActivity` (outside the launcher, debug builds) | `emulator.sh adb shell am start -n app.jarvis.launcher/.SheetActivity --es chat <id> [--es tab app\|chat\|new\|thread:<id>]` |
 
 `agent/data/` is private (gitignored, hidden from Jarvis's own agent). The
@@ -58,6 +58,7 @@ Pure logic goes in `core/`, with unit tests.
   it is gone — screenshots (`emulator.sh shot /tmp/x.png`, then look at
   them). For a feature, use it the way the ticket describes;
 - `android/tools/idle-cpu.sh` passes;
+- known: loading the fixtures' *Bridge app* on ＋ (`?view=sheet&thread=new`) kills the emulator itself (qemu exits; seen 20 Dec, with or without that day's changes): use another app to check ＋;
 - `emulator.sh down`.
 
 Deploy with `--android` (docs/dev-agent.md, step 9).

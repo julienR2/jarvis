@@ -125,4 +125,19 @@ class AimTest {
         val topics = listOf(Topic("s1", "Life"))
         assertEquals(topics, Aiming.topicsFromCache(Aiming.topicsToCache(topics)))
     }
+
+    @Test fun `a Jarvis app opens on its app tab, its chat or ＋, aimed at its chat`() {
+        val app = JarvisApp("a1", "Todo", "✅", 0, 0, "apps/todo", 0)
+        val open = Aiming.openApp(app)
+        assertEquals(Aim(chat = "a1", title = "✅ Todo", onApp = true), open)
+        assertEquals("app", open.tab)
+        assertEquals("Todo", open.name)
+        assertEquals("chat", Aiming.openApp(app, "chat").tab)
+        assertEquals("new", Aiming.openApp(app, "thread").tab)
+        assertEquals(Destination.NewThread("a1"), Aiming.openApp(app, "thread").destination)
+        assertEquals("Todo", Aiming.openApp(app.copy(emoji = null)).title)
+        val chat = Aiming.openChat(JarvisChat("c1", "Car", "🚗", 0))
+        assertEquals("🚗 Car", chat.title)
+        assertEquals("chat", chat.tab)
+    }
 }

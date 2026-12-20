@@ -250,18 +250,24 @@ class LauncherActivity : ComponentActivity(), WebHost.Host, LauncherActions, She
 
     override val opensJarvis get() = true
 
-    override fun openJarvisApp(app: app.jarvis.launcher.core.JarvisApp, view: String?) {
-        val q = when (view) {
-            // The app view: the app full screen, its chat in a sheet (docs/launcher.md).
-            null, "app" -> "?view=launcher"
-            "chat" -> "?view=chat"
-            "thread" -> "?thread=new"
-            else -> ""
-        }
-        showJarvis("/c/${app.id}$q")
-    }
+    /**
+     * A Jarvis app, however it is opened (its tile, *Open app*, the drawer, its
+     * search): the sheet on its app tab, at half; drag up for full screen. The
+     * bar is aimed at its chat. *Open its chat* and *New thread…* open the same
+     * sheet on the chat tab and on ＋ (docs/launcher.md, *The sheet*).
+     */
+    override fun openJarvisApp(app: app.jarvis.launcher.core.JarvisApp, view: String?) = openOn(Aiming.openApp(app, view))
 
-    override fun openChat(chat: app.jarvis.launcher.core.JarvisChat) = showJarvis("/c/${chat.id}")
+    /** A chat found by the drawer's search: the sheet on it, the bar aimed at it. */
+    override fun openChat(chat: app.jarvis.launcher.core.JarvisChat) = openOn(Aiming.openChat(chat))
+
+    private fun openOn(aim: Aim) {
+        ui.drawerOpen = false
+        ui.openFolder = null
+        if (ui.jarvisOpen) closeJarvis()
+        Aimed.set(aim)
+        openSheet()
+    }
 
     // ── The bar ──────────────────────────────────────────────────────────────
 

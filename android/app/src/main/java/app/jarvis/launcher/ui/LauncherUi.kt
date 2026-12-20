@@ -107,9 +107,9 @@ class LauncherUi {
 /** What the screen asks the activity to do. */
 interface LauncherActions : BarActions {
     fun open(entry: Entry)
-    /** [view]: null or "app" = the app view, "chat" = its chat page, "thread" = a new thread there. */
+    /** The sheet on the app: [view] null or "app" = its app tab, "chat" = its chat, "thread" = ＋ a new thread. */
     fun openJarvisApp(app: JarvisApp, view: String?)
-    /** A chat found by the drawer's search: its page in Jarvis. */
+    /** A chat found by the drawer's search: the sheet on it. */
     fun openChat(chat: JarvisChat)
     fun copyAppLink(app: JarvisApp)
     fun appInfo(entry: Entry)

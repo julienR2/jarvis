@@ -22,7 +22,8 @@ import kotlin.math.abs
  *
  * Whether the page is at its top is asked of it (the scroller under the
  * finger: the chat's own list, not the document), when the finger lands and
- * every [ASK_EVERY_MS] while it moves; only during a touch.
+ * every [ASK_EVERY_MS] while it moves; only during a touch. Over a Jarvis
+ * app from another origin, which can't be asked, it is never at its top.
  */
 @SuppressLint("ViewConstructor")
 class PanelFrame(context: Context, private val panel: Listener) : FrameLayout(context) {
@@ -119,10 +120,17 @@ class PanelFrame(context: Context, private val panel: Listener) : FrameLayout(co
     companion object {
         const val ASK_EVERY_MS = 60L
 
-        /** True when the scroller under (x, y) — or the document — can't go further up. */
-        private const val TOP_JS = """(function(x,y){var e=document.elementFromPoint(x,y);
-while(e&&e!==document.body&&e!==document.documentElement){var s=getComputedStyle(e).overflowY;
+        /**
+         * True when the scroller under (x, y) — or the document — can't go
+         * further up. Into an app's frame when the page may look inside it;
+         * an app from another origin (the apps origin) can't be asked, so it
+         * keeps the gesture: it may be scrolled (the card moves by its handle and tabs).
+         */
+        private const val TOP_JS = """(function(x,y){function top(doc,x,y){var e=doc.elementFromPoint(x,y);
+while(e&&e!==doc.body&&e!==doc.documentElement){if(e.tagName==='IFRAME'){var r=e.getBoundingClientRect(),c=null;
+try{c=e.contentDocument}catch(_){}return c?top(c,x-r.left,y-r.top):false}
+var s=e.ownerDocument.defaultView.getComputedStyle(e).overflowY;
 if((s==='auto'||s==='scroll')&&e.scrollHeight>e.clientHeight+1)return e.scrollTop<=0;e=e.parentElement}
-var d=document.scrollingElement;return !d||d.scrollTop<=0})(%f,%f)"""
+var d=doc.scrollingElement;return !d||d.scrollTop<=0}return top(document,x,y)})(%f,%f)"""
     }
 }

@@ -1,9 +1,10 @@
 # Jarvis launcher — design
 
-Status: **step 1 built**, December 2026 (`android/`), and **step 2, the app
-view**. See *Built* below for what exists and the decisions taken while
-building it. **Next: the bar and the sheet** (decided 20 Dec), the section
-right below, which replaces the app view and changes what the bar does.
+Status: **step 1 built**, December 2026 (`android/`), and step 2, the app
+view, since replaced. See *Built* below for what exists and the decisions
+taken while building it. **Next: the bar and the sheet** (decided 20 Dec),
+the section right below: being built; it replaced the app view (a Jarvis app
+opens in the sheet) and changed what the bar does.
 
 An Android home screen with Jarvis built in. Phone apps and Jarvis apps sit
 side by side, and Jarvis is one tap away from anywhere. It replaces the
@@ -59,6 +60,8 @@ matters is reaching a chat or a thread fast and talking to it, not pages.
 | Scrolling inside it (owner, 20 Dec) | The usual nested-scroll rules of a sheet, the page being the inner scroller (`ui/PanelFrame`, intercepting before the WebView): **at half the page never scrolls** — a vertical drag on it moves the card like the handle (up → full, down → strip). **At full**, up scrolls the page (no blank past its end); down scrolls it back, and once the page is at its top the same gesture becomes a drag of the card (full → half → strip, the same snap and flick thresholds) — handed over mid-gesture. "At its top" is asked of the scroller under the finger (`elementFromPoint`, the chat's own list, not the document) when the finger lands and every 60 ms while it moves down; only during a touch. Sideways drags (the tabs) stay the page's |
 | Keyboard | The bar rides above the keyboard; the card's bottom follows it and, once the bar rests, the card re-rests on it (half keeps at least 220 dp) |
 | Jarvis apps | A Jarvis app's tile opens **the sheet on the app's tab** (drag up for full screen), replacing the app view of 12 Dec. *Open its chat* = the chat tab, *New thread…* = ＋ |
+| Built (`app-in-sheet`, 20 Dec) | **Every** way of opening a Jarvis app — its tile on home, in the dock, a folder or the drawer, the drawer's search (Enter or a tap), long-press *Open app* — aims the bar at the app's chat on its app tab (`Aiming.openApp`) and opens the card at half; *Open its chat* and *New thread…* the same on the chat tab and on ＋. A chat found by the drawer's search opens the card on that chat, aimed at it (`Aiming.openChat`), no longer full Jarvis. Opening one closes the drawer or folder (and full Jarvis if it was up); with the card already up, it shows the app and goes back to half. The strip remembers the app tab (`Aim.onApp`): tapped, it reopens on the app. The web app view (`?view=launcher`) and `?view=app\|chat` are gone |
+| Apps in the card (decided while building) | At half an app gets the card's lower half and can't scroll (the rule above): an app whose controls sit low or that is longer than that shows only its top until the card is dragged up. At full, an app comes from another origin (the apps origin), so the page can't tell whether it is scrolled: **over an app the card never takes a downward drag at full** — the app scrolls, and the card moves by its handle or tab strip. An app the page can look into (same origin) is asked like any scroller |
 | Built (`sheet-screen`, 20 Dec) | `SheetActivity`: translucent, its own task (`.sheet` affinity, `singleTask`, out of Recents), opened by `SheetActivity.open(context, chat, tab)` — `tab`: null (what the chat was last left on), `chat`, `app`, `new` (＋), `thread:<id>` — which loads `/c/<id>?view=sheet[&tab=…\|&thread=…]` in the warm WebView. The frame (handle, ✕) is Compose; drag on the handle, snap with a spring (past a quarter of the way or a flick; a long drag can skip a state); the WebView is fitted to what shows once the sheet rests, never while it moves. A tap on the dimmed screen = strip. The bar's send (✳) now opens the new chat in the sheet. Pure logic in `core/Sheet.kt` |
 | The strip and the home screen (decided while building) | For `SheetActivity`: Android doesn't pass a touch through a see-through screen to another task's window, so the home screen around its strip can't stay live; **a tap beside the strip puts it aside** (`moveTaskToBack`). That is why the launcher's own sheet is now the in-process panel (`ui/Panel.kt` in `LauncherActivity`, drawn between the home and the bar), and the strip is the home's (`ui/Strip.kt`, above the bar) |
 | The page's side (`?view=sheet`) | Inside the launcher only (`IN_LAUNCHER`, phone width): the phone's tab strip without the sidebar toggle, the tab's content, **no composer** — not the chat's, not a thread's, not ＋'s first message. `&tab=app\|chat` opens on that pane once. It publishes `window.jarvisSheet` = `{ chat, title, tab, thread, threadTitle, newThread, target, last, unread }`, read by the activity (`SheetActivity.shown`, `core/SheetInfo`) for the strip and for where the bar sends: `SheetInfo.destination` → `Composer.send(…, to)` posts to the thread or chat shown, or makes a new thread (`POST /api/conversations/:id/threads`) when ＋ is shown |
@@ -90,7 +93,7 @@ would be a second, strict way to build things beside HTML apps.
 
 1. `sheet-screen` — the sheet as its own screen. **Built 20 Dec** (see *The sheet*).
 2. `bar-target` — the bar's target, the recent stack, the gestures; the sheet as a card on the bar, in-process. **Built 20 Dec** (see *The bar*, *The sheet*).
-3. `app-in-sheet` — Jarvis app tiles open in the sheet.
+3. `app-in-sheet` — Jarvis app tiles open in the sheet. **Built 20 Dec** (see *The sheet*).
 4. `bar-widget` — the parallel test on the phone's own launcher.
 
 Then: `home-chat-items`, `home-app-cards`, `app-api-chats`,
@@ -123,7 +126,7 @@ Then: `home-chat-items`, `home-app-cards`, `app-api-chats`,
 | Drawer | Swipe up. All phone apps, plus every Jarvis app, listed automatically. One search over both; nothing found → Enter asks Jarvis |
 | Long-press, Jarvis app | Open app · Open its chat · New thread… · Copy app link · Remove from home |
 | Long-press, phone app | App info · Uninstall · Ask Jarvis about it… · Remove from home |
-| Opening a Jarvis app | The **app view** (step 2): the app full screen, its chat and threads in a sheet. See *Built: step 2* **Changed 20 Dec**: see *Next: the bar and the sheet* |
+| Opening a Jarvis app | **The sheet on its app tab** since 20 Dec (`app-in-sheet`, see *Next: the bar and the sheet*); before, the app view (*Built: step 2*) |
 | Offline | The grid, dock and drawer always work (native). Jarvis shows "unreachable". Queued messages come later |
 | Jarvis bar | ~~Sends to a new chat each time; its icon opens the full Jarvis~~ **Changed 20 Dec** (built in `bar-target`): the bar has a target, ✳ (a new chat) or a chat/thread, and its icon aims it (tap = recent, drag up/down = the stack, drag right = ✳, hold = all chats). The full Jarvis is the hold list's *Open Jarvis* and the Jarvis entry in the apps. See *Next: the bar and the sheet* |
 | Bar: typing, voice, files | **Native, on the home screen itself** (changed after the first QA, 10 Dec: opening Jarvis's composer in a sheet felt like a shortcut, not a bar). It behaves like Jarvis's composer: type, 📎 opens the picker directly, 🎙 records with ✕ cancel · ✎ edit first (the transcript lands in the field) · ➤ send once transcribed. Send shows a loader on ➤, creates the chat, uploads, posts, then opens Jarvis on the new chat. The draft is the phone's own, not shared with Jarvis's Today draft |
@@ -149,7 +152,6 @@ Then: `home-chat-items`, `home-app-cards`, `app-api-chats`,
 - The list of Jarvis apps: id, title, emoji, unread count and app badge. Either
   an existing endpoint called with the owner's login, or the page hands it to
   the native side over a JS bridge.
-- Later, the app view route.
 
 ## Architecture
 
@@ -248,7 +250,7 @@ table above didn't say.
 |---|---|
 | The list of Jarvis apps | Native code calls the **existing** `GET /api/conversations` (what the sidebar loads), keeps the top-level, unarchived chats with an `app_path`, and caches the result. Chosen over a JS bridge because the home screen must refresh each time it is shown and work offline, without the page being loaded or awake; a bridge would only know what the page last saw. No backend change |
 | Its login | The owner's session token, read from the WebView's `localStorage` after each page load and route change (no web change). A 401 shows "Sign in to Jarvis" on the home screen, which opens the login page |
-| Web additions | One, inert without the parameter: a chat's `?view=app\|chat` ("Open app", "Open its chat"). "New thread…" uses the existing `?thread=new`, so it is **not** simplified. The first build's Today `?compose=` went with the sheet |
+| Web additions | One, inert without the parameter: a chat's `?view=app\|chat` ("Open app", "Open its chat"), since replaced by the sheet's `?view=sheet&tab=app\|chat` (20 Dec). "New thread…" uses the existing `?thread=new`, so it is **not** simplified. The first build's Today `?compose=` went with the sheet |
 | Route changes | On the already-loaded app shell the launcher pushes a history entry and fires `popstate`, the way the app's own links move, so opening an app never reloads Jarvis |
 | The bar's requests | The same endpoints the web composer uses, with the owner's login: `POST /api/conversations`, `POST /api/uploads?conversationId=`, `POST /api/conversations/:id/messages`; dictation streams PCM16 at 16 kHz to `PUT /api/dictation/:id` a second at a time and finishes with `POST /api/dictation/:id/finish` (resuming from what the service says it holds). No backend change. Leaving the home screen mid-dictation keeps the words in the field. Offline, send says Jarvis is unreachable and keeps the draft |
 | ✳ in the bar | Opens Jarvis on **Today**, a fresh start: back closes it rather than walking the earlier history. A Jarvis app's tile still lands on that app |
@@ -256,7 +258,7 @@ table above didn't say.
 | Touches | Whatever is on top (Jarvis, the drawer) takes every touch in its bounds; nothing reaches the home screen under it (the first QA opened apps through Jarvis) |
 | Closing the drawer | A swipe down closes it from anywhere when its list is at the top; scrolled, the swipe scrolls up first |
 | Search, Enter | Opens the first match (an app, else a chat); with none, puts what was typed in the bar (one tap to send: what goes to Jarvis is seen first) |
-| Search over chats | Once something is typed, Jarvis's other chats (top-level, not archived, without an app) are listed under the apps by title, at most 8, the best match then the most recent first; a tap opens the chat page. They come from the same `GET /api/conversations` the apps do, cached with them (the 300 most recent), so it works offline too. Not the messages inside them, nor items inside apps |
+| Search over chats | Once something is typed, Jarvis's other chats (top-level, not archived, without an app) are listed under the apps by title, at most 8, the best match then the most recent first; a tap opens the chat (in the sheet since 20 Dec). They come from the same `GET /api/conversations` the apps do, cached with them (the 300 most recent), so it works offline too. Not the messages inside them, nor items inside apps |
 | Long-press, phone app | App info · Uninstall · Ask Jarvis about it… (the bar, pre-filled) · Remove from home. In the drawer, *Add to home* and *Add to dock* instead of *Remove* |
 | Folders | Hold a dragged icon still over another one (about half a second: the cell gets a ring, the phone ticks) and drop: the two make a folder in that cell or dock slot; over a folder, it joins it. Dropped at once, it swaps as before. Tap opens it over the home screen (its name on top: tap to rename); its icons open, long-press and drag out like anywhere else. Long-press on the folder: *Rename…*, *Remove folder* (its apps go back on the page). One app left in it: the folder gives way to that app. Folders hold phone and Jarvis apps, never another folder; stored in the layout (`folders`, keys `f:<n>`) |
 | Pinned shortcuts | An app's *Add to Home screen* (a browser's site, a contact, a place…) lands on the page shown, in its first free cell, with no dialog of ours (the app already asked): `PinShortcutActivity` answers Android's `CONFIRM_PIN_SHORTCUT`, which only the default home app gets. Drawn with the shortcut's icon and the app's small badge; tap opens it; long-press: *App info* (of the app that made it), *Remove from home*. It sits in a cell, the dock or a folder like any item (key `s:<package>/<id>`), and goes when its app is uninstalled or disables it. Home screen only, not in the drawer |
@@ -277,22 +279,11 @@ table above didn't say.
 
 ## Built: step 2, the app view (12 Dec)
 
-*Being replaced by the sheet (see* Next: the bar and the sheet*).*
-
-A Jarvis app's tile (home, dock, folder, drawer) and *Open app* open
-`/c/<id>?view=launcher`: the chat page, laid out differently inside the
-launcher only (`IN_LAUNCHER`, on a phone width, a chat with an app). Anywhere
-else the parameter changes nothing. *Open its chat* (`?view=chat`) and *New
-thread…* still open the chat page as before.
-
-| Topic | Decision |
-|---|---|
-| The app | Full screen, no strip above it |
-| The button | A small round chat icon floating in the app's bottom-right corner, discreet: the surface colour, a thin border, muted (it may hide a corner of the app). A red dot when a thread replied. Moved from the top right, in the accent colour, on 12 Dec |
-| The sheet | 80% of the height (one snap point), over the app dimmed: the chat's strip — the chat, then its threads and documents as tabs, `+` for a new thread, the ⋯ menu — and the tab shown. No sidebar toggle: the full Jarvis is the bar's ✳ and Jarvis's own icon in the drawer |
-| Closing it | Back, a drag down by its top (past a quarter, or a flick), or a tap on the app above it |
-| History | The sheet is `&sheet=1`, an entry of its own: back closes it, then the app (the launcher's own back, unchanged). Closed by a drag or a tap, the page goes back to before it, past the threads opened in it, so back never reopens it |
-| Kept | The sheet is put away, not unmounted: drafts, scroll and threads stay. The app's `jarvis.prefill` opens it on the chat |
+*Replaced on 20 Dec by the sheet (`app-in-sheet`, see* Next: the bar and the sheet*).*
+It opened a Jarvis app as `/c/<id>?view=launcher`: the app full screen, a
+round chat button in its corner opening the chat and its threads in a web
+sheet (80% high, `&sheet=1` in the history). Its web code (`appView` in
+ChatView) and the `?view=app|chat` parameters were removed with it.
 
 **Bug reports and health** (11 Dec)
 

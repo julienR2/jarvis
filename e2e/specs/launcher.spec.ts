@@ -40,76 +40,8 @@ test.describe('launcher', () => {
     }
   })
 
-  test('?view= opens a chat with an app on its app or on its chat, once', async ({ page }) => {
-    await signIn(page)
-    await page.setViewportSize({ width: 390, height: 844 })
-    const composer = page.getByPlaceholder('How can I help you today?')
-    const app = page.locator('iframe[title="App preview"]')
-    await page.goto(`c/${SECOND_APP}?view=chat`)
-    await expect(composer).toBeVisible()
-    await expect(app).toBeHidden()
-    await expect(page).not.toHaveURL(/view=/)
-    await page.goto(`c/${SECOND_APP}?view=app`)
-    await expect(app).toBeVisible()
-    await expect(composer).toBeHidden()
-    await expect(page).not.toHaveURL(/view=/)
-  })
-
-  test('?view=launcher is the plain chat page outside the launcher', async ({ page }) => {
-    await signIn(page)
-    await page.setViewportSize({ width: 390, height: 844 })
-    await page.goto(`c/${SECOND_APP}?view=launcher`)
-    await expect(page.getByTestId('phone-strip')).toBeVisible()
-    await expect(page.getByTestId('app-view-jarvis')).toHaveCount(0)
-  })
-
   test.describe('in the launcher', () => {
     test.use({ userAgent: 'Mozilla/5.0 (Linux; Android 15) Chrome/131.0 Mobile JarvisLauncher/1.0', viewport: { width: 390, height: 844 } })
-
-    test('the app view: the app full screen, its chat and threads in a sheet the chat button opens; back closes it', async ({ page }) => {
-      await signIn(page)
-      const app = page.locator('iframe[title="App preview"]')
-      const sheet = page.getByTestId('app-view-sheet')
-      const button = page.getByTestId('app-view-jarvis')
-      const composer = page.getByPlaceholder('How can I help you today?')
-      await page.goto(`c/${SECOND_APP}?view=launcher`)
-      await expect(app).toBeVisible()
-      await expect(page.getByTestId('phone-strip')).toHaveCount(0)
-      await expect(sheet).toBeHidden()
-      // A discreet button in the app's bottom-right corner.
-      const at = (await button.boundingBox())!
-      expect(at.x + at.width).toBeGreaterThan(390 - 32)
-      expect(at.y + at.height).toBeGreaterThan(844 - 32)
-
-      await button.click()
-      await expect(page).toHaveURL(/view=launcher&sheet=1/)
-      await expect(sheet).toBeVisible()
-      await expect(composer).toBeVisible()
-      // 80% of the height, over the app.
-      const box = (await sheet.boundingBox())!
-      expect(Math.round(box.height)).toBe(Math.round(844 * 0.8))
-      await expect(app).toBeVisible()
-
-      // Threads are tabs of the sheet.
-      await page.getByTestId('sheet-strip-new-thread').click()
-      await expect(page.getByTestId('sheet-strip').getByText('New thread')).toBeVisible()
-      await expect(page.getByTestId('thread-panel')).toBeVisible()
-
-      // Back puts the sheet away; the app stays.
-      await page.goBack()
-      await expect(sheet).toBeHidden()
-      await expect(page).not.toHaveURL(/sheet=/)
-      await expect(page).toHaveURL(/view=launcher/)
-      await expect(app).toBeVisible()
-
-      // A tap outside it too, without leaving an entry behind.
-      await button.click()
-      await expect(sheet).toBeVisible()
-      await page.mouse.click(195, 60)
-      await expect(sheet).toBeHidden()
-      await expect(page).not.toHaveURL(/sheet=/)
-      await expect(button).toBeVisible()
-    })
 
     test('the sheet: the chat page with its tabs and no composer, telling the launcher what it shows', async ({ page }) => {
       await signIn(page)

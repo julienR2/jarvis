@@ -103,6 +103,22 @@ object Aiming {
     }
 
     /**
+     * A Jarvis app opened (its tile, *Open app*, the drawer): the sheet on its
+     * app tab. [view] `chat` = *Open its chat*, `thread` = *New thread…* (＋).
+     */
+    fun openApp(app: JarvisApp, view: String? = null): Aim {
+        val title = listOfNotNull(app.emoji, app.name).joinToString(" ")
+        return when (view) {
+            "chat" -> Aim(chat = app.id, title = title)
+            "thread" -> Aim(chat = app.id, title = title, newThread = true)
+            else -> Aim(chat = app.id, title = title, onApp = true)
+        }
+    }
+
+    /** A chat found by the drawer's search: the sheet on its chat tab. */
+    fun openChat(chat: JarvisChat): Aim = Aim(chat = chat.id, title = listOfNotNull(chat.emoji, chat.name).joinToString(" "))
+
+    /**
      * Chats and threads from `GET /api/conversations` (the list the sidebar
      * loads): chats at the top level, not archived; threads of those chats,
      * not archived, at most [THREADS_KEPT] of the most recent. Most recent first.
