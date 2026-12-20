@@ -74,7 +74,7 @@ class SheetActivity : ComponentActivity(), WebHost.Host, SheetActions {
                     // Dark icons over the sheet's light surface; light ones over the dimmed screen or the wallpaper.
                     val c = WindowCompat.getInsetsController(window, window.decorView)
                     c.isAppearanceLightStatusBars = !dark && !ui.closing && ui.state == SheetState.Full
-                    c.isAppearanceLightNavigationBars = !dark && !ui.closing && ui.state != SheetState.Strip
+                    c.isAppearanceLightNavigationBars = !dark && !ui.closing && ui.state != SheetState.Down
                 }
                 SheetScreen(ui, screenPx, this@SheetActivity)
             }
@@ -97,14 +97,14 @@ class SheetActivity : ComponentActivity(), WebHost.Host, SheetActions {
     // ── States ───────────────────────────────────────────────────────────────
 
     override fun move(to: SheetState) {
-        if (to != SheetState.Strip) {
+        if (to != SheetState.Down) {
             container?.let { WebHost.attach(it, this, shown = true) }
         }
         ui.go(to)
     }
 
     override fun settled(state: SheetState) {
-        if (state != SheetState.Strip) {
+        if (state != SheetState.Down) {
             readShown()
             return
         }
@@ -138,7 +138,7 @@ class SheetActivity : ComponentActivity(), WebHost.Host, SheetActions {
 
     override fun container(c: FrameLayout) {
         container = c
-        WebHost.attach(c, this, shown = ui.state != SheetState.Strip)
+        WebHost.attach(c, this, shown = ui.state != SheetState.Down)
     }
 
     // ── What it shows ────────────────────────────────────────────────────────
@@ -159,7 +159,7 @@ class SheetActivity : ComponentActivity(), WebHost.Host, SheetActions {
     override fun onResume() {
         super.onResume()
         // The home screen or full Jarvis may have had the WebView meanwhile.
-        container?.let { WebHost.attach(it, this, shown = ui.state != SheetState.Strip && !ui.closing) }
+        container?.let { WebHost.attach(it, this, shown = ui.state != SheetState.Down && !ui.closing) }
     }
 
     override fun onStart() {

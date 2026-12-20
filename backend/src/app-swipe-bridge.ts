@@ -1,20 +1,21 @@
 /**
  * A script put at the top of every app page, so a swipe that starts on an app
- * can still open the sidebar on a phone.
+ * can still open the sidebar on a phone — or, in the Jarvis Launcher's sheet,
+ * turn to the next tab.
  *
  * Touches inside an iframe never reach the page around it, so the frame
  * forwards them (as `jarvis:swipe` messages, read by the frontend's
- * useSwipeToOpen) along with what the app wants of the gesture — which wins:
+ * useSwipeToOpen and useSheetPager) along with what the app wants of the gesture — which wins:
  *   - a horizontal scroller under the finger that can still move that way,
  *   - an element whose touch-action leaves out pan-x (a carousel, a canvas:
  *     the app handles horizontal touches itself),
  *   - a touch the app's own handlers called preventDefault on.
- * Once the sidebar has engaged it answers `jarvis:swipe-claim`, and the frame
- * stops scrolling along with the drag.
+ * Once the sidebar (or the pager) has engaged it answers `jarvis:swipe-claim`,
+ * and the frame stops scrolling along with the drag.
  *
  * Opened on its own (the app link in a tab) there is no parent and the script
  * does nothing. All an app could do by faking these messages is open the
- * sidebar.
+ * sidebar or change the sheet's tab.
  */
 const SCRIPT = `(function () {
   if (window.parent === window) return

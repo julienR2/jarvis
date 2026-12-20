@@ -4,8 +4,12 @@ import org.json.JSONObject
 import java.net.URLEncoder
 import kotlin.math.abs
 
-/** Where the sheet stands (docs/launcher.md, *The sheet*). Ordered top to bottom. */
-enum class SheetState { Full, Half, Strip }
+/**
+ * Where the sheet stands (docs/launcher.md, *The sheet*). Ordered top to
+ * bottom. [Down]: the launcher's card is closed (the bar stays aimed);
+ * `SheetActivity` shows its one-line strip.
+ */
+enum class SheetState { Full, Half, Down }
 
 /** What the sheet's page says it shows (`window.jarvisSheet`, frontend ChatView's `?view=sheet`). */
 data class SheetInfo(
@@ -53,13 +57,13 @@ object Sheet {
 
     /**
      * The sheet's top, in px from the top of the screen, for [state]: full
-     * just under [fullTop] (the status bar), half at mid-screen, the strip
-     * below the screen (the frame is put away, the strip shows instead).
+     * just under [fullTop] (the status bar), half at mid-screen, down below
+     * the screen (`SheetActivity`'s frame is put away, its strip shows instead).
      */
     fun top(state: SheetState, screen: Float, fullTop: Float): Float = when (state) {
         SheetState.Full -> fullTop
         SheetState.Half -> screen * 0.5f
-        SheetState.Strip -> screen
+        SheetState.Down -> screen
     }
 
     /**
@@ -91,22 +95,22 @@ object Sheet {
      * The launcher's panel (docs/launcher.md, *The sheet*): a card standing on
      * the home screen's bar, its bottom edge at [bottom] (just above the bar).
      * Its top for [state]: full just under [fullTop], half at mid-screen (at
-     * least [minHalf] tall), the strip one line ([strip]) above the bar.
+     * least [minHalf] tall), down at [bottom] itself (no height: closed).
      */
-    fun panelTop(state: SheetState, screen: Float, fullTop: Float, bottom: Float, strip: Float, minHalf: Float): Float = when (state) {
+    fun panelTop(state: SheetState, screen: Float, fullTop: Float, bottom: Float, minHalf: Float): Float = when (state) {
         SheetState.Full -> fullTop
         SheetState.Half -> minOf(screen * 0.5f, bottom - minHalf).coerceAtLeast(fullTop)
-        SheetState.Strip -> bottom - strip
+        SheetState.Down -> bottom
     }
 
-    /** Back: full → half → strip → gone (null: as ✕). */
+    /** Back: full → half → down → gone (null: `SheetActivity`'s ✕; the launcher's card is closed by then). */
     fun back(state: SheetState): SheetState? = when (state) {
         SheetState.Full -> SheetState.Half
-        SheetState.Half -> SheetState.Strip
-        SheetState.Strip -> null
+        SheetState.Half -> SheetState.Down
+        SheetState.Down -> null
     }
 
-    /** The strip let go after a sideways drag of [dx] at [velocity]: swiped away (= ✕)? */
+    /** `SheetActivity`'s strip let go after a sideways drag of [dx] at [velocity]: swiped away (= ✕)? */
     fun swipedAway(dx: Float, velocity: Float, width: Float): Boolean =
         abs(dx) > width / 3 || (abs(velocity) > FLICK && abs(dx) > width / 12 && (velocity > 0) == (dx > 0))
 

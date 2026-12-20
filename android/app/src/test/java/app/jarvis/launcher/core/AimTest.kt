@@ -44,7 +44,6 @@ class AimTest {
         val quiet = refs.map { if (it.id == "c4") it.copy(unread = false) else it }
         assertFalse(Aiming.news(quiet, onThread))
         assertTrue(Aiming.news(quiet, null))
-        assertTrue(Aiming.unread(quiet, onThread))
     }
 
     @Test fun `what the bar says, by aim`() {

@@ -6,6 +6,8 @@ interface Options {
   onClose: () => void
   isOpen: boolean
   sidebarWidth: number
+  /** False: no swipe opens it (the launcher's sheet, which has no sidebar). */
+  enabled?: boolean
 }
 
 // iOS reserves the leftmost ~20 px for its system back-swipe; engaging the
@@ -40,7 +42,7 @@ interface FrameSwipe {
  * goes through the same steps, the app keeping first claim on the gesture: a
  * scroller of its own that can still move, or a touch it handles itself.
  */
-export function useSwipeToOpen({ onOpen, onClose, isOpen, sidebarWidth }: Options) {
+export function useSwipeToOpen({ onOpen, onClose, isOpen, sidebarWidth, enabled = true }: Options) {
   const isDraggingRef = useRef(false)
   const touchInScrollableRef = useRef(false)   // gesture ceded to a child scroller
   const canScrollRef = useRef<CanScroll | null>(null) // the scroller under the finger, if any
@@ -233,6 +235,7 @@ export function useSwipeToOpen({ onOpen, onClose, isOpen, sidebarWidth }: Option
   // every app page. Only frames inside this layout count, and their touch
   // points are in the frame's own coordinates.
   useEffect(() => {
+    if (!enabled) return
     let claimed = false
     function onMessage(e: MessageEvent) {
       const d = e.data as FrameSwipe | null
@@ -270,7 +273,7 @@ export function useSwipeToOpen({ onOpen, onClose, isOpen, sidebarWidth }: Option
     }
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
-  }, [])
+  }, [enabled])
 
   // Non-passive touchmove to suppress scroll while swiping
   useEffect(() => {

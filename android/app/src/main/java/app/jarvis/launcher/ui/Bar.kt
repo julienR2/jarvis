@@ -48,9 +48,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -80,6 +82,7 @@ import app.jarvis.launcher.core.Aiming
 import app.jarvis.launcher.core.ChatRef
 import app.jarvis.launcher.core.IconMove
 import kotlinx.coroutines.delay
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** What the bar asks of the screen it is on: the home screen or the sheet. */
@@ -96,6 +99,16 @@ interface BarActions {
     /** The full Jarvis, offered at the end of the list of every chat (the home screen only). */
     val opensJarvis: Boolean get() = false
     fun openJarvis() {}
+    /**
+     * A vertical swipe on the bar, outside the icon, about to move the
+     * sheet's card ([up]: its way). False: the card doesn't take it (closed
+     * and going down, or nothing to show), and the bar keeps the touch.
+     */
+    fun cardStart(up: Boolean): Boolean = false
+    /** The card follows the finger: [dy] px, down is positive. */
+    fun cardDrag(dy: Float) {}
+    /** Let go at [velocity] px/s: the card snaps. */
+    fun cardRelease(velocity: Float) {}
 }
 
 /** What the icon has open above the bar. */
@@ -119,7 +132,8 @@ private const val ROW_DP = 44
  * mark for ✳ (a new chat), else the chat's emoji. The icon's gestures start
  * on it: drag up/down = the recent stack, release to aim; drag right = ✳;
  * hold = every chat by topic; tap = the recent list. A dot on it: a recent
- * entry other than the aim has news.
+ * entry other than the aim has news. Anywhere else on the bar, a vertical
+ * swipe moves the sheet's card ([cardSwipe]); a tap still types.
  *
  * [focus] bumped: the field takes the keyboard. [blur] or [blurs] bumped: it lets go.
  */
@@ -171,6 +185,7 @@ fun Bar(composer: Composer, actions: BarActions, focus: Int = 0, blur: Boolean =
                     .shadow(6.dp, RoundedCornerShape(26.dp))
                     .clip(RoundedCornerShape(26.dp))
                     .background(MaterialTheme.colorScheme.surface)
+                    .cardSwipe(actions, iconEnd = (6 + 40).dp)
                     .padding(horizontal = 6.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -319,6 +334,60 @@ private fun AimIcon(aim: Aim?, picker: Picker, actions: BarActions) {
             }
         }
         if (news) Box(Modifier.align(Alignment.TopEnd).size(10.dp).clip(CircleShape).background(JarvisColors.danger).border(1.5.dp, MaterialTheme.colorScheme.surface, CircleShape))
+    }
+}
+
+/**
+ * A vertical swipe starting on the bar right of [iconEnd] (the icon keeps its
+ * own) moves the sheet's card, following the finger; let go, it snaps
+ * (docs/launcher.md, *The sheet*). Watched before the field and the buttons
+ * see it, and taken only once it is clearly vertical: a tap still focuses the
+ * field, a press still presses, a sideways drag still selects.
+ */
+private fun Modifier.cardSwipe(actions: BarActions, iconEnd: androidx.compose.ui.unit.Dp): Modifier = pointerInput(actions) {
+    val icon = iconEnd.toPx()
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        if (down.position.x < icon) return@awaitEachGesture
+        val slop = viewConfiguration.touchSlop
+        val tracker = VelocityTracker()
+        tracker.addPosition(down.uptimeMillis, down.position)
+        var taking = false
+        var released = false
+        var last = 0f
+        try {
+            while (true) {
+                val c = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                tracker.addPosition(c.uptimeMillis, c.position)
+                if (!c.pressed) {
+                    if (taking) {
+                        c.consume()
+                        released = true
+                        actions.cardRelease(tracker.calculateVelocity().y)
+                    }
+                    break
+                }
+                if (taking) {
+                    c.consume()
+                    actions.cardDrag(c.position.y - last)
+                    last = c.position.y
+                    continue
+                }
+                val d = c.position - down.position
+                if (abs(d.x) > slop && abs(d.x) >= abs(d.y)) break
+                if (abs(d.y) > slop) {
+                    if (!actions.cardStart(up = d.y < 0)) break
+                    taking = true
+                    c.consume()
+                    // From where it became a swipe: the card doesn't jump by the slop.
+                    last = down.position.y + if (d.y < 0) -slop else slop
+                    actions.cardDrag(c.position.y - last)
+                    last = c.position.y
+                }
+            }
+        } finally {
+            if (taking && !released) actions.cardRelease(0f)
+        }
     }
 }
 

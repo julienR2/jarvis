@@ -27,8 +27,8 @@ object Aimed {
         private set
     var topics by mutableStateOf<List<Topic>>(emptyList())
         private set
-    /** The last reply the sheet showed for the aim, for the strip. */
-    var last by mutableStateOf("")
+    /** What the sheet last showed: a swipe up on the bar opens it when the bar is on ✳. In memory only. */
+    var lastShown: Aim? = null
     /** The sheet changed what was read: the home screen asks for the list again when it shows. */
     var stale = false
 
@@ -44,7 +44,6 @@ object Aimed {
     /** Aims the bar at [to] (null: ✳, a new chat). */
     fun set(to: Aim?) {
         if (to == aim) return
-        if (to?.id != aim?.id) last = ""
         aim = to
         store?.aim = Aiming.encode(to)
     }

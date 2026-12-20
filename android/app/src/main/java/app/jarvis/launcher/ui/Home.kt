@@ -58,13 +58,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import app.jarvis.launcher.Aimed
 import app.jarvis.launcher.BuildConfig
-import app.jarvis.launcher.core.Aiming
 import app.jarvis.launcher.Composer
 import app.jarvis.launcher.Entry
 import app.jarvis.launcher.FolderEntry
@@ -86,7 +80,7 @@ fun HomeScreen(model: HomeModel, composer: Composer, ui: LauncherUi, actions: La
     val density = LocalDensity.current
     val swipe = with(density) { 56.dp.toPx() }
     var dy by remember { mutableStateOf(0f) }
-    // The bar and its strip's height: the pages leave it free, the bar itself is drawn on top of everything.
+    // The bar's height: the pages leave it free, the bar itself is drawn on top of everything.
     var barArea by remember { mutableStateOf(0) }
     Box(Modifier.fillMaxSize()) {
         Column(
@@ -135,18 +129,6 @@ fun HomeScreen(model: HomeModel, composer: Composer, ui: LauncherUi, actions: La
                 .offset { IntOffset(0, -lift) }
                 .onSizeChanged { barArea = it.height },
         ) {
-            // The sheet put down: its strip, above the bar it is aimed with (docs/launcher.md, *The sheet*).
-            val aim = Aimed.aim
-            AnimatedVisibility(visible = aim != null && !ui.sheetShown, enter = fadeIn(), exit = shrinkVertically() + fadeOut()) {
-                // Held while it goes, so it leaves drawn as it was.
-                val shown = remember { mutableStateOf(aim) }
-                if (aim != null) shown.value = aim
-                shown.value?.let { a ->
-                    Box(Modifier.padding(bottom = GAP_DP.dp)) {
-                        Strip(a, Aimed.last, Aiming.unread(Aimed.refs, a), onOpen = actions::openSheet, onClose = { actions.aim(null) })
-                    }
-                }
-            }
             Box(Modifier.onGloballyPositioned { ui.barTop = it.positionInRoot().y }) {
                 Bar(composer, actions, focus = ui.focusBar, blur = ui.jarvisOpen || ui.drawerOpen, blurs = ui.blurBar)
             }

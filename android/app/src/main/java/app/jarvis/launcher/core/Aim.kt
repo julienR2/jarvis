@@ -8,7 +8,7 @@ import kotlin.math.roundToInt
 /**
  * What the bar is aimed at (docs/launcher.md, *The bar*): a chat, one of its
  * threads, or ＋ a new thread of it. No aim (null) is ✳, a new chat. The
- * sheet always shows the aim: open, or as the strip above the bar.
+ * sheet, when open, shows the aim; closed, the bar stays aimed.
  */
 data class Aim(
     /** The chat (top level). */
@@ -156,9 +156,6 @@ object Aiming {
 
     /** The icon's dot: a recent entry other than the aim has something unread. */
     fun news(refs: List<ChatRef>, aim: Aim?): Boolean = recent(refs).any { it.unread && !isAim(it, aim) }
-
-    /** The aim's own unread state, as the list last said (the strip's dot). */
-    fun unread(refs: List<ChatRef>, aim: Aim?): Boolean = aim != null && refs.any { it.id == aim.id && it.unread }
 
     /** `GET /api/sections`: the topics, in their own order. */
     fun topics(json: String): List<Topic> {

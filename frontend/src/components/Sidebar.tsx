@@ -101,31 +101,8 @@ export default function Sidebar({
   onSelect,
   width,
 }: Props) {
-  const conversations = useChatStore(
-    useShallow((s) => s.order.map((id) => s.conversations[id])),
-  )
-  const sections = useChatStore(useShallow((s) => s.sections))
   const createSection = useChatStore((s) => s.createSection)
-  const [collapsed, setCollapsed] = useState<string[]>(readCollapsed)
   const [creatingSection, setCreatingSection] = useState(false)
-  const [threadsOpen, setThreadsOpen] = useState<string[]>(() => readCollapsed(THREADS_OPEN_KEY))
-
-  useEffect(() => {
-    localStorage.setItem(COLLAPSE_KEY, JSON.stringify(collapsed))
-  }, [collapsed])
-  useEffect(() => {
-    localStorage.setItem(THREADS_OPEN_KEY, JSON.stringify(threadsOpen))
-  }, [threadsOpen])
-  const toggleThreads = useCallback(
-    (id: string) => setThreadsOpen((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id])),
-    [],
-  )
-
-  const toggleCollapsed = useCallback((id: string) => {
-    setCollapsed((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
-    )
-  }, [])
 
   const navigate = useNavigate()
   const location = useLocation()
@@ -150,27 +127,6 @@ export default function Sidebar({
       navigate(path)
     }
   }
-
-  // Sections in their own order, then the default group last — conversations
-  // inside each stay sorted by most recent activity (the store's list order).
-  // A conversation under another (a thread) is listed under it, not here.
-  const openThread = new URLSearchParams(location.search).get('thread')
-  const isOpen = (c: Conversation) => location.pathname === `/c/${c.id}` || openThread === c.id
-  const byId = new Map(conversations.filter(Boolean).map((c) => [c.id, c]))
-  const chats = conversations.filter((c) => c && !(c.parent_id && byId.has(c.parent_id)) && (!c.archived_at || isOpen(c)))
-  const groups: { id: string; section: Section | null; convs: Conversation[] }[] = [
-    ...sections.map((section) => ({
-      id: section.id,
-      section,
-      convs: chats.filter((c) => c.section_id === section.id),
-    })),
-    {
-      id: DEFAULT_ID,
-      section: null,
-      convs: chats.filter((c) => !c.section_id),
-    },
-  ]
-  const children = useNestedThreads(conversations, byId, isOpen, threadsOpen)
 
   return (
     <aside
@@ -225,33 +181,7 @@ export default function Sidebar({
           expanded group (see SectionGroup) so a run of collapsed headers reads as
           a compact list rather than a widely spaced one. */}
       <div className='flex-1 overflow-y-auto px-2 pb-2 flex flex-col'>
-        {chats.length === 0 && (
-          <div className='px-3 py-6 text-text-muted text-xs text-center'>
-            No conversations yet
-          </div>
-        )}
-
-        {groups.map((group, i) => (
-          <SectionGroup
-            key={group.id}
-            section={group.section}
-            convs={group.convs}
-            collapsed={collapsed.includes(group.id)}
-            onToggle={() => toggleCollapsed(group.id)}
-            canMoveUp={i > 0}
-            canMoveDown={!!group.section && i < sections.length - 1}
-            activePath={location.pathname}
-            activeThread={openThread}
-            onNav={handleNav}
-            onArchive={onArchive}
-            onRename={onRename}
-            onMove={onMove}
-            childrenOf={children}
-            threadsOpen={threadsOpen}
-            onToggleThreads={toggleThreads}
-          />
-        ))}
-
+        <ChatList onNav={handleNav} onArchive={onArchive} onRename={onRename} onMove={onMove} />
       </div>
 
       {/* Bottom nav: the Settings menu, plus the one-click toggles kept at hand. */}
@@ -296,6 +226,97 @@ export default function Sidebar({
 }
 
 /**
+ * The chats by topic — sections in their own order, then the default group
+ * last; inside each, most recent activity first (the store's list order) —
+ * each with its threads under it and its unread marks. The sidebar's list,
+ * and the list page of the launcher's sheet (ChatView, `?view=sheet`).
+ * `onNav` gets the address of what was tapped: `/c/<id>`,
+ * `/c/<chat>?thread=<id>`, or `/t/<topic>` — without `topicPages`, a topic's
+ * name folds it instead.
+ */
+export function ChatList({ onNav, onArchive, onRename, onMove, topicPages = true }: {
+  onNav: (path: string) => void
+  onArchive: (id: string) => void
+  onRename: (id: string, title: string) => void
+  onMove: (id: string, sectionId: string | null) => void
+  topicPages?: boolean
+}) {
+  const conversations = useChatStore(
+    useShallow((s) => s.order.map((id) => s.conversations[id])),
+  )
+  const sections = useChatStore(useShallow((s) => s.sections))
+  const [collapsed, setCollapsed] = useState<string[]>(readCollapsed)
+  const [threadsOpen, setThreadsOpen] = useState<string[]>(() => readCollapsed(THREADS_OPEN_KEY))
+
+  useEffect(() => {
+    localStorage.setItem(COLLAPSE_KEY, JSON.stringify(collapsed))
+  }, [collapsed])
+  useEffect(() => {
+    localStorage.setItem(THREADS_OPEN_KEY, JSON.stringify(threadsOpen))
+  }, [threadsOpen])
+  const toggleThreads = useCallback(
+    (id: string) => setThreadsOpen((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id])),
+    [],
+  )
+  const toggleCollapsed = useCallback((id: string) => {
+    setCollapsed((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    )
+  }, [])
+
+  const location = useLocation()
+  // A conversation under another (a thread) is listed under it, not here.
+  const openThread = new URLSearchParams(location.search).get('thread')
+  const isOpen = (c: Conversation) => location.pathname === `/c/${c.id}` || openThread === c.id
+  const byId = new Map(conversations.filter(Boolean).map((c) => [c.id, c]))
+  const chats = conversations.filter((c) => c && !(c.parent_id && byId.has(c.parent_id)) && (!c.archived_at || isOpen(c)))
+  const groups: { id: string; section: Section | null; convs: Conversation[] }[] = [
+    ...sections.map((section) => ({
+      id: section.id,
+      section,
+      convs: chats.filter((c) => c.section_id === section.id),
+    })),
+    {
+      id: DEFAULT_ID,
+      section: null,
+      convs: chats.filter((c) => !c.section_id),
+    },
+  ]
+  const children = useNestedThreads(conversations, byId, isOpen, threadsOpen)
+
+  return (
+    <>
+      {chats.length === 0 && (
+        <div className='px-3 py-6 text-text-muted text-xs text-center'>
+          No conversations yet
+        </div>
+      )}
+      {groups.map((group, i) => (
+        <SectionGroup
+          key={group.id}
+          section={group.section}
+          convs={group.convs}
+          collapsed={collapsed.includes(group.id)}
+          onToggle={() => toggleCollapsed(group.id)}
+          canMoveUp={i > 0}
+          canMoveDown={!!group.section && i < sections.length - 1}
+          activePath={location.pathname}
+          activeThread={openThread}
+          onNav={onNav}
+          onArchive={onArchive}
+          onRename={onRename}
+          onMove={onMove}
+          childrenOf={children}
+          threadsOpen={threadsOpen}
+          onToggleThreads={toggleThreads}
+          topicPages={topicPages}
+        />
+      ))}
+    </>
+  )
+}
+
+/**
  * One collapsible sidebar group. `section` is null for the default "Chats" group,
  * which can't be renamed, moved, or deleted — and has no page: a topic's name
  * opens its page, the chevron beside it folds the list.
@@ -316,6 +337,7 @@ function SectionGroup({
   childrenOf,
   threadsOpen,
   onToggleThreads,
+  topicPages,
 }: {
   section: Section | null
   convs: Conversation[]
@@ -334,6 +356,8 @@ function SectionGroup({
   childrenOf: Map<string, ChatThreads>
   threadsOpen: string[]
   onToggleThreads: (id: string) => void
+  /** A topic's name opens its page; false: it folds the list, like the chevron. */
+  topicPages: boolean
 }) {
   const renameSection = useChatStore((s) => s.renameSection)
   const deleteSection = useChatStore((s) => s.deleteSection)
@@ -386,8 +410,8 @@ function SectionGroup({
           <ChevronRight size={11} className={`transition-transform ${collapsed ? '' : 'rotate-90'}`} />
         </button>
         <button
-          onClick={section ? () => onNav(`/t/${section.id}`) : onToggle}
-          title={section ? 'Open the category' : undefined}
+          onClick={section && topicPages ? () => onNav(`/t/${section.id}`) : onToggle}
+          title={section && topicPages ? 'Open the category' : undefined}
           className={`flex-1 self-stretch flex items-center pl-1.5 pr-3 min-w-0 text-[11px] font-semibold uppercase tracking-wider transition-colors ${section && activePath === `/t/${section.id}` ? 'text-text-primary' : 'text-text-muted hover:text-text-secondary'}`}
         >
           <span className='truncate'>{section ? section.name : 'Chats'}</span>

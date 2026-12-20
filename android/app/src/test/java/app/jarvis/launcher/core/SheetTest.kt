@@ -23,7 +23,7 @@ class SheetTest {
     @Test fun `a short drag stays, past a quarter it changes`() {
         val half = Sheet.top(SheetState.Half, screen, fullTop) // 1000
         assertEquals(SheetState.Half, settle(SheetState.Half, half + 200))
-        assertEquals(SheetState.Strip, settle(SheetState.Half, half + 300))
+        assertEquals(SheetState.Down, settle(SheetState.Half, half + 300))
         assertEquals(SheetState.Half, settle(SheetState.Half, half - 200))
         assertEquals(SheetState.Full, settle(SheetState.Half, half - 300))
         assertEquals(SheetState.Full, settle(SheetState.Full, fullTop + 200))
@@ -32,17 +32,17 @@ class SheetTest {
 
     @Test fun `a flick moves one state, a long drag can skip one`() {
         assertEquals(SheetState.Full, settle(SheetState.Half, 990f, v = -3000f))
-        assertEquals(SheetState.Strip, settle(SheetState.Half, 1010f, v = 3000f))
+        assertEquals(SheetState.Down, settle(SheetState.Half, 1010f, v = 3000f))
         assertEquals(SheetState.Half, settle(SheetState.Full, 150f, v = 3000f))
-        assertEquals(SheetState.Strip, settle(SheetState.Full, 1800f))
-        // Nothing above full, nothing below the strip.
+        assertEquals(SheetState.Down, settle(SheetState.Full, 1800f))
+        // Nothing above full, nothing below down.
         assertEquals(SheetState.Full, settle(SheetState.Full, 90f, v = -3000f))
     }
 
     @Test fun `back steps down, then goes`() {
         assertEquals(SheetState.Half, Sheet.back(SheetState.Full))
-        assertEquals(SheetState.Strip, Sheet.back(SheetState.Half))
-        assertNull(Sheet.back(SheetState.Strip))
+        assertEquals(SheetState.Down, Sheet.back(SheetState.Half))
+        assertNull(Sheet.back(SheetState.Down))
     }
 
     @Test fun `the strip is swiped away by a third of the width or a flick`() {
@@ -73,15 +73,22 @@ class SheetTest {
 
     @Test fun `the panel stands on the bar`() {
         // Screen 2000, bar's top at 1700: the card ends at 1680.
-        fun t(s: SheetState) = Sheet.panelTop(s, screen, fullTop, bottom = 1680f, strip = 100f, minHalf = 300f)
+        fun t(s: SheetState) = Sheet.panelTop(s, screen, fullTop, bottom = 1680f, minHalf = 300f)
         assertEquals(fullTop, t(SheetState.Full))
         assertEquals(1000f, t(SheetState.Half))
-        assertEquals(1580f, t(SheetState.Strip))
+        // Closed: no height, on the bar.
+        assertEquals(1680f, t(SheetState.Down))
         // A bar high up (the keyboard): half keeps some room.
-        assertEquals(900f, Sheet.panelTop(SheetState.Half, screen, fullTop, 1200f, 100f, 300f))
+        assertEquals(900f, Sheet.panelTop(SheetState.Half, screen, fullTop, 1200f, 300f))
         val tops = SheetState.entries.map(::t)
-        assertEquals(SheetState.Strip, Sheet.settleAmong(SheetState.Half, 1200f, 0f, tops))
+        // Dragged down from half: closed.
+        assertEquals(SheetState.Down, Sheet.settleAmong(SheetState.Half, 1200f, 0f, tops))
         assertEquals(SheetState.Half, Sheet.settleAmong(SheetState.Half, 1100f, 0f, tops))
         assertEquals(SheetState.Full, Sheet.settleAmong(SheetState.Half, 990f, -3000f, tops))
+        // Swiped up from the bar while closed: half, or full with a long drag or past half.
+        assertEquals(SheetState.Half, Sheet.settleAmong(SheetState.Down, 1400f, 0f, tops))
+        assertEquals(SheetState.Down, Sheet.settleAmong(SheetState.Down, 1600f, 0f, tops))
+        assertEquals(SheetState.Half, Sheet.settleAmong(SheetState.Down, 1600f, -3000f, tops))
+        assertEquals(SheetState.Full, Sheet.settleAmong(SheetState.Down, 300f, 0f, tops))
     }
 }

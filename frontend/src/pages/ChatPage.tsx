@@ -24,6 +24,7 @@ import { useGlobalEvents } from '../hooks/useGlobalEvents'
 import { loadModelCatalogue } from '../components/ModelSelector'
 import { useKeyboardShortcuts } from '../hooks/useKeyboardShortcuts'
 import { useSwipeToOpen } from '../hooks/useSwipeToOpen'
+import { useLauncherSheet } from '../hooks/useLauncherSheet'
 
 // /c/:id — the address other apps open. A chat the server says does not exist
 // (deleted, or a mistyped link) gets a page saying so instead of the skeleton.
@@ -81,6 +82,8 @@ export default function ChatPage() {
   useGlobalEvents()
 
   const isDesktop = useIsDesktop()
+  // The launcher's sheet has no sidebar: its list of chats is a page of its own (ChatView).
+  const sheetView = useLauncherSheet()
   const [sidebarWidth, setSidebarWidth] = useState(readSidebarWidth)
   const sidebarDragFrom = useRef(sidebarWidth)
 
@@ -99,6 +102,7 @@ export default function ChatPage() {
     onClose: () => setSidebarOpen(false),
     isOpen: sidebarOpen,
     sidebarWidth: SIDEBAR_DEFAULT_W,
+    enabled: !sheetView,
   })
 
   const locationRef = useRef(location.pathname)
@@ -156,36 +160,38 @@ export default function ChatPage() {
     <div
       ref={containerRef}
       className='flex bg-bg app-shell'
-      {...swipeHandlers}
+      {...(sheetView ? {} : swipeHandlers)}
     >
-      {/* Overlay — always mounted; React controls it at rest, hook drives it during swipe */}
-      <div
-        ref={overlayRef}
-        className='md:hidden fixed inset-0 bg-black z-30 backdrop-blur-sm transition-opacity duration-200'
-        style={{ opacity: sidebarOpen ? 0.6 : 0, pointerEvents: sidebarOpen ? 'auto' : 'none' }}
-        onClick={() => setSidebarOpen(false)}
-      />
-
-      {/* Sidebar — ref lets the hook drive transform directly, no re-renders during drag */}
-      <div
-        ref={sidebarRef}
-        className={`fixed md:relative z-40 h-full will-change-transform transition-transform duration-200 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}`}
-      >
-        <Sidebar
-          onNew={newConversation}
-          onArchive={async (id) => {
-            const onCurrent = locationRef.current === `/c/${id}`
-            await useChatStore.getState().setArchived(id, true)
-            if (onCurrent) navigate('/', { replace: true })
-          }}
-          onRename={(id, title) => useChatStore.getState().patchConversation(id, { title })}
-          onMove={(id, sectionId) =>
-            useChatStore.getState().patchConversation(id, { section_id: sectionId })
-          }
-          onSelect={() => setSidebarOpen(false)}
-          width={isDesktop ? sidebarWidth : undefined}
+      {!sheetView && <>
+        {/* Overlay — always mounted; React controls it at rest, hook drives it during swipe */}
+        <div
+          ref={overlayRef}
+          className='md:hidden fixed inset-0 bg-black z-30 backdrop-blur-sm transition-opacity duration-200'
+          style={{ opacity: sidebarOpen ? 0.6 : 0, pointerEvents: sidebarOpen ? 'auto' : 'none' }}
+          onClick={() => setSidebarOpen(false)}
         />
-      </div>
+
+        {/* Sidebar — ref lets the hook drive transform directly, no re-renders during drag */}
+        <div
+          ref={sidebarRef}
+          className={`fixed md:relative z-40 h-full will-change-transform transition-transform duration-200 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}`}
+        >
+          <Sidebar
+            onNew={newConversation}
+            onArchive={async (id) => {
+              const onCurrent = locationRef.current === `/c/${id}`
+              await useChatStore.getState().setArchived(id, true)
+              if (onCurrent) navigate('/', { replace: true })
+            }}
+            onRename={(id, title) => useChatStore.getState().patchConversation(id, { title })}
+            onMove={(id, sectionId) =>
+              useChatStore.getState().patchConversation(id, { section_id: sectionId })
+            }
+            onSelect={() => setSidebarOpen(false)}
+            width={isDesktop ? sidebarWidth : undefined}
+          />
+        </div>
+      </>}
 
       {isDesktop && (
         <ResizeHandle

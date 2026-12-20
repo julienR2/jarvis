@@ -85,11 +85,20 @@ class SheetUi {
     /** The strip is on screen (the frame has gone down). */
     var stripShown by mutableStateOf(false)
     var info by mutableStateOf<SheetInfo?>(null)
+    /**
+     * The launcher's card, moved by a swipe on the bar (docs/launcher.md,
+     * *The sheet*): while [held] it follows the finger and nothing else moves
+     * it. [drag] is the card's own drag, there while the card is on screen;
+     * what the bar dragged before that waits in [pending].
+     */
+    var held by mutableStateOf(false)
+    var drag: PanelFrame.Listener? = null
+    var pending = 0f
 
     fun go(s: SheetState) {
         state = s
         closing = false
-        if (s != SheetState.Strip) stripShown = false
+        if (s != SheetState.Down) stripShown = false
         moves++
     }
 }
@@ -147,9 +156,9 @@ fun SheetScreen(ui: SheetUi, screenPx: Float, actions: SheetActions) {
         }
         val s = ui.state
         // Going up, the page is fitted first: the room it gets is already there.
-        if (s != SheetState.Strip && contentFor(s) > content) content = contentFor(s)
+        if (s != SheetState.Down && contentFor(s) > content) content = contentFor(s)
         top.animateTo(topOf(s), spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow))
-        if (s != SheetState.Strip) content = contentFor(s)
+        if (s != SheetState.Down) content = contentFor(s)
         actions.settled(s)
     }
 
@@ -167,7 +176,7 @@ fun SheetScreen(ui: SheetUi, screenPx: Float, actions: SheetActions) {
                 Modifier
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = dim))
-                    .pointerInput(Unit) { detectTapGestures { if (!ui.closing) actions.move(SheetState.Strip) } },
+                    .pointerInput(Unit) { detectTapGestures { if (!ui.closing) actions.move(SheetState.Down) } },
             )
         }
 

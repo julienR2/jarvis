@@ -65,7 +65,11 @@ class LauncherActivity : ComponentActivity(), WebHost.Host, LauncherActions, She
     /** The sheet over the home screen, under the bar (docs/launcher.md, *The sheet*). */
     private val sheet = SheetUi()
     private var sheetContainer: FrameLayout? = null
-    /** The chat the sheet was asked for: what the page says is taken only once it shows it. */
+    /**
+     * The chat the sheet was asked for: until the page shows it, what the page
+     * says is ignored (it may still be the last chat's). Once it has, null:
+     * a chat the page goes to by itself (its list of chats) is taken too.
+     */
     private var expected: String? = null
     /** History position when the overlay was opened: back walks the page's history down to it, then closes. */
     private var openedAt = 0
@@ -177,8 +181,8 @@ class LauncherActivity : ComponentActivity(), WebHost.Host, LauncherActions, She
             ui.drag.cancel()
             ui.blurBar++
             if (ui.jarvisOpen) closeJarvis()
-            // The sheet goes down to its strip; the bar stays aimed.
-            if (ui.sheetShown && !sheet.closing) move(SheetState.Strip)
+            // The card closes; the bar stays aimed.
+            if (ui.sheetShown && !sheet.closing) move(SheetState.Down)
         }
     }
 
@@ -228,7 +232,7 @@ class LauncherActivity : ComponentActivity(), WebHost.Host, LauncherActions, She
     private fun showJarvis(path: String) {
         val base = model.instance ?: run { ui.setup = true; return }
         WebHost.prepare(this, base)
-        // Full Jarvis over the sheet: the sheet steps down to its strip.
+        // Full Jarvis over the sheet: the card closes.
         ui.sheetShown = false
         container?.let { WebHost.attach(it, this, shown = true) }
         val before = WebHost.historyIndex()
@@ -308,7 +312,7 @@ class LauncherActivity : ComponentActivity(), WebHost.Host, LauncherActions, She
         if (!ui.sheetShown) return done(Aimed.aim?.destination ?: Destination.NewChat)
         shown { info ->
             follow(info)
-            done(info?.takeIf { it.chat == expected }?.destination ?: Aimed.aim?.destination ?: Destination.NewChat)
+            done(info?.takeIf { expected == null }?.destination ?: Aimed.aim?.destination ?: Destination.NewChat)
         }
     }
 
@@ -330,7 +334,7 @@ class LauncherActivity : ComponentActivity(), WebHost.Host, LauncherActions, She
 
     // ── The sheet ────────────────────────────────────────────────────────────
 
-    /** The strip tapped, or a message sent: the sheet comes up on what the bar is aimed at, at half. */
+    /** A message sent, an app or a chat opened: the sheet comes up on what the bar is aimed at, at half. */
     override fun openSheet() {
         val aim = Aimed.aim ?: return
         val base = model.instance ?: run { ui.setup = true; return }
@@ -349,25 +353,62 @@ class LauncherActivity : ComponentActivity(), WebHost.Host, LauncherActions, She
     }
 
     override fun move(to: SheetState) {
-        if (to != SheetState.Strip) sheetContainer?.let { WebHost.attach(it, this, shown = true) }
+        if (to != SheetState.Down) sheetContainer?.let { WebHost.attach(it, this, shown = true) }
         sheet.go(to)
     }
 
     override fun settled(state: SheetState) {
-        if (state != SheetState.Strip) return readShown()
-        // Down to the strip: the home screen draws it above the bar, from what the page last said.
+        if (state != SheetState.Down) return readShown()
+        // Closed: the bar stays aimed at what it showed last.
         shown(::follow)
         down()
     }
 
-    /** The launcher's sheet is never aside: the home screen around the strip is live. */
+    /** The launcher's card is never aside: it is open or closed. */
     override fun aside() = Unit
+
+    /**
+     * A swipe on the bar (docs/launcher.md, *The sheet*): the card follows it.
+     * Closed, only up opens it — on the aim, or with ✳ on what it last
+     * showed, or nothing when it has shown nothing yet.
+     */
+    override fun cardStart(up: Boolean): Boolean {
+        if (ui.jarvisOpen || model.instance == null) return false
+        if (ui.sheetShown) {
+            if (sheet.closing) return false
+            sheet.held = true
+            return true
+        }
+        if (!up) return false
+        val aim = Aimed.aim ?: Aimed.lastShown ?: return false
+        WebHost.prepare(this, model.instance ?: return false)
+        Aimed.set(aim)
+        show(aim.chat, aim.tab)
+        sheet.pending = 0f
+        sheet.held = true
+        sheet.go(SheetState.Down)
+        ui.sheetShown = true
+        return true
+    }
+
+    override fun cardDrag(dy: Float) {
+        if (!sheet.held) return
+        sheet.drag?.drag(dy) ?: run { sheet.pending += dy }
+    }
+
+    override fun cardRelease(velocity: Float) {
+        if (!sheet.held) return
+        val drag = sheet.drag
+        // Let go before the card was even drawn: a flick up opens it at half.
+        if (drag != null) drag.release(velocity) else move(if (sheet.pending < 0 || velocity < 0) SheetState.Half else SheetState.Down)
+        sheet.held = false
+    }
 
     override fun close() {
         if (!sheet.closing) sheet.closing = true
     }
 
-    /** ✕ = done: the bar goes back to ✳. */
+    /** ✳ picked while it is up: the card closes and the bar goes back to ✳. */
     override fun closed() {
         Aimed.set(null)
         down()
@@ -392,10 +433,13 @@ class LauncherActivity : ComponentActivity(), WebHost.Host, LauncherActions, She
 
     /** What the sheet shows is what the bar is aimed at: the chat, the thread whose tab is shown, ＋, the app. */
     private fun follow(info: SheetInfo?) {
-        if (info == null || info.chat != expected) return
+        if (info == null) return
+        if (expected != null && info.chat != expected) return
+        expected = null
         sheet.info = info
-        Aimed.set(Aiming.fromSheet(info))
-        Aimed.last = info.last
+        val aim = Aiming.fromSheet(info)
+        Aimed.set(aim)
+        Aimed.lastShown = aim
     }
 
     /** A touch let go on the sheet: the page may show another tab — the aim follows. Once per touch. */

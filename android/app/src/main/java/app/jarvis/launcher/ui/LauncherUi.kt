@@ -97,7 +97,7 @@ class LauncherUi {
     var focusBar by mutableIntStateOf(0)
     /** Bumped to let go of the bar's field (home pressed). */
     var blurBar by mutableIntStateOf(0)
-    /** The sheet is up (half or full) over the home screen; down, the strip shows instead. */
+    /** The sheet is up (half or full) over the home screen, or being swiped up from the bar. */
     var sheetShown by mutableStateOf(false)
     /** The bar's top, in px from the top of the screen: the sheet stands on it. */
     var barTop by mutableFloatStateOf(0f)
@@ -118,7 +118,7 @@ interface LauncherActions : BarActions {
     override fun openJarvis()
     /** Puts [text] in the bar and focuses it. */
     fun ask(text: String)
-    /** The strip tapped: the sheet on what the bar is aimed at. */
+    /** The sheet on what the bar is aimed at, at half. */
     fun openSheet()
     fun expandShade()
     fun closeJarvis()

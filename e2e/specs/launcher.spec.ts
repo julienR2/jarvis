@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { dirname, join } from 'path'
 import { test, expect, signIn } from '../helpers'
 
+const FIRST_APP = '00000000-0000-4000-8000-000000000004'
 const SECOND_APP = '00000000-0000-4000-8000-000000000008'
 
 /**
@@ -41,7 +42,7 @@ test.describe('launcher', () => {
   })
 
   test.describe('in the launcher', () => {
-    test.use({ userAgent: 'Mozilla/5.0 (Linux; Android 15) Chrome/131.0 Mobile JarvisLauncher/1.0', viewport: { width: 390, height: 844 } })
+    test.use({ userAgent: 'Mozilla/5.0 (Linux; Android 15) Chrome/131.0 Mobile JarvisLauncher/1.0', viewport: { width: 390, height: 844 }, hasTouch: true })
 
     test('the sheet: the chat page with its tabs and no composer, telling the launcher what it shows', async ({ page }) => {
       await signIn(page)
@@ -54,8 +55,8 @@ test.describe('launcher', () => {
       await expect(strip).toBeVisible()
       await expect(page).not.toHaveURL(/tab=/)
       await expect(page).toHaveURL(/view=sheet/)
-      // No sidebar toggle: the strip starts with the chat's tab.
-      await expect(strip.locator('button').first()).not.toHaveAttribute('class', /md:hidden/)
+      // No sidebar toggle: the strip starts with the list of chats' button.
+      await expect(strip.locator('button').first()).toHaveAttribute('data-testid', 'sheet-list-button')
       await expect(composer).toHaveCount(0)
       await expect.poll(shown).toMatchObject({ chat: SECOND_APP, tab: 'chat', target: SECOND_APP })
 
@@ -69,6 +70,49 @@ test.describe('launcher', () => {
       await expect(page.getByTestId('thread-panel')).toBeVisible()
       await expect(page.getByPlaceholder('Write in the side chat…')).toHaveCount(0)
       await expect.poll(shown).toMatchObject({ tab: 'thread:new', newThread: true })
+    })
+
+    test('the sheet: its tabs are pages, swiped through; before the first, the list of chats', async ({ page }) => {
+      await signIn(page)
+      const list = page.getByTestId('sheet-chat-list')
+      const shown = () => page.evaluate(() => (window as { jarvisSheet?: { chat: string; tab: string } }).jarvisSheet)
+      // A finger dragged across the page, as the WebView hands it touches —
+      // once the last page has slid in.
+      const swipe = async (from: number, to: number) => { await page.waitForTimeout(300); await page.evaluate(([from, to]) => {
+        const target = document.elementFromPoint(from, 500)!
+        const at = (x: number) => [new Touch({ identifier: 1, target, clientX: x, clientY: 500 })]
+        const fire = (type: string, x: number) => target.dispatchEvent(new TouchEvent(type, {
+          bubbles: true, cancelable: true, touches: type === 'touchend' ? [] : at(x), changedTouches: at(x),
+        }))
+        fire('touchstart', from)
+        for (let i = 1; i <= 8; i++) fire('touchmove', from + ((to - from) * i) / 8)
+        fire('touchend', to)
+      }, [from, to]) }
+
+      await page.goto(`c/${SECOND_APP}?view=sheet&tab=chat`)
+      await expect.poll(shown).toMatchObject({ chat: SECOND_APP, tab: 'chat' })
+      // Left: the next tab, the app.
+      await swipe(320, 60)
+      await expect.poll(shown).toMatchObject({ tab: 'app' })
+      // Right twice: the chat, then the list before it.
+      await swipe(60, 320)
+      await expect.poll(shown).toMatchObject({ tab: 'chat' })
+      await swipe(60, 320)
+      await expect(list).toBeVisible()
+      // Nothing before the list: it stays.
+      await swipe(60, 320)
+      await expect(list).toBeVisible()
+      // Its button toggles it too.
+      await page.getByTestId('sheet-list-button').click()
+      await expect(list).toBeHidden()
+      await page.getByTestId('sheet-list-button').click()
+      await expect(list).toBeVisible()
+
+      // A chat picked in it: shown in the sheet, which tells the launcher.
+      await list.getByText('◫ Fixture app', { exact: true }).click()
+      await expect(list).toBeHidden()
+      await expect(page).toHaveURL(new RegExp(`/c/${FIRST_APP}\\?view=sheet`))
+      await expect.poll(shown).toMatchObject({ chat: FIRST_APP })
     })
   })
 

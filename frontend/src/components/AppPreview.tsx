@@ -197,6 +197,8 @@ export default function AppPreview({
           sandbox='allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads'
           className='flex-1 w-full border-0'
           title='App preview'
+          // In the launcher's sheet an app scrolls at half too (android ui/PanelFrame).
+          data-sheet-own=''
         />
       ) : (
         // No frame at all while the token is on its way: an empty src would
