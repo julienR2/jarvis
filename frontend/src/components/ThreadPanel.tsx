@@ -7,6 +7,7 @@ import ChatInput from './ChatInput'
 import { settleUploads, spoken } from '../lib/drafts'
 import ChatView from './ChatView'
 import { DEFAULT_EFFORT, useModelCatalogue } from './ModelSelector'
+import { useLauncherSheet } from '../hooks/useLauncherSheet'
 import type { Recording } from '../lib/dictation'
 
 export type ThreadPanelState =
@@ -55,6 +56,7 @@ function NewThread({ parentId, quote, text: initialText, onOpened }: { parentId:
   const model = picked.model ?? parent?.model ?? fallback
   const effort = picked.effort ?? parent?.effort ?? DEFAULT_EFFORT
   const [sending, setSending] = useState(false)
+  const sheetView = useLauncherSheet()
   const [error, setError] = useState('')
 
   async function send(text: string, attachments: Attachment[]) {
@@ -89,7 +91,8 @@ function NewThread({ parentId, quote, text: initialText, onOpened }: { parentId:
           {error && <p className='mt-3 text-[12px] text-danger' role='alert'>{error}</p>}
         </div>
       </div>
-      <ChatInput
+      {/* None in the launcher's sheet: its native bar starts the thread. */}
+      {!sheetView && <ChatInput
         onSend={send}
         onSendAudio={async (recording, { text, files }) => {
           const [{ transcript }, attachments] = await Promise.all([api.transcribeAudio(recording), settleUploads(files)])
@@ -106,7 +109,7 @@ function NewThread({ parentId, quote, text: initialText, onOpened }: { parentId:
         onCreateRoutine={async (r) => { await createRoutine(r, { chatId: parentId, model, effort }) }}
         onModelChange={(m) => setPicked((p) => ({ ...p, model: m }))}
         onEffortChange={(e) => setPicked((p) => ({ ...p, effort: e }))}
-      />
+      />}
     </>
   )
 }

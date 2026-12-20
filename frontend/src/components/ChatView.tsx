@@ -32,6 +32,7 @@ import { useChatTabs, useTabsStore } from '../stores/tabsStore'
 import { PanelOpenerContext, usePanelOpener } from '../lib/panelOpener'
 import ResizeHandle from './ResizeHandle'
 import { useIsDesktop } from '../hooks/useIsDesktop'
+import { useLauncherSheet } from '../hooks/useLauncherSheet'
 import { SidebarToggle } from './ContentLayout'
 import RunsPill from './RunsPill'
 import RunBlock from './RunBlock'
@@ -319,11 +320,18 @@ export default function ChatView({
   // Launcher's "Open app" and "Open its chat" (docs/launcher.md). Dropped from
   // the address once taken; nothing in Jarvis links here.
   const viewParam = embedded ? null : searchParams.get('view')
+  // `?view=sheet`: the launcher's sheet — the chat page in a native frame
+  // (hooks/useLauncherSheet). Read by the threads inside it too, so not gated
+  // on `embedded`. It stays in the address; `&tab=app|chat` opens it on that
+  // pane, once, like `?view=app|chat`.
+  const sheetView = useLauncherSheet()
+  const paneParam = viewParam === 'app' || viewParam === 'chat' ? viewParam
+    : sheetView && !embedded ? searchParams.get('tab') : null
   useEffect(() => {
-    if (viewParam !== 'app' && viewParam !== 'chat') return
-    setPane({ id: conversationId, view: viewParam })
-    setSearchParams((p) => { p.delete('view'); return p }, { replace: true })
-  }, [viewParam, conversationId])
+    if (paneParam !== 'app' && paneParam !== 'chat') return
+    setPane({ id: conversationId, view: paneParam })
+    setSearchParams((p) => { p.delete(sheetView ? 'tab' : 'view'); return p }, { replace: true })
+  }, [paneParam, conversationId])
   // `?view=launcher`: the launcher's app view (docs/launcher.md, step 2) — the
   // app full screen, the chat and its threads in a sheet that the chat button
   // in its corner opens. Only inside the launcher, on a phone; it stays in the
@@ -1317,11 +1325,42 @@ export default function ChatView({
       ) : <>{tabActions(sideActive)}{titleActions}{showChatButton}</>}
     />
   ) : null
+  // The sheet tells the launcher what it shows, read when it needs it: where
+  // its bar sends (the thread whose tab is shown, else the chat) and its strip
+  // line (the chat, the thread, the last reply, a dot when unread).
+  const sheetShown = chatShown ? mainActive : sideActive
+  const sheetThread = sheetShown.startsWith('thread:') && sheetShown !== 'thread:new' ? sheetShown.slice('thread:'.length) : null
+  const sheetTarget = sheetThread ?? conversationId
+  const sheetLast = useChatStore((s) => {
+    if (!sheetView || embedded || !sheetTarget) return ''
+    const list = s.messages[sheetTarget] ?? []
+    for (let i = list.length - 1; i >= 0; i--) {
+      if (list[i].role === 'assistant' && !list[i].type && list[i].content.trim()) return list[i].content
+    }
+    return ''
+  })
+  const sheetUnread = (conv?.unread_count ?? 0) > 0 || threadNews.length > 0
+  useEffect(() => {
+    if (!sheetView || embedded || !conversationId) return
+    const w = window as { jarvisSheet?: unknown }
+    w.jarvisSheet = {
+      chat: conversationId,
+      title: conv?.title ?? '',
+      tab: sheetShown,
+      thread: sheetThread,
+      threadTitle: sheetThread ? threadTabs.find((t) => t.key === sheetShown)?.title ?? '' : null,
+      newThread: sheetShown === 'thread:new',
+      target: sheetTarget,
+      last: sheetLast.replace(/\s+/g, ' ').slice(0, 200),
+      unread: sheetUnread,
+    }
+    return () => { delete w.jarvisSheet }
+  })
   const phoneStrip = !embedded && !isDesktop && conversationId ? (
     <TabStrip
       label='Chat tabs'
       testId='phone-strip'
-      leading={<SidebarToggle />}
+      leading={sheetView ? undefined : <SidebarToggle />}
       items={[...items(['chat', ...mainKeys]), ...(sideKeys.length ? ['divider' as const] : []), ...items(sideKeys)] as StripEntry[]}
       active={chatShown ? mainActive : sideActive}
       onSelect={(key) => pickTab(key)}
@@ -1643,8 +1682,8 @@ export default function ChatView({
             </div>
           )}
 
-          {/* Input */}
-          <ChatInput
+          {/* Input — none in the launcher's sheet: its native bar is the composer */}
+          {!sheetView && <ChatInput
             // One per chat: what is recording or half-picked in one never
             // carries into the next. The draft itself lives in lib/drafts.
             key={conversationId}
@@ -1678,7 +1717,7 @@ export default function ChatView({
                 }
               : undefined}
             routineKind={routineAsked}
-          />
+          />}
             </>}
           />
         </div>

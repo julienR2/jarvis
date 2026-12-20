@@ -27,6 +27,7 @@ android {
         targetSdk = 35
         versionCode = versionCodeProp
         versionName = versionNameProp
+        manifestPlaceholders["sheetExported"] = "false"
     }
 
     signingConfigs {
@@ -42,6 +43,10 @@ android {
     }
 
     buildTypes {
+        // The sheet can be opened with `am start` on a test build (android/AGENT.md).
+        debug {
+            manifestPlaceholders["sheetExported"] = "true"
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true

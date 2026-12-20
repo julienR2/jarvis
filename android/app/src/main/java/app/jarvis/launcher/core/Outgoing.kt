@@ -3,6 +3,16 @@ package app.jarvis.launcher.core
 import org.json.JSONArray
 import org.json.JSONObject
 
+/** Where the bar sends. */
+sealed interface Destination {
+    /** ✳: a new chat, created first. */
+    data object NewChat : Destination
+    /** A chat or a thread (a thread is a conversation of its own). */
+    data class Chat(val id: String) : Destination
+    /** ＋ in the sheet: a new thread of [parent], made by this first message. */
+    data class NewThread(val parent: String) : Destination
+}
+
 /** The pure part of the home bar's sending: what goes in the requests, and what comes back. */
 object Outgoing {
     /** A transcript lands after what is typed, on its own line, as in Jarvis's composer. */

@@ -110,6 +110,47 @@ test.describe('launcher', () => {
       await expect(page).not.toHaveURL(/sheet=/)
       await expect(button).toBeVisible()
     })
+
+    test('the sheet: the chat page with its tabs and no composer, telling the launcher what it shows', async ({ page }) => {
+      await signIn(page)
+      const strip = page.getByTestId('phone-strip')
+      const composer = page.getByPlaceholder('How can I help you today?')
+      const app = page.locator('iframe[title="App preview"]')
+      const shown = () => page.evaluate(() => (window as { jarvisSheet?: { chat: string; tab: string; target: string } }).jarvisSheet)
+
+      await page.goto(`c/${SECOND_APP}?view=sheet&tab=chat`)
+      await expect(strip).toBeVisible()
+      await expect(page).not.toHaveURL(/tab=/)
+      await expect(page).toHaveURL(/view=sheet/)
+      // No sidebar toggle: the strip starts with the chat's tab.
+      await expect(strip.locator('button').first()).not.toHaveAttribute('class', /md:hidden/)
+      await expect(composer).toHaveCount(0)
+      await expect.poll(shown).toMatchObject({ chat: SECOND_APP, tab: 'chat', target: SECOND_APP })
+
+      // The app is a tab like the others.
+      await page.goto(`c/${SECOND_APP}?view=sheet&tab=app`)
+      await expect(app).toBeVisible()
+      await expect.poll(shown).toMatchObject({ tab: 'app', target: SECOND_APP })
+
+      // ＋: a new thread, its composer hidden too.
+      await page.getByTestId('phone-strip-new-thread').click()
+      await expect(page.getByTestId('thread-panel')).toBeVisible()
+      await expect(page.getByPlaceholder('Write in the side chat…')).toHaveCount(0)
+      await expect.poll(shown).toMatchObject({ tab: 'thread:new', newThread: true })
+    })
+  })
+
+  test('?view=sheet is the plain chat page outside the launcher', async ({ page }) => {
+    await signIn(page)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto(`c/${SECOND_APP}?view=sheet&tab=chat`)
+    const strip = page.getByTestId('phone-strip')
+    await expect(strip).toBeVisible()
+    // The sidebar toggle leads the strip, as on any phone.
+    await expect(strip.locator('button').first()).toHaveAttribute('class', /md:hidden/)
+    await strip.getByRole('tab', { name: /Second app/ }).click()
+    await expect(page.getByPlaceholder('How can I help you today?')).toBeVisible()
+    expect(await page.evaluate(() => 'jarvisSheet' in window)).toBe(false)
   })
 
   test('bug reports and health lines from the phone: the owner only, kept beside the APK', async ({ request }) => {

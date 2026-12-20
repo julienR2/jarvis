@@ -55,6 +55,10 @@ matters is reaching a chat or a thread fast and talking to it, not pages.
 | Content | The chat page in the launcher's WebView, in a compact mode (`?view=sheet`): its tabs — the chat, each thread, the app, documents, ＋ for a new thread — and the tab shown. **No web composer**: the native bar is the composer, also in full screen |
 | Native vs web | The frame, its drag and snapping, the bar and the motion are native (Compose); the content stays the web page. The WebView keeps its size and slides; it is never resized during a drag. No native rewrite of the chat unless living with it says so |
 | Jarvis apps | A Jarvis app's tile opens **the sheet on the app's tab** (drag up for full screen), replacing the app view of 12 Dec. *Open its chat* = the chat tab, *New thread…* = ＋ |
+| Built (`sheet-screen`, 20 Dec) | `SheetActivity`: translucent, its own task (`.sheet` affinity, `singleTask`, out of Recents), opened by `SheetActivity.open(context, chat, tab)` — `tab`: null (what the chat was last left on), `chat`, `app`, `new` (＋), `thread:<id>` — which loads `/c/<id>?view=sheet[&tab=…\|&thread=…]` in the warm WebView. The frame (handle, ✕) is Compose; drag on the handle, snap with a spring (past a quarter of the way or a flick; a long drag can skip a state); the WebView is fitted to what shows once the sheet rests, never while it moves. A tap on the dimmed screen = strip. The bar's send (✳) now opens the new chat in the sheet. Pure logic in `core/Sheet.kt` |
+| The strip and the home screen (decided while building) | Android doesn't pass a touch through a see-through screen to another task's window, so the home screen around the strip can't stay live. **A tap beside the strip puts the sheet aside** (`moveTaskToBack`, kept as it was; the next open brings it back). The strip sits at the screen's bottom, over the dock, until `bar-target` puts the bar in the sheet's screen |
+| The page's side (`?view=sheet`) | Inside the launcher only (`IN_LAUNCHER`, phone width): the phone's tab strip without the sidebar toggle, the tab's content, **no composer** — not the chat's, not a thread's, not ＋'s first message. `&tab=app\|chat` opens on that pane once. It publishes `window.jarvisSheet` = `{ chat, title, tab, thread, threadTitle, newThread, target, last, unread }`, read by the activity (`SheetActivity.shown`, `core/SheetInfo`) for the strip and for where the bar sends: `SheetInfo.destination` → `Composer.send(…, to)` posts to the thread or chat shown, or makes a new thread (`POST /api/conversations/:id/threads`) when ＋ is shown |
+| Until `bar-target` | The sheet has no composer at all: replying from it waits for the native bar to move into the sheet's screen (`Composer.send(to = info.destination)`) |
 
 ### Home
 
@@ -80,7 +84,7 @@ would be a second, strict way to build things beside HTML apps.
 
 ### Order (Dev board tickets)
 
-1. `sheet-screen` — the sheet as its own screen.
+1. `sheet-screen` — the sheet as its own screen. **Built 20 Dec** (see *The sheet*).
 2. `bar-target` — the bar's target, the recent stack, the gestures.
 3. `app-in-sheet` — Jarvis app tiles open in the sheet.
 4. `bar-widget` — the parallel test on the phone's own launcher.

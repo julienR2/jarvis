@@ -254,9 +254,10 @@ class LauncherActivity : ComponentActivity(), WebHost.Host, LauncherActions {
         }
     }
 
+    /** Sent: the new chat opens in the sheet, over the home screen (docs/launcher.md, *The bar*). */
     private fun sent(id: String) {
         ui.blurBar++
-        showJarvis("/c/$id")
+        SheetActivity.open(this, id)
         model.refreshJarvis(force = true)
     }
 

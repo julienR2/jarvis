@@ -82,6 +82,22 @@
             </intent-filter>
         </activity>
 
+        <!--
+          The sheet: one chat over whatever is behind (docs/launcher.md, "The
+          sheet"). A screen of its own, see-through, so the launcher's bar and a
+          widget on another launcher open the same thing. Not exported (debug
+          builds: yes, to open it with `am start` when testing).
+        -->
+        <activity
+            android:name=".SheetActivity"
+            android:exported="${sheetExported}"
+            android:theme="@style/Theme.Jarvis.Sheet"
+            android:taskAffinity="${applicationId}.sheet"
+            android:launchMode="singleTask"
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density"
+            android:windowSoftInputMode="adjustNothing" />
+
         <!-- A bug report: the screenshot with marks drawn on it and a comment, sent to the instance. Its own task, so sending returns to the app it was taken in. -->
         <activity
             android:name=".report.ReportActivity"

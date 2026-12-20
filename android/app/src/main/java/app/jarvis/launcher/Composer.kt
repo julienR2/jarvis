@@ -10,6 +10,7 @@ import android.provider.OpenableColumns
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.jarvis.launcher.core.Destination
 import app.jarvis.launcher.core.Outgoing
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -82,12 +83,17 @@ class Composer(context: Context, private val scope: CoroutineScope, private val 
         data object Transcription : Failure
     }
 
-    fun send(onSent: (String) -> Unit, onFailed: (Failure) -> Unit) {
+    /**
+     * Sends what is in the bar to [to] — a new chat (the bar's ✳), a chat or
+     * thread, or a new thread of a chat (what the sheet shows, [SheetInfo.destination]) —
+     * and hands the conversation it went to to [onSent].
+     */
+    fun send(onSent: (String) -> Unit, onFailed: (Failure) -> Unit, to: Destination = Destination.NewChat) {
         if (!canSend) return
         val api = api() ?: return onFailed(Failure.SignedOut)
         sending = true
         scope.launch {
-            val out = deliver(api, text, files)
+            val out = deliver(api, text, files, to)
             sending = false
             out.fold(
                 onSuccess = { id ->
@@ -109,14 +115,25 @@ class Composer(context: Context, private val scope: CoroutineScope, private val 
         is ApiResult.Failed -> throw SendError(Failure.Failed)
     }
 
-    private suspend fun deliver(api: JarvisApi, text: String, files: List<Picked>): Result<String> = runCatching {
-        // The chat first, so its uploads are filed under it, as Jarvis does.
-        val id = Outgoing.id(api.postJson("conversations", "{}").orThrow()) ?: throw SendError(Failure.Failed)
+    private suspend fun deliver(api: JarvisApi, text: String, files: List<Picked>, to: Destination): Result<String> = runCatching {
+        // A new chat first, so its uploads are filed under it, as Jarvis does.
+        val id = when (to) {
+            Destination.NewChat -> Outgoing.id(api.postJson("conversations", "{}").orThrow()) ?: throw SendError(Failure.Failed)
+            is Destination.Chat -> to.id
+            is Destination.NewThread -> to.parent
+        }
         val attachments = files.map { f ->
             api.upload(Upload(f.name, f.mime) { ctx.contentResolver.openInputStream(f.uri) ?: error("unreadable") }, id).orThrow()
         }
-        api.postJson("conversations/$id/messages", Outgoing.messageBody(text, attachments)).orThrow()
-        id
+        val body = Outgoing.messageBody(text, attachments)
+        when (to) {
+            // A thread is made by its first message (POST …/threads answers with it).
+            is Destination.NewThread -> Outgoing.id(api.postJson("conversations/$id/threads", body).orThrow()) ?: throw SendError(Failure.Failed)
+            else -> {
+                api.postJson("conversations/$id/messages", body).orThrow()
+                id
+            }
+        }
     }
 
     // ── dictation ────────────────────────────────────────────────────────────
@@ -204,7 +221,7 @@ class Composer(context: Context, private val scope: CoroutineScope, private val 
     }
 
     /** Stops, waits for the transcript, and puts it in the field ([andSend]: then sends). */
-    fun finishRecording(andSend: Boolean, onSent: (String) -> Unit, onFailed: (Failure) -> Unit) {
+    fun finishRecording(andSend: Boolean, onSent: (String) -> Unit, onFailed: (Failure) -> Unit, to: Destination = Destination.NewChat) {
         scope.launch {
             val all = stopCapture()
             val id = dictationId ?: return@launch
@@ -217,7 +234,7 @@ class Composer(context: Context, private val scope: CoroutineScope, private val 
                 null -> onFailed(Failure.Transcription)
                 else -> {
                     edit(Outgoing.withTranscript(text, transcript))
-                    if (andSend) send(onSent, onFailed)
+                    if (andSend) send(onSent, onFailed, to)
                 }
             }
         }
