@@ -17,7 +17,8 @@ available" on his phone within the hour (the launcher checks every half hour).
 | Build, tests | `android/tools/gradle.sh testDebugUnitTest assembleDebug` |
 | Try it | `android/tools/emulator.sh up` (stack + emulator, signed in, launcher as home), `shot`, `tap`, `js`, `adb`, `down` |
 | Battery check | `android/tools/idle-cpu.sh` (after `emulator.sh up`) |
-| Open the sheet on a chat (debug builds) | `emulator.sh adb shell am start -n app.jarvis.launcher/.SheetActivity --es chat <id> [--es tab app\|chat\|new\|thread:<id>]`; what it shows: `emulator.sh js 'JSON.stringify(window.jarvisSheet)'` |
+| The sheet in the launcher | In-process (`ui/Panel.kt`, under the home's bar): aim the bar (tap its icon, pick one), tap the strip; what it shows: `emulator.sh js 'JSON.stringify(window.jarvisSheet)'`. Gestures on the icon: `emulator.sh adb shell input motionevent DOWN/MOVE/UP x y` |
+| Open `SheetActivity` (outside the launcher, debug builds) | `emulator.sh adb shell am start -n app.jarvis.launcher/.SheetActivity --es chat <id> [--es tab app\|chat\|new\|thread:<id>]` |
 
 `agent/data/` is private (gitignored, hidden from Jarvis's own agent). The
 screenshots show the owner's real phone: **never** copy their content —

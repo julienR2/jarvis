@@ -83,6 +83,7 @@ class JarvisApi(private val instance: String, private val token: String?) {
         call("POST", path, contentType = "application/json", timeoutMs = timeoutMs) { it.write(json.toByteArray()) }
 
     suspend fun conversations() = get("conversations")
+    suspend fun sections() = get("sections")
     suspend fun appToken(id: String) = get("conversations/$id/app-token")
     suspend fun version() = get("launcher/version.json", auth = false)
 

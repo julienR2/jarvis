@@ -68,9 +68,12 @@ object Sheet {
      * on, past a quarter of the way to the next state it changes; it lands on
      * the nearest state that way, so a long drag can skip one.
      */
-    fun settle(from: SheetState, top: Float, velocity: Float, screen: Float, fullTop: Float): SheetState {
+    fun settle(from: SheetState, top: Float, velocity: Float, screen: Float, fullTop: Float): SheetState =
+        settleAmong(from, top, velocity, SheetState.entries.map { top(it, screen, fullTop) })
+
+    /** [settle], for any resting tops, one per state, top to bottom (the launcher's panel: [panelTop]). */
+    fun settleAmong(from: SheetState, top: Float, velocity: Float, tops: List<Float>): SheetState {
         val order = SheetState.entries
-        val tops = order.map { top(it, screen, fullTop) }
         val i = order.indexOf(from)
         val nearest = tops.indices.minBy { abs(tops[it] - top) }
         val down = i + 1 <= order.lastIndex
@@ -82,6 +85,18 @@ object Sheet {
             up && top < tops[i] - (tops[i] - tops[i - 1]) / 4 -> order[minOf(nearest, i - 1)]
             else -> from
         }
+    }
+
+    /**
+     * The launcher's panel (docs/launcher.md, *The sheet*): a card standing on
+     * the home screen's bar, its bottom edge at [bottom] (just above the bar).
+     * Its top for [state]: full just under [fullTop], half at mid-screen (at
+     * least [minHalf] tall), the strip one line ([strip]) above the bar.
+     */
+    fun panelTop(state: SheetState, screen: Float, fullTop: Float, bottom: Float, strip: Float, minHalf: Float): Float = when (state) {
+        SheetState.Full -> fullTop
+        SheetState.Half -> minOf(screen * 0.5f, bottom - minHalf).coerceAtLeast(fullTop)
+        SheetState.Strip -> bottom - strip
     }
 
     /** Back: full → half → strip → gone (null: as ✕). */

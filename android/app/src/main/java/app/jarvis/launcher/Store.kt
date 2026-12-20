@@ -13,7 +13,7 @@ class Store(context: Context) {
         set(v) {
             val e = p.edit().putString("instance", v)
             // Another instance: another login, other apps.
-            if (v != instance) e.remove("token").remove("apps").remove("chats").remove("appsOrigin")
+            if (v != instance) e.remove("token").remove("apps").remove("chats").remove("appsOrigin").remove("aim").remove("refs").remove("topics")
             e.apply()
         }
 
@@ -34,6 +34,21 @@ class Store(context: Context) {
     var chatsCache: String?
         get() = p.getString("chats", null)
         set(v) = p.edit().putString("chats", v).apply()
+
+    /** What the bar is aimed at (core.Aiming.encode); none = ✳. */
+    var aim: String?
+        get() = p.getString("aim", null)
+        set(v) = p.edit().putString("aim", v).apply()
+
+    /** Chats and recent threads, for the bar's lists (core.Aiming.refsToCache). */
+    var refsCache: String?
+        get() = p.getString("refs", null)
+        set(v) = p.edit().putString("refs", v).apply()
+
+    /** The topics, for the list a held icon opens. */
+    var topicsCache: String?
+        get() = p.getString("topics", null)
+        set(v) = p.edit().putString("topics", v).apply()
 
     var appsOrigin: String?
         get() = p.getString("appsOrigin", null)

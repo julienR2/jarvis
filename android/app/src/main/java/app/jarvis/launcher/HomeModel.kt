@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
+import app.jarvis.launcher.core.Aiming
 import app.jarvis.launcher.core.Checksum
 import app.jarvis.launcher.core.HomeLayout
 import app.jarvis.launcher.core.ItemKey
@@ -49,7 +50,7 @@ data class FolderEntry(override val key: String, val title: String, val items: L
  * Everything here works from the cache when Jarvis doesn't answer.
  */
 class HomeModel(context: Context, private val scope: CoroutineScope) {
-    private val store = Store(context)
+    private val store = Store(context).also { Aimed.load(context) }
     val phone = PhoneApps(context)
 
     var instance by mutableStateOf(store.instance)
@@ -87,6 +88,7 @@ class HomeModel(context: Context, private val scope: CoroutineScope) {
             store.instance = url
             jarvisApps = emptyList()
             jarvisChats = emptyList()
+            Aimed.reset()
             // Another instance's apps have no meaning here.
             editLayout { l -> l.retain { !ItemKey.isJarvis(it) } }
         }
@@ -146,6 +148,8 @@ class HomeModel(context: Context, private val scope: CoroutineScope) {
                             jarvisChats = it
                             store.chatsCache = JarvisApps.chatsToCache(it)
                         }
+                        // The bar's lists come from the same answer: the recent stack, every chat by topic.
+                        try { Aiming.refs(r.body) } catch (_: Exception) { null }?.let(Aimed::keep)
                         val ids = apps.map { it.key }.toSet()
                         editLayout { l -> l.retain { !ItemKey.isJarvis(it) || it in ids } }
                     }

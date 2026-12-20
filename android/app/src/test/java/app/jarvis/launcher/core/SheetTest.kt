@@ -70,4 +70,18 @@ class SheetTest {
         assertNull(Sheet.info(null))
         assertNull(Sheet.info("not json"))
     }
+
+    @Test fun `the panel stands on the bar`() {
+        // Screen 2000, bar's top at 1700: the card ends at 1680.
+        fun t(s: SheetState) = Sheet.panelTop(s, screen, fullTop, bottom = 1680f, strip = 100f, minHalf = 300f)
+        assertEquals(fullTop, t(SheetState.Full))
+        assertEquals(1000f, t(SheetState.Half))
+        assertEquals(1580f, t(SheetState.Strip))
+        // A bar high up (the keyboard): half keeps some room.
+        assertEquals(900f, Sheet.panelTop(SheetState.Half, screen, fullTop, 1200f, 100f, 300f))
+        val tops = SheetState.entries.map(::t)
+        assertEquals(SheetState.Strip, Sheet.settleAmong(SheetState.Half, 1200f, 0f, tops))
+        assertEquals(SheetState.Half, Sheet.settleAmong(SheetState.Half, 1100f, 0f, tops))
+        assertEquals(SheetState.Full, Sheet.settleAmong(SheetState.Half, 990f, -3000f, tops))
+    }
 }

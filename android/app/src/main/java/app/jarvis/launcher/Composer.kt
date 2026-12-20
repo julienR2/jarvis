@@ -58,6 +58,11 @@ class Composer(context: Context, private val scope: CoroutineScope, private val 
         store.draft = value.ifEmpty { null }
     }
 
+    /** The draft as the phone keeps it: the home screen's bar and the sheet's are the same bar. */
+    fun reloadDraft() {
+        if (!sending && !recording && !transcribing) text = store.draft ?: ""
+    }
+
     fun attach(uris: List<Uri>) {
         files = files + uris.map { uri ->
             var name = uri.lastPathSegment ?: "file"

@@ -8,6 +8,7 @@ import android.content.pm.LauncherApps
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.view.MotionEvent
 import android.os.UserHandle
 import android.provider.Settings
 import android.webkit.WebChromeClient
@@ -26,6 +27,12 @@ import androidx.compose.ui.Modifier
 import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
+import app.jarvis.launcher.core.Aim
+import app.jarvis.launcher.core.Aiming
+import app.jarvis.launcher.core.Destination
+import app.jarvis.launcher.core.Sheet
+import app.jarvis.launcher.core.SheetInfo
+import app.jarvis.launcher.core.SheetState
 import app.jarvis.launcher.ui.DragLayer
 import app.jarvis.launcher.ui.Drawer
 import app.jarvis.launcher.ui.FolderView
@@ -35,6 +42,9 @@ import app.jarvis.launcher.ui.JarvisOverlay
 import app.jarvis.launcher.ui.JarvisTheme
 import app.jarvis.launcher.ui.LauncherActions
 import app.jarvis.launcher.ui.LauncherUi
+import app.jarvis.launcher.ui.Panel
+import app.jarvis.launcher.ui.SheetActions
+import app.jarvis.launcher.ui.SheetUi
 import app.jarvis.launcher.ui.SetupScreen
 import app.jarvis.launcher.web.WebHost
 import app.jarvis.launcher.web.WebPickers
@@ -46,12 +56,17 @@ import kotlinx.coroutines.launch
  * grid, dock, drawer and bar never wait on Jarvis. Jarvis itself is the warm
  * WebView, shown over the home screen full screen or as a sheet.
  */
-class LauncherActivity : ComponentActivity(), WebHost.Host, LauncherActions {
+class LauncherActivity : ComponentActivity(), WebHost.Host, LauncherActions, SheetActions {
     private lateinit var model: HomeModel
     private lateinit var composer: Composer
     private lateinit var pickers: WebPickers
     private val ui = LauncherUi()
     private var container: FrameLayout? = null
+    /** The sheet over the home screen, under the bar (docs/launcher.md, *The sheet*). */
+    private val sheet = SheetUi()
+    private var sheetContainer: FrameLayout? = null
+    /** The chat the sheet was asked for: what the page says is taken only once it shows it. */
+    private var expected: String? = null
     /** History position when the overlay was opened: back walks the page's history down to it, then closes. */
     private var openedAt = 0
     private var started = false
@@ -86,13 +101,15 @@ class LauncherActivity : ComponentActivity(), WebHost.Host, LauncherActions {
         setContent {
             JarvisTheme {
                 val dark = isSystemInDarkTheme()
-                LaunchedEffect(ui.jarvisOpen, dark) {
+                LaunchedEffect(ui.jarvisOpen, dark, ui.sheetShown, sheet.state) {
                     val c = WindowCompat.getInsetsController(window, window.decorView)
-                    c.isAppearanceLightStatusBars = ui.jarvisOpen && !dark
+                    c.isAppearanceLightStatusBars = !dark && (ui.jarvisOpen || (ui.sheetShown && sheet.state == SheetState.Full))
                     c.isAppearanceLightNavigationBars = ui.jarvisOpen && !dark
                 }
                 Box(Modifier.fillMaxSize()) {
-                    HomeScreen(model, composer, ui, this@LauncherActivity)
+                    HomeScreen(model, composer, ui, this@LauncherActivity) {
+                        if (ui.sheetShown) Panel(sheet, ui.barTop, this@LauncherActivity)
+                    }
                     Drawer(model, ui, this@LauncherActivity)
                     FolderView(model, ui, this@LauncherActivity)
                     DragLayer(model, ui)
@@ -120,10 +137,15 @@ class LauncherActivity : ComponentActivity(), WebHost.Host, LauncherActions {
 
     override fun onResume() {
         super.onResume()
-        container?.let { WebHost.attach(it, this, shown = ui.jarvisOpen) }
+        if (ui.sheetShown) sheetContainer?.let { WebHost.attach(it, this, shown = !sheet.closing) }
+        else container?.let { WebHost.attach(it, this, shown = ui.jarvisOpen) }
         model.placePinned(ui.page)
-        // Each time the home screen is shown: the apps, their names and counts.
-        model.refreshJarvis()
+        // The sheet's bar may have changed the draft meanwhile: it is the same bar.
+        composer.reloadDraft()
+        // Each time the home screen is shown: the apps, their names and counts
+        // (at once after the sheet, where things were read and sent).
+        model.refreshJarvis(force = Aimed.stale)
+        Aimed.stale = false
         model.checkUpdate(force = !started)
         model.api()?.let { api ->
             lifecycleScope.launch {
@@ -155,6 +177,8 @@ class LauncherActivity : ComponentActivity(), WebHost.Host, LauncherActions {
             ui.drag.cancel()
             ui.blurBar++
             if (ui.jarvisOpen) closeJarvis()
+            // The sheet goes down to its strip; the bar stays aimed.
+            if (ui.sheetShown && !sheet.closing) move(SheetState.Strip)
         }
     }
 
@@ -180,6 +204,7 @@ class LauncherActivity : ComponentActivity(), WebHost.Host, LauncherActions {
 
     private fun back() {
         when {
+            ui.sheetShown && !ui.jarvisOpen -> if (!sheet.closing) Sheet.back(sheet.state)?.let(::move) ?: close()
             ui.jarvisOpen && WebHost.historyIndex() > openedAt && WebHost.canGoBack() -> WebHost.goBack()
             ui.jarvisOpen -> closeJarvis()
             ui.drawerOpen -> ui.drawerOpen = false
@@ -203,6 +228,8 @@ class LauncherActivity : ComponentActivity(), WebHost.Host, LauncherActions {
     private fun showJarvis(path: String) {
         val base = model.instance ?: run { ui.setup = true; return }
         WebHost.prepare(this, base)
+        // Full Jarvis over the sheet: the sheet steps down to its strip.
+        ui.sheetShown = false
         container?.let { WebHost.attach(it, this, shown = true) }
         val before = WebHost.historyIndex()
         WebHost.go(path)
@@ -218,8 +245,10 @@ class LauncherActivity : ComponentActivity(), WebHost.Host, LauncherActions {
         model.refreshJarvis(force = true)
     }
 
-    /** ✳: Today, a fresh start — nothing to go back to, so back closes it. */
+    /** Today, a fresh start — nothing to go back to, so back closes it. */
     override fun openJarvis() = showJarvis("/")
+
+    override val opensJarvis get() = true
 
     override fun openJarvisApp(app: app.jarvis.launcher.core.JarvisApp, view: String?) {
         val q = when (view) {
@@ -254,16 +283,124 @@ class LauncherActivity : ComponentActivity(), WebHost.Host, LauncherActions {
         }
     }
 
-    /** Sent: the new chat opens in the sheet, over the home screen (docs/launcher.md, *The bar*). */
-    private fun sent(id: String) {
+    /**
+     * Sent: the bar is aimed where it went — the new chat (✳), the thread ＋
+     * started — and the sheet shows it, opening if it was down
+     * (docs/launcher.md, *The bar*). A reply shows in the open sheet's page by itself.
+     */
+    private fun sent(to: Destination, id: String) {
+        val wasUp = ui.sheetShown
+        Aimed.set(Aiming.afterSend(Aimed.aim, to, id))
         ui.blurBar++
-        SheetActivity.open(this, id)
         model.refreshJarvis(force = true)
+        val aim = Aimed.aim ?: return
+        if (!wasUp) openSheet() else if (to is Destination.NewThread) show(aim.chat, aim.tab)
+    }
+
+    /** Where a message goes: what the sheet shows (read now: its tab may have changed), else the aim, else ✳. */
+    private fun destination(done: (Destination) -> Unit) {
+        if (!ui.sheetShown) return done(Aimed.aim?.destination ?: Destination.NewChat)
+        shown { info ->
+            follow(info)
+            done(info?.takeIf { it.chat == expected }?.destination ?: Aimed.aim?.destination ?: Destination.NewChat)
+        }
     }
 
     override fun send() {
         if (model.instance == null) { ui.setup = true; return }
-        composer.send(::sent, ::failed)
+        if (!composer.canSend) return
+        destination { to -> composer.send({ sent(to, it) }, ::failed, to) }
+    }
+
+    /** Picked with the bar's icon: the sheet, if up, shows it; ✳ while it is up = ✕. */
+    override fun aim(at: Aim?) {
+        if (!ui.sheetShown) return Aimed.set(at)
+        if (at == null) return close()
+        Aimed.set(at)
+        show(at.chat, at.tab)
+    }
+
+    override fun topicsWanted() = Aimed.refreshTopics(model.api(), lifecycleScope)
+
+    // ── The sheet ────────────────────────────────────────────────────────────
+
+    /** The strip tapped, or a message sent: the sheet comes up on what the bar is aimed at, at half. */
+    override fun openSheet() {
+        val aim = Aimed.aim ?: return
+        val base = model.instance ?: run { ui.setup = true; return }
+        WebHost.prepare(this, base)
+        show(aim.chat, aim.tab)
+        if (ui.sheetShown) return move(SheetState.Half)
+        sheet.go(SheetState.Half)
+        ui.sheetShown = true
+    }
+
+    /** The page on [chat], at [tab]; the sheet stays as it stands. */
+    private fun show(chat: String, tab: String?) {
+        sheet.info = null
+        expected = chat
+        WebHost.go(Sheet.path(chat, tab))
+    }
+
+    override fun move(to: SheetState) {
+        if (to != SheetState.Strip) sheetContainer?.let { WebHost.attach(it, this, shown = true) }
+        sheet.go(to)
+    }
+
+    override fun settled(state: SheetState) {
+        if (state != SheetState.Strip) return readShown()
+        // Down to the strip: the home screen draws it above the bar, from what the page last said.
+        shown(::follow)
+        down()
+    }
+
+    /** The launcher's sheet is never aside: the home screen around the strip is live. */
+    override fun aside() = Unit
+
+    override fun close() {
+        if (!sheet.closing) sheet.closing = true
+    }
+
+    /** ✕ = done: the bar goes back to ✳. */
+    override fun closed() {
+        Aimed.set(null)
+        down()
+    }
+
+    private fun down() {
+        ui.sheetShown = false
+        WebHost.setShown(false)
+        model.refreshJarvis(force = true)
+    }
+
+    override fun container(c: FrameLayout) {
+        sheetContainer = c
+        WebHost.attach(c, this, shown = true)
+    }
+
+    /** What the page shows ([SheetInfo.destination]); null before it has said. */
+    private fun shown(done: (SheetInfo?) -> Unit) =
+        WebHost.eval("JSON.stringify(window.jarvisSheet || null)") { raw -> done(Sheet.info(raw)) }
+
+    private fun readShown() = shown(::follow)
+
+    /** What the sheet shows is what the bar is aimed at: the chat, the thread whose tab is shown, ＋, the app. */
+    private fun follow(info: SheetInfo?) {
+        if (info == null || info.chat != expected) return
+        sheet.info = info
+        Aimed.set(Aiming.fromSheet(info))
+        Aimed.last = info.last
+    }
+
+    /** A touch let go on the sheet: the page may show another tab — the aim follows. Once per touch. */
+    private val reread = Runnable { if (ui.sheetShown && !sheet.closing) readShown() }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ui.sheetShown && ev.actionMasked == MotionEvent.ACTION_UP) {
+            window.decorView.removeCallbacks(reread)
+            window.decorView.postDelayed(reread, 400)
+        }
+        return super.dispatchTouchEvent(ev)
     }
 
     override fun attach() {
@@ -280,7 +417,7 @@ class LauncherActivity : ComponentActivity(), WebHost.Host, LauncherActions {
         }
     }
 
-    override fun stopRecording(andSend: Boolean) = composer.finishRecording(andSend, ::sent, ::failed)
+    override fun stopRecording(andSend: Boolean) = destination { to -> composer.finishRecording(andSend, { sent(to, it) }, ::failed, to) }
 
     override fun cancelRecording() = composer.cancelRecording()
 

@@ -49,6 +49,8 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -56,7 +58,13 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import app.jarvis.launcher.Aimed
 import app.jarvis.launcher.BuildConfig
+import app.jarvis.launcher.core.Aiming
 import app.jarvis.launcher.Composer
 import app.jarvis.launcher.Entry
 import app.jarvis.launcher.FolderEntry
@@ -68,35 +76,50 @@ import app.jarvis.launcher.core.Spot
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
-/** Direction A: pages of icons, the Jarvis bar above the dock. */
+/**
+ * Direction A: pages of icons, the Jarvis bar above the dock. [panel]: the
+ * sheet (docs/launcher.md, *The sheet*), drawn over the home screen and under
+ * the bar, which stays the composer while it is open.
+ */
 @Composable
-fun HomeScreen(model: HomeModel, composer: Composer, ui: LauncherUi, actions: LauncherActions) {
+fun HomeScreen(model: HomeModel, composer: Composer, ui: LauncherUi, actions: LauncherActions, panel: @Composable () -> Unit = {}) {
     val density = LocalDensity.current
     val swipe = with(density) { 56.dp.toPx() }
     var dy by remember { mutableStateOf(0f) }
-    Column(
-        Modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            // Swipe up: the drawer. Swipe down: Android's notification shade.
-            .pointerInput(Unit) {
-                detectVerticalDragGestures(
-                    onDragStart = { dy = 0f },
-                    onDragEnd = {
-                        if (dy < -swipe) ui.drawerOpen = true else if (dy > swipe) actions.expandShade()
-                    },
-                    onVerticalDrag = { _, d -> dy += d },
-                )
+    // The bar and its strip's height: the pages leave it free, the bar itself is drawn on top of everything.
+    var barArea by remember { mutableStateOf(0) }
+    Box(Modifier.fillMaxSize()) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                // Swipe up: the drawer. Swipe down: Android's notification shade.
+                .pointerInput(Unit) {
+                    detectVerticalDragGestures(
+                        onDragStart = { dy = 0f },
+                        onDragEnd = {
+                            if (dy < -swipe) ui.drawerOpen = true else if (dy > swipe) actions.expandShade()
+                        },
+                        onVerticalDrag = { _, d -> dy += d },
+                    )
+                }
+                .pointerInput(Unit) { detectTapGestures(onLongPress = { ui.homeMenu = true }) },
+        ) {
+            Banners(model, actions)
+            GroupTimer(model, ui)
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                Pages(model, ui, actions)
+                Box(Modifier.align(Alignment.TopEnd).padding(end = 24.dp)) { HomeMenu(model, ui, actions) }
             }
-            .pointerInput(Unit) { detectTapGestures(onLongPress = { ui.homeMenu = true }) },
-    ) {
-        Banners(model, actions)
-        GroupTimer(model, ui)
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            Pages(model, ui, actions)
-            Box(Modifier.align(Alignment.TopEnd).padding(end = 24.dp)) { HomeMenu(model, ui, actions) }
+            Spacer(Modifier.height(with(density) { barArea.toDp() }))
+            Spacer(Modifier.height(12.dp))
+            Dock(model, ui, actions)
+            Spacer(Modifier.height(8.dp))
         }
+
+        panel()
+
         // The bar rides above the keyboard; the pages and the dock stay where
         // they are, under it, rather than squeezing to make room.
         val ime = WindowInsets.ime.getBottom(density)
@@ -105,10 +128,29 @@ fun HomeScreen(model: HomeModel, composer: Composer, ui: LauncherUi, actions: La
         // With the keyboard up, a gap between the two rather than the bar sitting on it.
         val gap = with(density) { 12.dp.roundToPx() }
         val lift = if (ime > 0) (ime + gap - below).coerceAtLeast(0) else 0
-        Box(Modifier.zIndex(1f).offset { IntOffset(0, -lift) }) { Bar(composer, ui, actions) }
-        Spacer(Modifier.height(12.dp))
-        Dock(model, ui, actions)
-        Spacer(Modifier.height(8.dp))
+        Column(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = with(density) { below.toDp() })
+                .offset { IntOffset(0, -lift) }
+                .onSizeChanged { barArea = it.height },
+        ) {
+            // The sheet put down: its strip, above the bar it is aimed with (docs/launcher.md, *The sheet*).
+            val aim = Aimed.aim
+            AnimatedVisibility(visible = aim != null && !ui.sheetShown, enter = fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                // Held while it goes, so it leaves drawn as it was.
+                val shown = remember { mutableStateOf(aim) }
+                if (aim != null) shown.value = aim
+                shown.value?.let { a ->
+                    Box(Modifier.padding(bottom = GAP_DP.dp)) {
+                        Strip(a, Aimed.last, Aiming.unread(Aimed.refs, a), onOpen = actions::openSheet, onClose = { actions.aim(null) })
+                    }
+                }
+            }
+            Box(Modifier.onGloballyPositioned { ui.barTop = it.positionInRoot().y }) {
+                Bar(composer, actions, focus = ui.focusBar, blur = ui.jarvisOpen || ui.drawerOpen, blurs = ui.blurBar)
+            }
+        }
     }
 }
 

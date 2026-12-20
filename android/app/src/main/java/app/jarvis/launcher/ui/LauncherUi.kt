@@ -3,6 +3,7 @@ package app.jarvis.launcher.ui
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -96,11 +97,15 @@ class LauncherUi {
     var focusBar by mutableIntStateOf(0)
     /** Bumped to let go of the bar's field (home pressed). */
     var blurBar by mutableIntStateOf(0)
+    /** The sheet is up (half or full) over the home screen; down, the strip shows instead. */
+    var sheetShown by mutableStateOf(false)
+    /** The bar's top, in px from the top of the screen: the sheet stands on it. */
+    var barTop by mutableFloatStateOf(0f)
     val drag = DragState()
 }
 
 /** What the screen asks the activity to do. */
-interface LauncherActions {
+interface LauncherActions : BarActions {
     fun open(entry: Entry)
     /** [view]: null or "app" = the app view, "chat" = its chat page, "thread" = a new thread there. */
     fun openJarvisApp(app: JarvisApp, view: String?)
@@ -109,15 +114,12 @@ interface LauncherActions {
     fun copyAppLink(app: JarvisApp)
     fun appInfo(entry: Entry)
     fun uninstall(entry: Entry)
-    /** ✳: the full Jarvis, on Today. */
-    fun openJarvis()
+    /** The full Jarvis, on Today. */
+    override fun openJarvis()
     /** Puts [text] in the bar and focuses it. */
     fun ask(text: String)
-    fun send()
-    fun attach()
-    fun record()
-    fun stopRecording(andSend: Boolean)
-    fun cancelRecording()
+    /** The strip tapped: the sheet on what the bar is aimed at. */
+    fun openSheet()
     fun expandShade()
     fun closeJarvis()
     fun retryJarvis()
