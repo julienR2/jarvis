@@ -2,7 +2,8 @@
 
 Status: **step 1 built**, December 2026 (`android/`), and **step 2, the app
 view**. See *Built* below for what exists and the decisions taken while
-building it.
+building it. **Next: the bar and the sheet** (decided 20 Dec), the section
+right below, which replaces the app view and changes what the bar does.
 
 An Android home screen with Jarvis built in. Phone apps and Jarvis apps sit
 side by side, and Jarvis is one tap away from anywhere. It replaces the
@@ -14,6 +15,78 @@ app. iOS is out of scope.
 Wireframes: the Paseo artifact `jarvis-launcher-wireframes` on the dev host
 (`~/.local/share/paseo-artifacts/jarvis-launcher-wireframes/index.html`). It
 is not in this repo, because it uses real examples.
+
+## Next: the bar and the sheet (decided 20 Dec)
+
+After a brainstorm on what an assistant-first home screen could be (13–20
+Dec; wireframes and a working prototype in the Paseo artifact `jarvis-bar` on
+the dev host, not in this repo), the launcher's core becomes **the bar and
+what it is aimed at**, and **the sheet** that shows it. Explored and dropped
+on the way: home pages as "spaces" (one per chat, then one per topic),
+bubbles over other apps, a pill keeping a chat open across pages, a home
+screen that rearranges itself.
+
+**Why.** The owner's loop is chat-centred: see what's new, go to a chat (a
+dossier, an app's chat), read or answer a thread, start one, or ask
+something new. Topics only file chats; nobody talks to a topic. So what
+matters is reaching a chat or a thread fast and talking to it, not pages.
+
+### The bar
+
+| Topic | Decision |
+|---|---|
+| Its target | Always visible in the icon at its left: ✳ = a new chat, otherwise the target chat's emoji. The placeholder follows ("New chat…", "Tell <chat>…", "Reply in <thread>…") |
+| Sending | ✳ → creates the chat (as today) and opens it **in the sheet**, not in full Jarvis. Aimed at a chat → posts to it, or to the thread whose tab the sheet shows |
+| Drag the icon up/down | The **5 most recent entries** rise above the bar as a stack: **chats and threads listed separately, by last activity**, a dot on those with news. Release on one = aim at it (the sheet shows as the strip) |
+| Drag the icon right | Back to ✳ |
+| Hold the icon | Every chat, grouped by topic (topics are only for finding), ✳ first |
+| Tap the icon | The recent list too (works without the gesture; the widget has only taps) |
+| Gestures | Start **on the icon**, never at the screen edge (Android's back and home gestures) |
+| Reset | **None automatic.** The target changes only when the owner changes it: ✕, drag right, or picking another |
+| News | A dot on the icon when a recent entry other than the target has something unread |
+
+### The sheet
+
+| Topic | Decision |
+|---|---|
+| What | **A screen of its own**, see-through: whatever is behind (the launcher's home, or another launcher's) stays visible, dimmed. So the launcher's bar and a home-screen widget open the same thing |
+| States | **Half** (when opened) · **full screen** (drag up) · **strip** (drag down: one line above the bar — the chat, the thread if one is shown, the last reply, a dot when unread). Tap the strip → half |
+| Closing | **✕ = done**: the sheet goes and the bar goes back to ✳. **Swiping the strip left or right = ✕.** Back: full → half → strip → as ✕ |
+| Content | The chat page in the launcher's WebView, in a compact mode (`?view=sheet`): its tabs — the chat, each thread, the app, documents, ＋ for a new thread — and the tab shown. **No web composer**: the native bar is the composer, also in full screen |
+| Native vs web | The frame, its drag and snapping, the bar and the motion are native (Compose); the content stays the web page. The WebView keeps its size and slides; it is never resized during a drag. No native rewrite of the chat unless living with it says so |
+| Jarvis apps | A Jarvis app's tile opens **the sheet on the app's tab** (drag up for full screen), replacing the app view of 12 Dec. *Open its chat* = the chat tab, *New thread…* = ＋ |
+
+### Home
+
+The home screen stays **the owner's own layout**: predictable, nothing moves
+on its own; Jarvis may propose, never apply. What it can hold, step by step:
+phone apps, Jarvis app shortcuts (→ the sheet on the app), chat shortcuts
+(→ the sheet; long-press → its latest threads), chat cards (last reply,
+unread threads), app cards (an app's page live at a size: the cards track,
+now part of the launcher). **No built-in "Today"/what's-new page**: the owner
+builds it as an ordinary Jarvis app shown as an app card, which needs the app
+bridge to read recent and unread chats and a chat's messages.
+
+### Launcher or just an app
+
+Tested, not decided: an Android app can't be the bar on another launcher's
+home screen, but a widget comes close (target, last reply, tap to type; no
+swipes, and widgets can't show a web page). The sheet being its own screen
+makes the test cheap. If a widget plus the sheet cover the owner's days, the
+launcher-only code (grid, drawer, folders) can stop growing, and anyone could
+use Jarvis without replacing their launcher. Widgets for Jarvis apps (a small
+format the APK draws natively, plus a skill) are parked until then: they
+would be a second, strict way to build things beside HTML apps.
+
+### Order (Dev board tickets)
+
+1. `sheet-screen` — the sheet as its own screen.
+2. `bar-target` — the bar's target, the recent stack, the gestures.
+3. `app-in-sheet` — Jarvis app tiles open in the sheet.
+4. `bar-widget` — the parallel test on the phone's own launcher.
+
+Then: `home-chat-items`, `home-app-cards`, `app-api-chats`,
+`launcher-motion`; `widgets-for-apps` parked.
 
 ## Principles
 
@@ -42,16 +115,16 @@ is not in this repo, because it uses real examples.
 | Drawer | Swipe up. All phone apps, plus every Jarvis app, listed automatically. One search over both; nothing found → Enter asks Jarvis |
 | Long-press, Jarvis app | Open app · Open its chat · New thread… · Copy app link · Remove from home |
 | Long-press, phone app | App info · Uninstall · Ask Jarvis about it… · Remove from home |
-| Opening a Jarvis app | The **app view** (step 2): the app full screen, its chat and threads in a sheet. See *Built: step 2* |
+| Opening a Jarvis app | The **app view** (step 2): the app full screen, its chat and threads in a sheet. See *Built: step 2* **Changed 20 Dec**: see *Next: the bar and the sheet* |
 | Offline | The grid, dock and drawer always work (native). Jarvis shows "unreachable". Queued messages come later |
-| Jarvis bar | Sends to a **new chat** each time, like starting one in Jarvis. The Jarvis icon at its left opens the full Jarvis |
+| Jarvis bar | Sends to a **new chat** each time, like starting one in Jarvis. The Jarvis icon at its left opens the full Jarvis **Changed 20 Dec**: see *Next: the bar and the sheet* |
 | Bar: typing, voice, files | **Native, on the home screen itself** (changed after the first QA, 10 Dec: opening Jarvis's composer in a sheet felt like a shortcut, not a bar). It behaves like Jarvis's composer: type, 📎 opens the picker directly, 🎙 records with ✕ cancel · ✎ edit first (the transcript lands in the field) · ➤ send once transcribed. Send shows a loader on ➤, creates the chat, uploads, posts, then opens Jarvis on the new chat. The draft is the phone's own, not shared with Jarvis's Today draft |
 | Gestures | Swipe up = drawer. Swipe down = Android's notification shade. Left and right move between home pages. No swipe-to-Today page: a Today page is made by placing an app's card on a home page (later) |
 | Jarvis app icons | The emoji from the chat's title on a plain tile, with **Jarvis's small icon in a corner** (it reads like an asterisk: app\*, a Jarvis kind of app), and the red unread badge |
 | Name | **Jarvis Launcher** (the home screen). Its second entry, the full Jarvis, is called **Jarvis** |
 | Full Jarvis | A **Jarvis entry** of its own in the APK (a second launcher activity): a Jarvis icon to place anywhere, the bar's icon, and the target for the phone's power-button double-press shortcut |
 | Sharing | Unchanged: an app's link opens the app alone, without the bridge. Chat + app + threads are the owner's only |
-| Cards / Today page | **A separate track**, not part of the launcher and not a replacement for Jarvis's home. A card would be a page in an app's folder, pinned at a size (2×1 … 4×2), reading data that is already there (it never calls the AI when shown). The launcher may draw them later |
+| Cards / Today page | **A separate track**, not part of the launcher and not a replacement for Jarvis's home. A card would be a page in an app's folder, pinned at a size (2×1 … 4×2), reading data that is already there (it never calls the AI when shown). The launcher may draw them later **Changed 20 Dec**: see *Next: the bar and the sheet* |
 
 ## Build order
 
@@ -61,6 +134,7 @@ is not in this repo, because it uses real examples.
 2. **App view**: one launcher-only page in Jarvis.
 3. As needed: notifications in the APK, an offline queue, Jarvis as a share
    target, cards on the home screen.
+4. **The bar and the sheet** (20 Dec): see *Next: the bar and the sheet*.
 
 ## What it needs from Jarvis
 
@@ -194,6 +268,8 @@ table above didn't say.
 - No edit mode beyond long-press and drag.
 
 ## Built: step 2, the app view (12 Dec)
+
+*Being replaced by the sheet (see* Next: the bar and the sheet*).*
 
 A Jarvis app's tile (home, dock, folder, drawer) and *Open app* open
 `/c/<id>?view=launcher`: the chat page, laid out differently inside the
