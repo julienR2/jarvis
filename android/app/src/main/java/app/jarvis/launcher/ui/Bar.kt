@@ -135,10 +135,12 @@ private const val ROW_DP = 44
  * entry other than the aim has news. Anywhere else on the bar, a vertical
  * swipe moves the sheet's card ([cardSwipe]); a tap still types.
  *
- * [focus] bumped: the field takes the keyboard. [blur] or [blurs] bumped: it lets go.
+ * [focus] bumped: the field takes the keyboard. [blur] or [blurs] bumped: it
+ * lets go. [recent] bumped: the recent list opens, as a tap on the icon does
+ * (the widget's icon).
  */
 @Composable
-fun Bar(composer: Composer, actions: BarActions, focus: Int = 0, blur: Boolean = false, blurs: Int = 0) {
+fun Bar(composer: Composer, actions: BarActions, focus: Int = 0, blur: Boolean = false, blurs: Int = 0, recent: Int = 0) {
     val focusRq = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
@@ -152,6 +154,9 @@ fun Bar(composer: Composer, actions: BarActions, focus: Int = 0, blur: Boolean =
             focusRq.requestFocus()
             keyboard?.show()
         }
+    }
+    LaunchedEffect(recent) {
+        if (recent > 0) picker.mode = Pick.Recent
     }
     LaunchedEffect(blur, blurs) {
         if (blur || blurs > 0) focusManager.clearFocus()

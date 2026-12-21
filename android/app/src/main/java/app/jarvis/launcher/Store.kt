@@ -13,7 +13,7 @@ class Store(context: Context) {
         set(v) {
             val e = p.edit().putString("instance", v)
             // Another instance: another login, other apps.
-            if (v != instance) e.remove("token").remove("apps").remove("chats").remove("appsOrigin").remove("aim").remove("refs").remove("topics")
+            if (v != instance) e.remove("token").remove("apps").remove("chats").remove("appsOrigin").remove("aim").remove("refs").remove("topics").remove("lastReply")
             e.apply()
         }
 
@@ -44,6 +44,11 @@ class Store(context: Context) {
     var refsCache: String?
         get() = p.getString("refs", null)
         set(v) = p.edit().putString("refs", v).apply()
+
+    /** The last reply seen where the bar is aimed, for the home-screen widget (`id\ntext`). */
+    var lastReply: String?
+        get() = p.getString("lastReply", null)
+        set(v) = p.edit().putString("lastReply", v).apply()
 
     /** The topics, for the list a held icon opens. */
     var topicsCache: String?

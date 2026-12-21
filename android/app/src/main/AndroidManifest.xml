@@ -83,9 +83,9 @@
         </activity>
 
         <!--
-          The sheet: one chat over whatever is behind (docs/launcher.md, "The
-          sheet"). A screen of its own, see-through, so the launcher's bar and a
-          widget on another launcher open the same thing. Not exported (debug
+          The sheet outside the launcher: the launcher's card and bar over
+          whatever is behind (docs/launcher.md, "The sheet"), opened by the
+          home-screen widget on another launcher. Not exported (debug
           builds: yes, to open it with `am start` when testing).
         -->
         <activity
@@ -96,7 +96,20 @@
             android:launchMode="singleTask"
             android:excludeFromRecents="true"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density"
-            android:windowSoftInputMode="adjustNothing" />
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- The bar as a home-screen widget, for another launcher (BarWidget). -->
+        <receiver
+            android:name=".BarWidget"
+            android:exported="false"
+            android:label="@string/widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/bar_widget" />
+        </receiver>
 
         <!-- A bug report: the screenshot with marks drawn on it and a comment, sent to the instance. Its own task, so sending returns to the app it was taken in. -->
         <activity

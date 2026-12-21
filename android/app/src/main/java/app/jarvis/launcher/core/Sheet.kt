@@ -6,8 +6,7 @@ import kotlin.math.abs
 
 /**
  * Where the sheet stands (docs/launcher.md, *The sheet*). Ordered top to
- * bottom. [Down]: the launcher's card is closed (the bar stays aimed);
- * `SheetActivity` shows its one-line strip.
+ * bottom. [Down]: the card is closed (the bar stays aimed).
  */
 enum class SheetState { Full, Half, Down }
 
@@ -58,7 +57,7 @@ object Sheet {
     /**
      * The sheet's top, in px from the top of the screen, for [state]: full
      * just under [fullTop] (the status bar), half at mid-screen, down below
-     * the screen (`SheetActivity`'s frame is put away, its strip shows instead).
+     * the screen.
      */
     fun top(state: SheetState, screen: Float, fullTop: Float): Float = when (state) {
         SheetState.Full -> fullTop
@@ -103,16 +102,12 @@ object Sheet {
         SheetState.Down -> bottom
     }
 
-    /** Back: full → half → down → gone (null: `SheetActivity`'s ✕; the launcher's card is closed by then). */
+    /** Back: full → half → down → gone (null: the card is closed already). */
     fun back(state: SheetState): SheetState? = when (state) {
         SheetState.Full -> SheetState.Half
         SheetState.Half -> SheetState.Down
         SheetState.Down -> null
     }
-
-    /** `SheetActivity`'s strip let go after a sideways drag of [dx] at [velocity]: swiped away (= ✕)? */
-    fun swipedAway(dx: Float, velocity: Float, width: Float): Boolean =
-        abs(dx) > width / 3 || (abs(velocity) > FLICK && abs(dx) > width / 12 && (velocity > 0) == (dx > 0))
 
     /** The page's `JSON.stringify(window.jarvisSheet)`, as evaluateJavascript hands it back (a JSON string of it). */
     fun info(raw: String?): SheetInfo? = try {

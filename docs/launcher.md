@@ -67,9 +67,9 @@ matters is reaching a chat or a thread fast and talking to it, not pages.
 | Built (`app-in-sheet`, 20 Dec) | **Every** way of opening a Jarvis app — its tile on home, in the dock, a folder or the drawer, the drawer's search (Enter or a tap), long-press *Open app* — aims the bar at the app's chat on its app tab (`Aiming.openApp`) and opens the card at half; *Open its chat* and *New thread…* the same on the chat tab and on ＋. A chat found by the drawer's search opens the card on that chat, aimed at it (`Aiming.openChat`), no longer full Jarvis. Opening one closes the drawer or folder (and full Jarvis if it was up); with the card already up, it shows the app and goes back to half. The aim remembers the app tab (`Aim.onApp`): reopened, the card is on the app again. The web app view (`?view=launcher`) and `?view=app\|chat` are gone |
 | Apps in the card | **Changed (`card-polish`): an app scrolls at half like at full** (its frame is marked `data-sheet-own`): over an app the card never takes a vertical drag at half, and at full never a downward one — an app comes from another origin (the apps origin), so the page can't tell whether it is scrolled. The card moves by its tab strip or the bar. An app the page can look into (same origin) is asked like any scroller at full. (Built first, `app-in-sheet`: at half an app couldn't scroll and showed only its top) |
 | Built (`sheet-screen`, 20 Dec) | `SheetActivity`: translucent, its own task (`.sheet` affinity, `singleTask`, out of Recents), opened by `SheetActivity.open(context, chat, tab)` — `tab`: null (what the chat was last left on), `chat`, `app`, `new` (＋), `thread:<id>` — which loads `/c/<id>?view=sheet[&tab=…\|&thread=…]` in the warm WebView. The frame (handle, ✕) is Compose; drag on the handle, snap with a spring (past a quarter of the way or a flick; a long drag can skip a state); the WebView is fitted to what shows once the sheet rests, never while it moves. A tap on the dimmed screen = strip. The bar's send (✳) now opens the new chat in the sheet. Pure logic in `core/Sheet.kt` |
-| The strip and the home screen (decided while building) | For `SheetActivity`: Android doesn't pass a touch through a see-through screen to another task's window, so the home screen around its strip can't stay live; **a tap beside the strip puts it aside** (`moveTaskToBack`). That is why the launcher's own sheet is now the in-process panel (`ui/Panel.kt` in `LauncherActivity`, drawn between the home and the bar). Its strip (`ui/Strip.kt`, above the bar) was removed by `card-polish`: the launcher's card closes instead. `SheetActivity` keeps its own strip (`SheetState.Down`) |
+| The strip and the home screen (decided while building) | For `SheetActivity`: Android doesn't pass a touch through a see-through screen to another task's window, so the home screen around its strip can't stay live; **a tap beside the strip puts it aside** (`moveTaskToBack`). That is why the launcher's own sheet is now the in-process panel (`ui/Panel.kt` in `LauncherActivity`, drawn between the home and the bar). Its strip (`ui/Strip.kt`, above the bar) was removed by `card-polish`: the launcher's card closes instead. `SheetActivity` kept its own strip until `bar-widget`, which replaced it with the bar (see *`SheetActivity` now*) |
 | The page's side (`?view=sheet`) | Inside the launcher only (`IN_LAUNCHER`, phone width): the phone's tab strip with the list button instead of the sidebar toggle (no sidebar, no swipe to it), the tabs as swiped pages, the tab's content, **no composer** — not the chat's, not a thread's, not ＋'s first message. `&tab=app\|chat` opens on that pane once. It publishes `window.jarvisSheet` = `{ chat, title, tab, thread, threadTitle, newThread, target, last, unread }`, read by the activity (`core/SheetInfo`) for what the bar is aimed at, `SheetActivity`'s strip, and where the bar sends: `SheetInfo.destination` → `Composer.send(…, to)` posts to the thread or chat shown, or makes a new thread (`POST /api/conversations/:id/threads`) when ＋ is shown |
-| `SheetActivity` now | Kept as built for `sheet-screen`, unused by the launcher (still openable from adb on debug builds). It has no composer: giving it one (a bar of its own, or a widget's) is left to `bar-widget`, which opens the sheet from another launcher's home |
+| `SheetActivity` now (`bar-widget`, 21 Dec) | **The launcher's card and bar, outside the launcher**, opened by the home-screen widget: the same `Panel` and `Bar` as the home screen, over another launcher's home — the bar at the bottom riding above the keyboard, the card standing on it, the same aim (`Aimed`). Its own strip, handle and ✕ are gone (`ui/SheetScreen.kt` removed). Since the screen sits over another app's, **closing the card ends it** (a tap beside it, dragged down, Back from half); before the card has been opened (✳), a tap beside the bar ends it too. Picking a chat in the bar's lists opens the card on it; ✳ closes the card and keeps the bar with the keyboard. *Open Jarvis* in the list of every chat opens the full Jarvis. It loads the list of chats itself when it opens (the launcher's home didn't), and marks the home's list stale for when the launcher next shows. Still openable on debug builds with `am start … --es chat <id>` |
 
 ### Home
 
@@ -93,13 +93,30 @@ use Jarvis without replacing their launcher. Widgets for Jarvis apps (a small
 format the APK draws natively, plus a skill) are parked until then: they
 would be a second, strict way to build things beside HTML apps.
 
+**Built (`bar-widget`, 21 Dec): the Jarvis bar widget** (`BarWidget`, a
+4×1 `AppWidgetProvider` in the same APK, resizable sideways). It shows the
+bar's aim — Jarvis's mark for ✳, else the chat's emoji (its initial, 💬
+untitled) and name, a thread's title after it — and the last reply seen
+there (the line the page publishes, `window.jarvisSheet.last`, without its
+note markers), else the bar's placeholder; a red dot when another recent
+entry has news. Taps only: the text = `SheetActivity` with the card on the
+aim and the keyboard up (✳: just the bar), the icon = the bar's recent
+list, ✳ = a new chat. **Nothing polls**: it is redrawn when the app learns
+something — the aim changes, the list of chats is loaded, the card shows a
+reply (`Aimed.set` / `keep` / `saw` → `BarWidget.update`); no
+`updatePeriodMillis`. So its last reply is the one the phone last saw, not
+the server's latest: a reply that arrives while nothing of Jarvis is open
+shows only once the card or the home screen has been opened. Pure part in
+`core/BarLine.kt`. The test itself (the phone's own launcher for a few days)
+is the owner's; its outcome goes on the board's ticket.
+
 ### Order (Dev board tickets)
 
 1. `sheet-screen` — the sheet as its own screen. **Built 20 Dec** (see *The sheet*).
 2. `bar-target` — the bar's target, the recent stack, the gestures; the sheet as a card on the bar, in-process. **Built 20 Dec** (see *The bar*, *The sheet*).
 3. `app-in-sheet` — Jarvis app tiles open in the sheet. **Built 20 Dec** (see *The sheet*).
 3b. `card-polish` — the owner's feedback on 1.0.451: no strip, closed/half/full, swipe on the bar, no handle or ✕, tabs as swiped pages, the list of chats in the card, apps scroll at half. **Built 20 Dec** (see *The bar*, *The sheet*).
-4. `bar-widget` — the parallel test on the phone's own launcher.
+4. `bar-widget` — the parallel test on the phone's own launcher. **Widget built 21 Dec** (see *Launcher or just an app*); the days on the stock launcher are the owner's.
 
 Then: `home-chat-items`, `home-app-cards`, `app-api-chats`,
 `launcher-motion`; `widgets-for-apps` parked.

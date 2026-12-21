@@ -19,6 +19,7 @@ available" on his phone within the hour (the launcher checks every half hour).
 | Battery check | `android/tools/idle-cpu.sh` (after `emulator.sh up`) |
 | The sheet in the launcher | In-process (`ui/Panel.kt`, under the home's bar): tap a Jarvis app's tile (the fixtures' apps are in the drawer), or aim the bar (tap its icon, pick one) and swipe up on the bar; what it shows: `emulator.sh js 'JSON.stringify(window.jarvisSheet)'`. Gestures: `emulator.sh adb shell input motionevent DOWN/MOVE/UP x y` (one process per event, ~0.3 s each: slow enough to follow the finger and hold a swipe mid-way for a screenshot, too slow for the icon's drag right, which then reads as a hold — use `input swipe x0 y0 x1 y1 200` for that). A touch made by `js` (an `element.click()`) is not a touch: the bar re-reads the page only after a real one |
 | Open `SheetActivity` (outside the launcher, debug builds) | `emulator.sh adb shell am start -n app.jarvis.launcher/.SheetActivity --es chat <id> [--es tab app\|chat\|new\|thread:<id>]` |
+| The widget on another launcher | `emulator.sh adb shell cmd package set-home-activity com.google.android.apps.nexuslauncher/com.google.android.apps.nexuslauncher.NexusLauncherActivity`, Home, hold an empty spot → *Widgets* → search "Jarvis" → tap the preview → *Add*. Its text, icon and ✳ open `SheetActivity`. Back to ours: `set-home-activity app.jarvis.launcher/.LauncherActivity` |
 
 `agent/data/` is private (gitignored, hidden from Jarvis's own agent). The
 screenshots show the owner's real phone: **never** copy their content —

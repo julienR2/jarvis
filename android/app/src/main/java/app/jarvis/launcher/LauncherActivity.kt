@@ -364,9 +364,6 @@ class LauncherActivity : ComponentActivity(), WebHost.Host, LauncherActions, She
         down()
     }
 
-    /** The launcher's card is never aside: it is open or closed. */
-    override fun aside() = Unit
-
     /**
      * A swipe on the bar (docs/launcher.md, *The sheet*): the card follows it.
      * Closed, only up opens it — on the aim, or with ✳ on what it last
@@ -437,6 +434,7 @@ class LauncherActivity : ComponentActivity(), WebHost.Host, LauncherActions, She
         if (expected != null && info.chat != expected) return
         expected = null
         sheet.info = info
+        Aimed.saw(info)
         val aim = Aiming.fromSheet(info)
         Aimed.set(aim)
         Aimed.lastShown = aim

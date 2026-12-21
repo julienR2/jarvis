@@ -45,14 +45,6 @@ class SheetTest {
         assertNull(Sheet.back(SheetState.Down))
     }
 
-    @Test fun `the strip is swiped away by a third of the width or a flick`() {
-        assertTrue(Sheet.swipedAway(400f, 0f, 1080f))
-        assertTrue(Sheet.swipedAway(-400f, 0f, 1080f))
-        assertFalse(Sheet.swipedAway(200f, 0f, 1080f))
-        assertTrue(Sheet.swipedAway(120f, 2500f, 1080f))
-        assertFalse(Sheet.swipedAway(120f, -2500f, 1080f))
-    }
-
     @Test fun `what the page says it shows`() {
         val raw = "\"{\\\"chat\\\":\\\"c1\\\",\\\"title\\\":\\\"🏛️ Succession\\\",\\\"tab\\\":\\\"thread:t1\\\",\\\"thread\\\":\\\"t1\\\",\\\"threadTitle\\\":\\\"Notary\\\",\\\"newThread\\\":false,\\\"target\\\":\\\"t1\\\",\\\"last\\\":\\\"Sent.\\\",\\\"unread\\\":true}\""
         val info = Sheet.info(raw)!!
