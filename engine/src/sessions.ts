@@ -150,6 +150,17 @@ export interface Session {
   turnTools: { count: number; ms: number }
 }
 
+// Where the CLI compacts a conversation, whatever the model's own window
+// (CLAUDE_CODE_AUTO_COMPACT_WINDOW: the effective window is the smaller of the
+// two). Every model call re-reads the whole context, so a chat left to grow
+// towards a 1M window costs more per question every day: measured on a long
+// design chat, 155 of its 202 calls ran above 190k and made 90% of its cost.
+// Past this, the CLI summarises and starts again from the summary; the backend
+// then puts the topic brief and dossier memory back (see forgetSeen), and the
+// full history stays readable through /internal/conversations/<id>/messages.
+// Also what the context meter measures against, since it's the real ceiling.
+const AUTO_COMPACT_WINDOW = parseInt(process.env.ENGINE_AUTO_COMPACT_WINDOW || '') || 200_000
+
 // Known context windows, matched on the full model id. Anything not listed
 // reports null — the CLI fills it in from the result event, which beats
 // guessing. Matching by family name alone would be wrong: `opus` and `sonnet`
@@ -173,7 +184,8 @@ const MODEL_WINDOWS: [RegExp, number][] = [
  */
 function windowForModel(model?: string): number | null {
   if (!model) return null
-  return MODEL_WINDOWS.find(([pattern]) => pattern.test(model))?.[1] ?? null
+  const own = MODEL_WINDOWS.find(([pattern]) => pattern.test(model))?.[1]
+  return own ? Math.min(own, AUTO_COMPACT_WINDOW) : null
 }
 
 // An hour, the prompt cache's TTL: a session reaped sooner makes the next
@@ -589,6 +601,8 @@ function startQuery(sess: Session, resumeSessionId: string | null): void {
         // the prompt (token-overhead.md, cut #3). Bundled skills stay: never
         // disable them without this, which inlines Workflow's whole reference.
         CLAUDE_CODE_DISABLE_WORKFLOWS: '1',
+        // Compact at 200k rather than near the model's 1M (see AUTO_COMPACT_WINDOW).
+        CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(AUTO_COMPACT_WINDOW),
         // Before sess.envVars, so a caller can override it. An isolated run
         // (cron/webhook with inherit_context = 0) keys its session by a
         // throwaway `cron-*`/`hook-*` id, but its output lands in a real
@@ -1050,7 +1064,7 @@ function messageHandler(sess: Session): (msg: SDKMessage) => void {
       const own = sess.model
         ? (ev.modelUsage ?? {})[sess.model]?.contextWindow
         : undefined
-      if (typeof own === 'number' && own > 0) sess.contextWindow = own
+      if (typeof own === 'number' && own > 0) sess.contextWindow = Math.min(own, AUTO_COMPACT_WINDOW)
 
       const result =
         (typeof ev.result === 'string' && ev.result.trim()) ||
