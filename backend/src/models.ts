@@ -4,8 +4,9 @@
 // chosen — that null is the "use the global default" marker. resolveModel()
 // turns it into a concrete id at invocation time.
 //
-// The `update-claude-cli` skill edits LATEST automatically when a new model
-// generation ships. Nothing else in the backend should hardcode a model id.
+// When a new model generation ships, LATEST is edited by hand from the host,
+// usually along with a bump of the engine's Agent SDK. Nothing else in the
+// backend should hardcode a model id.
 import { readFileSync } from 'fs'
 import { isLocalModel } from './local-llm.js'
 
@@ -21,8 +22,8 @@ import { isLocalModel } from './local-llm.js'
  */
 export const LATEST = {
   fable: 'claude-fable-5-2',
-  opus: 'claude-opus-5-5',
-  sonnet: 'claude-sonnet-5-5',
+  opus: 'claude-opus-5-6',
+  sonnet: 'claude-sonnet-5-6',
   haiku: 'claude-haiku-5-5',
 } as const
 
