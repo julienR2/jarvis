@@ -974,6 +974,19 @@ function messageHandler(sess: Session): (msg: SDKMessage) => void {
         runningTasks.delete(ev.task_id)
         narratingTasks.delete(ev.task_id)
       }
+      // The CLI summarising a long conversation (AUTO_COMPACT_WINDOW, or a
+      // /compact): up to a minute of silence otherwise. Said as a step, so it
+      // is the live status line while it runs and one line in the trail after,
+      // in words that don't need "compaction" explained.
+      if (ev.subtype === 'status' && ev.status === 'compacting') {
+        console.log('[session] -> compacting')
+        markBusy(sess)
+        pushEvent(sess, { type: 'tool', name: 'Summarising the conversation so far…', group: activityGroup })
+      }
+      if (ev.subtype === 'compact_boundary') {
+        const m = ev.compact_metadata
+        console.log(`[session] -> compacted (${m?.trigger}): ${m?.pre_tokens} → ${m?.post_tokens ?? '?'} tokens`)
+      }
     }
 
     if (ev.type === 'assistant' && ev.message?.content) {
