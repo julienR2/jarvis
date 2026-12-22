@@ -89,7 +89,9 @@ test.describe('threads from a passage', () => {
     await expect(mark).toContainText('A paragraph with bold')
 
     // Closed (its tab), then reopened from its mark.
-    await page.getByRole('tablist', { name: 'Side panel tabs' }).getByRole('button', { name: /^Close A paragraph with/ }).click()
+    const strip = page.getByRole('tablist', { name: 'Side panel tabs' })
+    await strip.getByRole('tab', { name: /A paragraph with/ }).hover()
+    await strip.getByRole('button', { name: /^Close A paragraph with/ }).click()
     await expect(panel).toHaveCount(0)
     await expect(page).not.toHaveURL(/thread=/)
     await mark.click()

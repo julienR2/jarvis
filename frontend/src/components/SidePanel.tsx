@@ -324,6 +324,9 @@ function TabButton({ item, selected, onSelect, draggable, dragged, onDragStart, 
   // app, a dossier's memory — is framed, so the strip reads as fixed tabs then the rest.
   const fixed = primary || (!item.movable && !onClose)
   const badge = !selected && item.badge ? item.badge : undefined
+  // The pin and the close take no room until the tab is hovered or focused —
+  // the title gives way to them then — except where nothing hovers (a phone).
+  const reveal = 'hidden group-hover:flex group-focus-within:flex [@media(hover:none)]:flex'
   return (
     <div
       role='tab'
@@ -341,7 +344,7 @@ function TabButton({ item, selected, onSelect, draggable, dragged, onDragStart, 
         onDragStart()
       } : undefined}
       onDragEnd={draggable ? onDragEnd : undefined}
-      className={`group flex items-center gap-1.5 h-8 pl-2.5 ${onPin || onClose ? 'pr-1' : 'pr-2.5'} ${primary ? 'max-w-[16rem]' : 'max-w-[13rem]'} ${fixed ? 'border border-border' : ''} shrink-0 rounded-lg cursor-pointer select-none transition-colors ${
+      className={`group flex items-center gap-1.5 h-8 pl-2.5 ${onPin || onClose ? 'pr-2.5 group-hover:pr-1 group-focus-within:pr-1 [@media(hover:none)]:pr-1' : 'pr-2.5'} ${primary ? 'max-w-[16rem]' : 'max-w-[10rem]'} ${fixed ? 'border border-border' : ''} shrink-0 rounded-lg cursor-pointer select-none transition-colors ${
         primary ? 'text-[13px]' : 'text-xs'
       } ${
         selected ? 'bg-surface2 text-text-primary font-medium' : 'text-text-muted hover:text-text-primary hover:bg-surface2/60'
@@ -355,7 +358,7 @@ function TabButton({ item, selected, onSelect, draggable, dragged, onDragStart, 
           onClick={(e) => { e.stopPropagation(); onPin() }}
           title='Keep this tab'
           aria-label={`Keep ${title}`}
-          className='p-0.5 rounded opacity-0 group-hover:opacity-100 [@media(hover:none)]:opacity-100 hover:bg-border transition-opacity'
+          className={`${reveal} shrink-0 p-0.5 rounded hover:bg-border`}
         >
           <Pin size={11} />
         </button>
@@ -365,7 +368,7 @@ function TabButton({ item, selected, onSelect, draggable, dragged, onDragStart, 
           onClick={(e) => { e.stopPropagation(); onClose() }}
           title='Close'
           aria-label={`Close ${title}`}
-          className={`p-0.5 rounded hover:bg-border transition-opacity ${selected ? 'opacity-70' : 'opacity-0'} group-hover:opacity-100 [@media(hover:none)]:opacity-70`}
+          className={`${reveal} shrink-0 p-0.5 rounded hover:bg-border [@media(hover:none)]:opacity-70`}
         >
           <X size={12} />
         </button>
