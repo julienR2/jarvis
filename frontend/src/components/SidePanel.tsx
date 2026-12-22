@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react'
 import { Archive, Brain, ExternalLink, FileText, FolderInput, FolderMinus, FolderOpen, Globe, Pin, Plus, RefreshCw, X } from 'lucide-react'
 import { api, tabContentUrl, type ChatTab } from '../api'
 import { useTabsStore } from '../stores/tabsStore'
@@ -324,9 +324,10 @@ function TabButton({ item, selected, onSelect, draggable, dragged, onDragStart, 
   // app, a dossier's memory — is framed, so the strip reads as fixed tabs then the rest.
   const fixed = primary || (!item.movable && !onClose)
   const badge = !selected && item.badge ? item.badge : undefined
-  // The pin and the close take no room until the tab is hovered or focused —
-  // the title gives way to them then — except where nothing hovers (a phone).
-  const reveal = 'hidden group-hover:flex group-focus-within:flex [@media(hover:none)]:flex'
+  // The pin and the close take no room: hovered, they show over the end of the
+  // title, which fades out under them. Where nothing hovers (a phone) they
+  // sit after it, taking their room.
+  const buttons = onPin || onClose
   return (
     <div
       role='tab'
@@ -344,21 +345,25 @@ function TabButton({ item, selected, onSelect, draggable, dragged, onDragStart, 
         onDragStart()
       } : undefined}
       onDragEnd={draggable ? onDragEnd : undefined}
-      className={`group flex items-center gap-1.5 h-8 pl-2.5 ${onPin || onClose ? 'pr-2.5 group-hover:pr-1 group-focus-within:pr-1 [@media(hover:none)]:pr-1' : 'pr-2.5'} ${primary ? 'max-w-[16rem]' : 'max-w-[10rem]'} ${fixed ? 'border border-border' : ''} shrink-0 rounded-lg cursor-pointer select-none transition-colors ${
+      className={`group flex items-center gap-1.5 h-8 pl-2.5 ${buttons ? 'relative pr-2.5 [@media(hover:none)]:pr-1' : 'pr-2.5'} ${primary ? 'max-w-[16rem]' : 'max-w-[10rem]'} ${fixed ? 'border border-border' : ''} shrink-0 rounded-lg cursor-pointer select-none transition-colors ${
         primary ? 'text-[13px]' : 'text-xs'
       } ${
         selected ? 'bg-surface2 text-text-primary font-medium' : 'text-text-muted hover:text-text-primary hover:bg-surface2/60'
       } ${dragged ? 'opacity-40' : ''}`}
     >
       {icon && <span className='shrink-0'>{icon}</span>}
-      <span className={`truncate ${temporary ? 'italic' : ''}`}>{title}</span>
+      <span
+        className={`truncate ${temporary ? 'italic' : ''} ${buttons ? 'group-hover:[mask-image:linear-gradient(to_left,transparent_var(--under),black_calc(var(--under)+1rem))] [@media(hover:none)]:![mask-image:none]' : ''}`}
+        style={buttons ? { '--under': onPin && onClose ? '1.75rem' : '0.5rem' } as CSSProperties : undefined}
+      >{title}</span>
       {badge ? <span className='shrink-0 rounded-full bg-accent px-1.5 text-[10px] font-medium text-white'>{badge}</span> : null}
+      {buttons && <span className='absolute inset-y-0 right-1 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 [@media(hover:none)]:static [@media(hover:none)]:opacity-100'>
       {onPin && (
         <button
           onClick={(e) => { e.stopPropagation(); onPin() }}
           title='Keep this tab'
           aria-label={`Keep ${title}`}
-          className={`${reveal} shrink-0 p-0.5 rounded hover:bg-border`}
+          className='p-0.5 rounded hover:bg-border'
         >
           <Pin size={11} />
         </button>
@@ -368,11 +373,12 @@ function TabButton({ item, selected, onSelect, draggable, dragged, onDragStart, 
           onClick={(e) => { e.stopPropagation(); onClose() }}
           title='Close'
           aria-label={`Close ${title}`}
-          className={`${reveal} shrink-0 p-0.5 rounded hover:bg-border [@media(hover:none)]:opacity-70`}
+          className='p-0.5 rounded hover:bg-border [@media(hover:none)]:opacity-70'
         >
           <X size={12} />
         </button>
       )}
+      </span>}
     </div>
   )
 }
