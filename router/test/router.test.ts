@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import http from 'node:http'
-import type { AddressInfo } from 'node:net'
+import net, { type AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
+import { socketLauncher } from '../src/launcher.ts'
 import { createRouter, type Config } from '../src/server.ts'
 
 const closers: Array<() => void> = []
@@ -58,7 +59,7 @@ async function backend(name: string, emails: string[] = []) {
 }
 
 async function router(overrides: Partial<Config> & { defaultBackend: string }) {
-  const config: Config = { dataDir: tmp(), signupOpen: false, defaultEmails: [], pool: [], ...overrides }
+  const config: Config = { dataDir: tmp(), signupOpen: false, defaultEmails: [], pool: [], maxAccounts: 5, ...overrides }
   return { config, url: await listen(createRouter(config)) }
 }
 
@@ -331,4 +332,86 @@ test('the registry and the cookie secret survive a restart', async () => {
   assert.equal((await post(`${again.url}/api/auth/signup`, { email: 'julia@example.com', password: 'password' })).status, 409)
   assert.equal((await post(`${again.url}/api/auth/signup`, { email: 'new@example.com', password: 'password' })).status, 503)
   assert.equal(main.seen.filter((s) => s.url === '/api/auth/setup').length, 0)
+})
+
+/** Stands in for accounts/launcher.mjs: logs each command, answers `reply`'s verdict. */
+async function launcherSocket(reply: (cmd: string) => string | Error = (cmd) => (cmd === 'setup-code' ? 'c0de' : 'ready')) {
+  const asked: string[] = []
+  const path = join(tmp(), 'l.sock')
+  const server = net.createServer((conn) => {
+    conn.on('data', (line) => {
+      const { cmd, id } = JSON.parse(String(line))
+      asked.push(`${cmd} ${id}`)
+      const answer = reply(cmd)
+      conn.end(JSON.stringify(answer instanceof Error ? { ok: false, error: answer.message } : { ok: true, result: answer }) + '\n')
+    })
+  })
+  closers.push(() => server.close())
+  await new Promise<void>((resolve) => server.listen(path, resolve))
+  return { path, asked }
+}
+
+const ID = 'abcdefghijkl'
+const kim = { id: ID, email: 'kim@example.com', backend: `http://acct-${ID}:3005` }
+
+test('launcher socket: provisioning starts the account, then reads its setup code', async () => {
+  const l = await launcherSocket()
+  assert.deepEqual(await socketLauncher(l.path, 'http://main').provision(ID), { url: `http://acct-${ID}:3005`, setupCode: 'c0de' })
+  assert.deepEqual(l.asked, [`up ${ID}`, `setup-code ${ID}`])
+
+  const broken = await launcherSocket((cmd) => (cmd === 'up' ? new Error('did not start') : 'stopped'))
+  await assert.rejects(socketLauncher(broken.path, 'http://main').provision(ID), /did not start/)
+  assert.deepEqual(broken.asked, [`up ${ID}`, `down ${ID}`])
+  await assert.rejects(socketLauncher('/nonexistent/l.sock', 'http://main').provision(ID), /ENOENT/)
+})
+
+test('launcher socket: an account is started once, and again after it was unreachable or failed', async () => {
+  let fail = false
+  const l = await launcherSocket(() => (fail ? new Error('no') : 'ready'))
+  const launcher = socketLauncher(l.path, 'http://main')
+  assert.equal(await launcher.urlFor({ id: 'default', email: '', backend: 'default' }), 'http://main')
+  assert.equal(l.asked.length, 0)
+  assert.deepEqual(await Promise.all([launcher.urlFor(kim), launcher.urlFor(kim)]), [kim.backend, kim.backend])
+  await launcher.urlFor(kim)
+  assert.equal(l.asked.length, 1)
+  launcher.unreachable!(kim)
+  fail = true
+  await assert.rejects(launcher.urlFor(kim))
+  fail = false
+  await launcher.urlFor(kim)
+  assert.equal(l.asked.length, 3)
+})
+
+test('launcher socket: a request the backend did not take makes the next one start it', async () => {
+  const main = await backend('main')
+  const l = await launcherSocket()
+  const dataDir = tmp()
+  writeFileSync(join(dataDir, 'accounts.json'), JSON.stringify([kim]))
+  const r = await router({ dataDir, defaultBackend: main.url, launcherSocket: l.path })
+  const get = () => fetch(`${r.url}/api/x`, { headers: { authorization: `Bearer ${jwt({ email: kim.email })}` } })
+  // acct-<id> resolves nowhere here: every request is a 502.
+  assert.equal((await get()).status, 502)
+  assert.equal((await get()).status, 502)
+  assert.deepEqual(l.asked, [`up ${ID}`, `up ${ID}`])
+  assert.equal(main.seen.length, 0)
+})
+
+test('launcher socket: a sign-up that fails stops what it started, and records nothing', async () => {
+  const main = await backend('main')
+  const l = await launcherSocket()
+  const r = await router({ defaultBackend: main.url, signupOpen: true, launcherSocket: l.path })
+  assert.equal((await post(`${r.url}/api/auth/signup`, { email: 'kim@example.com', password: 'password' })).status, 502)
+  assert.deepEqual(l.asked.map((a) => a.split(' ')[0]), ['up', 'setup-code', 'down'])
+  assert.equal(new Set(l.asked.map((a) => a.split(' ')[1])).size, 1)
+})
+
+test('sign-up stops at the account cap, the default install not counted', async () => {
+  const main = await backend('main', ['julia@example.com'])
+  const spares = await Promise.all([backend('one'), backend('two')])
+  const r = await router({ defaultBackend: main.url, signupOpen: true, maxAccounts: 1, pool: spares.map(({ url, secretsPath }) => ({ url, secretsPath })) })
+  await post(`${r.url}/api/auth/login`, { email: 'julia@example.com', password: 'password' })
+  const signup = (email: string) => post(`${r.url}/api/auth/signup`, { email, password: 'password' })
+  assert.equal((await signup('sam@example.com')).status, 200)
+  assert.equal((await signup('kim@example.com')).status, 503)
+  assert.equal(spares[1].seen.length, 0)
 })

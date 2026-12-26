@@ -60,6 +60,8 @@ export interface ProxyOptions {
   body?: Buffer
   /** Called with the upstream status; may return a Set-Cookie to add. */
   onStatus?: (status: number) => string | undefined
+  /** Called when the backend could not be reached. */
+  onUnreachable?: () => void
 }
 
 export function proxy(req: http.IncomingMessage, res: http.ServerResponse, target: string, opts: ProxyOptions = {}): void {
@@ -95,6 +97,7 @@ export function proxy(req: http.IncomingMessage, res: http.ServerResponse, targe
     if (res.destroyed) return // the client left and we hung up ourselves, below
     logError('upstream', req, err)
     if (res.headersSent) return void res.destroy()
+    opts.onUnreachable?.()
     // Close: part of the request body may still be on its way, with nowhere to go.
     res.writeHead(502, { 'content-type': 'application/json', connection: 'close' }).end(JSON.stringify(STARTING))
   })
@@ -117,7 +120,7 @@ function splice(from: Socket, to: Socket): void {
 }
 
 /** WebSocket (or any) upgrade: replay the handshake upstream, then splice the two sockets. */
-export function proxyUpgrade(req: http.IncomingMessage, socket: Duplex, head: Buffer, target: string): void {
+export function proxyUpgrade(req: http.IncomingMessage, socket: Duplex, head: Buffer, target: string, onUnreachable?: () => void): void {
   const up = upstreamRequest(target, req, { ...upstreamHeaders(req), connection: 'Upgrade', upgrade: req.headers.upgrade })
   const headLines = (from: http.IncomingMessage, skip: (name: string) => boolean) => {
     let lines = `HTTP/1.1 ${from.statusCode} ${from.statusMessage}\r\n`
@@ -145,6 +148,7 @@ export function proxyUpgrade(req: http.IncomingMessage, socket: Duplex, head: Bu
   up.on('error', (err) => {
     if (socket.destroyed) return
     logError('upstream upgrade', req, err)
+    onUnreachable?.()
     socket.end('HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
   })
   socket.on('error', () => up.destroy())

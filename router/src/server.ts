@@ -1,7 +1,7 @@
 import http from 'node:http'
 import type { Duplex } from 'node:stream'
 import { ACCOUNT_COOKIE, DEFAULT_ID, newAccountId, openRegistry, type Account } from './accounts.ts'
-import { staticLauncher, type Launcher, type PoolEntry } from './launcher.ts'
+import { socketLauncher, staticLauncher, type Launcher, type PoolEntry } from './launcher.ts'
 import { parseCookies, proxy, proxyUpgrade, STARTING, type ProxyOptions } from './proxy.ts'
 
 export interface Config {
@@ -11,6 +11,10 @@ export interface Config {
   /** Lowercased emails of the default install: never available to sign-up. */
   defaultEmails: string[]
   pool: PoolEntry[]
+  /** Where accounts/launcher.mjs listens. Unset: accounts come from `pool`. */
+  launcherSocket?: string
+  /** How many accounts sign-up may create, the default install not counted. */
+  maxAccounts: number
 }
 
 const MAX_BODY = 16 * 1024
@@ -77,7 +81,9 @@ function locate(req: http.IncomingMessage): { path: string; query: URLSearchPara
 
 export function createRouter(cfg: Config): http.Server {
   const registry = openRegistry(cfg.dataDir)
-  const launcher: Launcher = staticLauncher(cfg.pool, registry, cfg.defaultBackend)
+  const launcher: Launcher = cfg.launcherSocket
+    ? socketLauncher(cfg.launcherSocket, cfg.defaultBackend)
+    : staticLauncher(cfg.pool, registry, cfg.defaultBackend)
   const DEFAULT: Account = { id: DEFAULT_ID, email: '', backend: DEFAULT_ID }
 
   const accountCookie = (id: string, req: http.IncomingMessage) => {
@@ -116,7 +122,7 @@ export function createRouter(cfg: Config): http.Server {
 
   async function forward(req: http.IncomingMessage, res: http.ServerResponse, account: Account, opts?: ProxyOptions): Promise<void> {
     const target = await targetOf(account)
-    if (target) proxy(req, res, target, opts)
+    if (target) proxy(req, res, target, { ...opts, onUnreachable: () => launcher.unreachable?.(account) })
     else send(res, 502, STARTING)
   }
 
@@ -168,6 +174,7 @@ export function createRouter(cfg: Config): http.Server {
     const id = newAccountId()
     let spare: { url: string; setupCode: string }
     try {
+      if (registry.all().filter((a) => a.id !== DEFAULT_ID).length >= cfg.maxAccounts) throw new Error('all accounts are taken')
       spare = await launcher.provision(id)
     } catch (err) {
       console.error(`[router] sign-up: ${(err as Error).message}`)
@@ -184,6 +191,7 @@ export function createRouter(cfg: Config): http.Server {
       const { token } = parseJson(Buffer.from(await res.arrayBuffer()))
       if (!res.ok || typeof token !== 'string') {
         console.error(`[router] sign-up: setup on ${spare.url} answered ${res.status}`)
+        await launcher.discard?.(id)
         return failed
       }
       // Only now: an account is recorded once its backend really belongs to it.
@@ -191,6 +199,7 @@ export function createRouter(cfg: Config): http.Server {
       return { status: 200, body: { token }, cookie: accountCookie(id, req) }
     } catch (err) {
       console.error(`[router] sign-up: setup on ${spare.url} failed: ${(err as Error).message}`)
+      await launcher.discard?.(id)
       return failed
     }
   }
@@ -242,7 +251,9 @@ export function createRouter(cfg: Config): http.Server {
     const refuse = (status: number) => socket.end(`HTTP/1.1 ${status} ${http.STATUS_CODES[status]}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`)
     const at = locate(req)
     if (typeof at === 'number') return void refuse(at)
-    targetOf(pick(req, at.query)).then((target) => (target ? proxyUpgrade(req, socket, head, target) : refuse(502)))
+    const account = pick(req, at.query)
+    targetOf(account).then((target) =>
+      target ? proxyUpgrade(req, socket, head, target, () => launcher.unreachable?.(account)) : refuse(502))
   })
 
   return server

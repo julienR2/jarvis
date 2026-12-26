@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { connect } from 'node:net'
 import { DEFAULT_ID, type Account, type Registry } from './accounts.ts'
 
 export interface Launcher {
@@ -6,6 +7,10 @@ export interface Launcher {
   provision(accountId: string): Promise<{ url: string; setupCode: string }>
   /** Where an existing account's backend answers, starting it if needed. */
   urlFor(account: Account): Promise<string>
+  /** The account's backend did not answer: check that it runs before the next request. */
+  unreachable?(account: Account): void
+  /** A provisioned account that nobody got: its sign-up failed after all. */
+  discard?(accountId: string): Promise<unknown>
 }
 
 /** A spare backend: already running, never set up. */
@@ -43,5 +48,69 @@ export function staticLauncher(pool: PoolEntry[], registry: Registry, defaultBac
     async urlFor(account) {
       return account.id === DEFAULT_ID ? defaultBackend : account.backend
     },
+  }
+}
+
+/** How long an account is taken to be up without asking the launcher again. */
+const KNOWN_UP = 30_000
+/** Above the launcher's own limit on a command. */
+const LAUNCHER_TIMEOUT = 250_000
+
+/** One command to accounts/launcher.mjs on the host: a JSON line each way. */
+function ask(socketPath: string, cmd: 'up' | 'down' | 'setup-code', id: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let answer = ''
+    const socket = connect(socketPath, () => socket.write(JSON.stringify({ cmd, id }) + '\n'))
+    socket.setEncoding('utf8')
+    socket.setTimeout(LAUNCHER_TIMEOUT, () => socket.destroy(new Error('no answer')))
+    socket.on('data', (chunk) => (answer += chunk))
+    socket.on('error', (err) => reject(new Error(`launcher: ${cmd}: ${err.message}`)))
+    socket.on('end', () => {
+      try {
+        const { ok, result, error } = JSON.parse(answer)
+        if (ok === true && typeof result === 'string') resolve(result)
+        else reject(new Error(`launcher: ${cmd}: ${error}`))
+      } catch {
+        reject(new Error(`launcher: ${cmd}: unreadable answer`))
+      }
+    })
+  })
+}
+
+/** A stack of containers per account, started on demand by the launcher on the host. */
+export function socketLauncher(socketPath: string, defaultBackend: string): Launcher {
+  const backendOf = (id: string) => `http://acct-${id}:3005`
+  // The start in progress, or the last one that worked. Requests arriving
+  // together share one.
+  const up = new Map<string, { ready: Promise<unknown>; until: number }>()
+
+  return {
+    async provision(id) {
+      try {
+        await ask(socketPath, 'up', id)
+        return { url: backendOf(id), setupCode: await ask(socketPath, 'setup-code', id) }
+      } catch (err) {
+        await this.discard!(id)
+        throw err
+      }
+    },
+    async urlFor({ id }) {
+      if (id === DEFAULT_ID) return defaultBackend
+      let known = up.get(id)
+      if (!known || known.until < Date.now()) {
+        const starting = { ready: ask(socketPath, 'up', id) as Promise<unknown>, until: Infinity }
+        known = starting
+        up.set(id, starting)
+        starting.ready.then(
+          () => (starting.until = Date.now() + KNOWN_UP),
+          () => { if (up.get(id) === starting) up.delete(id) },
+        )
+      }
+      await known.ready
+      return backendOf(id)
+    },
+    unreachable: ({ id }) => void up.delete(id),
+    // Best effort: what is left is a stopped account nobody can log in to.
+    discard: (id) => ask(socketPath, 'down', id).catch(() => {}),
   }
 }

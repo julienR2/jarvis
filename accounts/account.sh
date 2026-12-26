@@ -6,6 +6,8 @@
 #   account.sh status <id>    ready | starting | stopped | absent
 #   account.sh list           every account and its status
 #   account.sh destroy <id> --yes [--delete-data]
+#   account.sh release        make the last commit what accounts start on
+#   account.sh restart-all    restart every running account, onto that release
 #
 # Takes an id and nothing else: no Compose option can come from the caller.
 # Settings are environment variables, for whoever installs it (docs/accounts.md).
@@ -18,6 +20,10 @@ NETWORK=${ACCOUNTS_NETWORK:-jarvis-accounts}
 # First two octets of the accounts' subnets: .0 is the shared network, .1 to
 # .254 one account each.
 SUBNETS=${ACCOUNTS_SUBNETS:-10.213}
+# Accounts run an export of a commit, never the checkout, where an edit may be
+# half done. Resolved here, once: a running account keeps the release it started on.
+RELEASES=$ROOT/releases
+RELEASE=$(readlink -e "$RELEASES/current" || true)
 
 die() { echo "error: $*" >&2; exit 1; }
 
@@ -26,7 +32,8 @@ lock() { exec 9>"$ROOT/.$1.lock"; flock -w 120 9 || die 'busy'; }
 
 # --env-file: Compose would otherwise read a .env from the current directory.
 compose() {
-  JARVIS_REPO=$REPO ACCOUNT_ID=$ID ACCOUNT_DATA=$DATA ACCOUNTS_NETWORK=$NETWORK \
+  JARVIS_REPO=$REPO ACCOUNT_RELEASE=${RELEASE:-/none} ACCOUNT_RELEASE_NAME=$(basename "${RELEASE:-none}") \
+  ACCOUNT_ID=$ID ACCOUNT_DATA=$DATA ACCOUNTS_NETWORK=$NETWORK \
   ACCOUNT_SUBNET="$SUBNETS.$(cat "$DATA/subnet").0/24" \
     docker compose --env-file /dev/null --progress quiet \
       -p "$PREFIX$ID" -f "$REPO/accounts/compose.yml" "$@"
@@ -38,14 +45,50 @@ status() {
   up=$(docker ps --filter "label=com.docker.compose.project=$PREFIX$ID" \
     --format '{{.Label "com.docker.compose.service"}} {{.Status}}')
   if [ -z "$up" ]; then echo stopped
-  elif grep -q '^backend .*(healthy)' <<< "$up" && grep -q '^engine .*(healthy)' <<< "$up"; then echo ready
+  elif grep -q '^acct-backend .*(healthy)' <<< "$up" && grep -q '^engine .*(healthy)' <<< "$up"; then echo ready
   else echo starting; fi
 }
 
-# The account's directories, and a fresh copy of the skills and rules the repo
-# ships. Only what git tracks: the checkout's agent/ also holds the owner's own.
+accounts() {
+  local f
+  for f in "$ROOT"/*/subnet; do
+    if [ -f "$f" ]; then basename "$(dirname "$f")"; fi
+  done
+}
+
+network() {
+  docker network inspect "$NETWORK" >/dev/null 2>&1 \
+    || docker network create --subnet "$SUBNETS.0.0/24" "$NETWORK" >/dev/null
+}
+
+# The commit's files, plus the mount points Docker cannot create in a read-only
+# mount. The build (frontend/dist) is not in git: accounts share the deployed one.
+release() {
+  local sha old used
+  sha=$(git -C "$REPO" rev-parse --short HEAD)
+  mkdir -p "$RELEASES"
+  if [ ! -d "$RELEASES/$sha" ]; then
+    rm -rf "$RELEASES/.new"
+    mkdir "$RELEASES/.new"
+    git -C "$REPO" archive HEAD | tar -xf - -C "$RELEASES/.new"
+    mkdir "$RELEASES/.new"/{backend,engine}/node_modules
+    mv -T "$RELEASES/.new" "$RELEASES/$sha"
+  fi
+  touch "$RELEASES/$sha"
+  ln -sfn "$sha" "$RELEASES/.current"
+  mv -T "$RELEASES/.current" "$RELEASES/current"
+  # Keep the last three, and any older one an account is still running.
+  while read -r old; do
+    used=$(docker ps -q --filter "label=jarvis.release=$old")
+    [ -n "$used" ] || rm -rf "${RELEASES:?}/$old"
+  done < <(find "$RELEASES" -mindepth 1 -maxdepth 1 -type d -printf '%T@ %f\n' | sort -rn | tail -n +4 | cut -d' ' -f2)
+  echo "$sha"
+}
+
+# The account's directories, and a fresh copy of the release's skills and rules.
 prepare() {
-  local name
+  local dir
+  [ -n "$RELEASE" ] || die 'no release yet: run account.sh release'
   # Docker would create it, owned by root.
   [ -d "$REPO/frontend/dist" ] || die 'the frontend is not built yet'
   mkdir -p "$DATA"/{data/engine,state,workspace/apps,uploads,skills,rules,home}
@@ -58,23 +101,20 @@ prepare() {
       die 'no subnet left'
     ) 8>"$ROOT/.subnets.lock"
   fi
-  while read -r name; do rm -rf "${DATA:?}/skills/$name"; done \
-    < <(git -C "$REPO/agent" ls-files skills | cut -d/ -f2 | sort -u)
+  for dir in "$RELEASE"/agent/skills/*; do rm -rf "${DATA:?}/skills/$(basename "$dir")"; done
   find "$DATA/rules" -mindepth 1 -delete
-  git -C "$REPO/agent" ls-files -z skills rules \
-    | tar -C "$REPO/agent" --null -T - -cf - | tar -C "$DATA" -xf -
-  docker network inspect "$NETWORK" >/dev/null 2>&1 \
-    || docker network create --subnet "$SUBNETS.0.0/24" "$NETWORK" >/dev/null
+  cp -R "$RELEASE/agent/skills" "$RELEASE/agent/rules" "$DATA/"
+  network
 }
 
 CMD=${1:-}
 ID=${2:-}
 case "$CMD" in
-  list) [ $# = 1 ] || die 'list takes no argument' ;;
+  list|release|restart-all) [ $# = 1 ] || die "$CMD takes no argument" ;;
   up|down|status|destroy)
     [[ $ID =~ ^[a-z2-7]{12}$ ]] || die 'bad account id'
     [ "$CMD" = destroy ] || [ $# = 2 ] || die 'unexpected argument' ;;
-  *) sed -n '2,8p' "$0" >&2; exit 2 ;;
+  *) sed -n '2,10p' "$0" >&2; exit 2 ;;
 esac
 umask 077
 mkdir -p "$ROOT"
@@ -98,11 +138,27 @@ case "$CMD" in
     echo stopped ;;
   status) status ;;
   list)
-    for f in "$ROOT"/*/subnet; do
-      [ -f "$f" ] || continue
-      DATA=$(dirname "$f"); ID=$(basename "$DATA")
+    for ID in $(accounts); do
+      DATA=$ROOT/$ID
       echo "$ID $(status)"
     done ;;
+  release)
+    lock releases
+    release
+    network ;;
+  restart-all)
+    failed=0
+    for ID in $(accounts); do
+      DATA=$ROOT/$ID
+      case "$(status)" in stopped|absent) continue ;; esac
+      # Each its own run: one that fails must not leave the others down.
+      if out=$("$REPO/accounts/account.sh" down "$ID" 2>&1 && "$REPO/accounts/account.sh" up "$ID" 2>&1); then
+        echo "$ID ready"
+      else
+        echo "$ID $(tail -n 1 <<< "$out")"; failed=1
+      fi
+    done
+    exit "$failed" ;;
   destroy)
     [ "${3:-}" = --yes ] && [ $# -le 4 ] && [[ ${4:---delete-data} = --delete-data ]] \
       || die 'usage: destroy <id> --yes [--delete-data]'

@@ -1,0 +1,72 @@
+# Several accounts on one install (docs/accounts.md). Opt in by listing this
+# file last in COMPOSE_FILE, in .env. A file of its own rather than a profile: a
+# profile can add the router, but not point the frontend at it or put stt on a
+# second network, so docker-compose.yml would have to change for everybody.
+services:
+  # Faces the internet, so it holds nothing: no Docker socket, no account's data.
+  # It asks the launcher on the host (accounts/launcher.mjs) to start accounts.
+  accounts-router:
+    image: node:25
+    working_dir: /router
+    command: [ node, src/index.ts ]
+    init: true
+    user: '1000:1000'
+    read_only: true
+    cap_drop: [ ALL ]
+    security_opt: [ 'no-new-privileges:true' ]
+    environment:
+      PORT: 3000
+      # `backend` is this install's own: accounts' backends have another name.
+      DEFAULT_BACKEND: ${ROUTER_DEFAULT_BACKEND:-http://backend:3005}
+      ROUTER_DATA: /home/node/router
+      ROUTER_LAUNCHER_SOCKET: /run/launcher/launcher.sock
+      ROUTER_MAX_ACCOUNTS: ${ROUTER_MAX_ACCOUNTS:-5}
+      ROUTER_SIGNUP: ${ROUTER_SIGNUP:-0}
+      # Required: someone signing up with the owner's email would take over
+      # where the owner's requests go.
+      ROUTER_DEFAULT_EMAILS: ${ROUTER_DEFAULT_EMAILS:?set it to the emails that log in to this install, comma-separated}
+    volumes:
+      - ./router:/router:ro
+      # Who has which account, and the key signing the account cookie. The
+      # image's home directory because a new volume takes the ownership of what
+      # it covers: anywhere else it would be root's.
+      - accounts-router:/home/node
+      - type: bind
+        source: ${ACCOUNTS_ROOT:-${HOME}/.local/state/jarvis-accounts}/launcher
+        target: /run/launcher
+        read_only: true
+        # Docker would create it as root, and the launcher could not use it.
+        bind: { create_host_path: false }
+    networks: [ default, accounts ]
+    healthcheck:
+      test: [ CMD, curl, -fsS, -m, '2', -o, /dev/null, 'http://127.0.0.1:3000/health' ]
+      interval: 30s
+      timeout: 3s
+      start_period: 30s
+      start_interval: 500ms
+    mem_limit: 256m
+    pids_limit: 128
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'
+
+  frontend:
+    environment:
+      BACKEND_URL: http://accounts-router:3000
+    depends_on: [ accounts-router ]
+
+  # Accounts' backends reach it as stt:9000.
+  stt:
+    networks: [ default, accounts ]
+
+networks:
+  # Created by accounts/account.sh, with the first release.
+  accounts:
+    external: true
+    name: ${ACCOUNTS_NETWORK:-jarvis-accounts}
+
+volumes:
+  accounts-router:

@@ -20,6 +20,12 @@ function pool(raw: string | undefined): PoolEntry[] {
   return entries.map((e) => ({ url: e.url.replace(/\/+$/, ''), secretsPath: e.secretsPath }))
 }
 
+function maxAccounts(raw: string | undefined): number {
+  const n = Number(raw || 5)
+  if (!Number.isInteger(n) || n < 0) fail('ROUTER_MAX_ACCOUNTS must be a whole number')
+  return n
+}
+
 const env = process.env
 if (!env.DEFAULT_BACKEND) fail('DEFAULT_BACKEND is required')
 if (!env.ROUTER_DATA) fail('ROUTER_DATA is required')
@@ -30,12 +36,14 @@ const config: Config = {
   signupOpen: env.ROUTER_SIGNUP === '1',
   defaultEmails: (env.ROUTER_DEFAULT_EMAILS ?? '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean),
   pool: pool(env.ROUTER_STATIC_POOL),
+  launcherSocket: env.ROUTER_LAUNCHER_SOCKET || undefined,
+  maxAccounts: maxAccounts(env.ROUTER_MAX_ACCOUNTS),
 }
 
 const port = Number(env.PORT) || 3000
 const server = createRouter(config)
 server.listen(port, () => {
-  console.log(`[router] listening on ${port}, sign-up ${config.signupOpen ? 'open' : 'closed'}, ${config.pool.length} pool entries`)
+  console.log(`[router] listening on ${port}, sign-up ${config.signupOpen ? 'open' : 'closed'}, accounts from ${config.launcherSocket ?? `a pool of ${config.pool.length}`}, at most ${config.maxAccounts}`)
 })
 // Nothing to flush, and open streams never end by themselves: on stop, just go.
 process.on('SIGTERM', () => process.exit(0))
