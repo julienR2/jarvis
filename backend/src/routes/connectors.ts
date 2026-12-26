@@ -11,6 +11,10 @@ import {
   updateConnector,
   deleteConnector,
   getConnectorValues,
+  proxyTarget,
+  redactCredential,
+  SECRETS_VIA_PROXY,
+  underBase,
 } from '../connectors.js'
 
 export async function connectorRoutes(app: FastifyInstance) {
@@ -94,7 +98,8 @@ export async function connectorRoutes(app: FastifyInstance) {
     }
     const qs = url.search
     const base = baseUrl.replace(/\/$/, '')
-    const target = `${base}/${path}${qs}`
+    const target = SECRETS_VIA_PROXY ? proxyTarget(base, req.url, qs) : `${base}/${path}${qs}`
+    if (!target) return reply.code(400).send({ error: `Not a path under ${conn.proxy.baseUrlField}` })
 
     // The caller's headers go upstream (an API wants its Accept, its version
     // header, its content type) — minus anything that identifies the caller to
@@ -107,6 +112,8 @@ export async function connectorRoutes(app: FastifyInstance) {
     }
     if (conn.proxy.authHeader) {
       const v = values[conn.proxy.authHeader.valueField]
+      // The caller's own, in lower case, would be sent along with it.
+      if (v && SECRETS_VIA_PROXY) delete headers[conn.proxy.authHeader.name.toLowerCase()]
       if (v) headers[conn.proxy.authHeader.name] = `${conn.proxy.authHeader.prefix ?? ''}${v}`
     }
     if (conn.proxy.cookieField) {
@@ -149,7 +156,7 @@ export async function connectorRoutes(app: FastifyInstance) {
         const location = upstream.headers.get('location')
         if (upstream.status < 300 || upstream.status >= 400 || !location || hop >= 5) break
         const to = new URL(location, next)
-        if (to.origin !== origin) break // handed back as-is, credential not sent
+        if (to.origin !== origin || (SECRETS_VIA_PROXY && !underBase(base, to))) break // handed back as-is, credential not sent
         next = to.toString()
         // 303 (and, by convention, 301/302 after a POST) turn into a GET.
         if (upstream.status === 303 || ((upstream.status === 301 || upstream.status === 302) && method === 'POST')) {
@@ -158,7 +165,8 @@ export async function connectorRoutes(app: FastifyInstance) {
         }
       }
     } catch (err: any) {
-      return reply.code(502).send({ error: 'Upstream unreachable', message: err?.message })
+      // The message can quote the URL or the header it could not use, credential included.
+      return reply.code(502).send({ error: 'Upstream unreachable', message: SECRETS_VIA_PROXY ? err?.cause?.code : err?.message })
     }
 
     reply.code(upstream.status)
@@ -168,7 +176,7 @@ export async function connectorRoutes(app: FastifyInstance) {
     for (const h of ['content-type', 'content-length', 'content-disposition', 'last-modified', 'etag', 'cache-control', 'link', 'location']) {
       if (h === 'content-length' && compressed) continue
       const v = upstream.headers.get(h)
-      if (v) reply.header(h, v)
+      if (v) reply.header(h, SECRETS_VIA_PROXY && h !== 'content-length' ? redactCredential(conn, v) : v)
     }
     if (!upstream.body) return reply.send()
     return reply.send(Readable.fromWeb(upstream.body as any))

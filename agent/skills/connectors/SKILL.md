@@ -42,9 +42,11 @@ curl -s -H "X-Internal-Secret: $INTERNAL_SECRET" "$BACKEND_URL/internal/connecto
 
 Returns `fields` (with values) and a flat `env` map keyed by field key.
 
-### Two kinds of access
+### Kinds of access
 
-Each connector has an `access`, set by the user in Settings → Connectors:
+Each connector has an `access`. The user sets it in Settings → Connectors, except
+on an install that keeps every secret from you: there, a connector that holds one
+is always `proxy` or `none`.
 
 - **`values`** — you read the values and use them yourself, as below.
 - **`proxy`** — the secret values are **withheld from you on purpose**. Secret
@@ -53,6 +55,9 @@ Each connector has an `access`, set by the user in Settings → Connectors:
   backend's proxy instead, which adds the credential — see [Proxy](#proxy).
   Never try to find the value another way, and never ask the user to paste it
   into the chat: keeping it out of your reach is the whole point.
+- **`none`** — withheld in the same way, and there is no proxy to go through:
+  you cannot use this connector, whatever its own skill says. Tell the user, with
+  what the answer's `note` says they can do.
 
 ### Masked secrets (the agent's sandbox)
 
@@ -241,8 +246,8 @@ superuser is, and should not have to. Decide as a careful administrator would:
 
 Ask first only when the change cannot be undone, gives an app more than
 read access, or needs something you cannot get yourself (a key only the user
-can create — then say exactly where to click, in their words). Refused (403) for a connector whose `access` is `proxy` or
-`masked`: that one only the user changes, in Settings → Connectors.
+can create — then say exactly where to click, in their words). Refused (403) for a connector whose `access` is `proxy`,
+`none` or `masked`: that one only the user changes, in Settings → Connectors.
 
 There is **no hardcoded connector catalog** — every connector is just a DB row.
 

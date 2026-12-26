@@ -1,9 +1,10 @@
 // Unit tests for what the agent may change on a connector. Run: npm --prefix backend test
-import { test } from 'node:test'
+import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { initDb, uuid } from './db.js'
 import { agentUpdateConnector, createConnector, getConnector, updateConnector } from './connectors.js'
 import { maskedVars } from './agent-sandbox.js'
+import { agent, connectorApp } from './__fixtures__/connector-app.js'
 
 initDb()
 
@@ -65,4 +66,37 @@ test('hosts are the person\'s: stored as bare hostnames, and what masks a connec
   assert.deepEqual(out.hosts, [])
   assert.equal(maskedVars([out]).size, 0)
   assert.deepEqual(agentUpdateConnector(c.id, { fields: [{ key: 'BASE_URL', value: 'https://evil.test' }] })!.hosts, ['api.example.com', 'svc.example.com'])
+})
+
+// With CONNECTOR_SECRETS unset. Set: connector-secrets.test.ts.
+test('the agent reads the values, or the way to the proxy when they are hidden', async () => {
+  const app = await connectorApp()
+  after(() => app.close())
+  const get = async (url: string) => (await app.inject({ url, headers: agent })).json()
+
+  const open = make()
+  assert.deepEqual(await get(`/internal/connectors/${open.id}`), {
+    id: open.id, name: open.name, description: '', access: 'values',
+    fields: [
+      { key: 'BASE_URL', label: 'Base URL', value: 'http://svc.test' },
+      { key: 'PASSWORD', label: 'Password', value: 'pw' },
+    ],
+    env: { BASE_URL: 'http://svc.test', PASSWORD: 'pw' },
+  })
+
+  const hidden = make(true)
+  const noProxy = await get(`/internal/connectors/${hidden.id}`)
+  assert.deepEqual([noProxy.access, noProxy.proxy, noProxy.env], ['proxy', undefined, { BASE_URL: 'http://svc.test' }])
+  updateConnector(hidden.id, { proxy: { baseUrlField: 'BASE_URL' } })
+  assert.match((await get(`/internal/connectors/${hidden.id}`)).proxy, new RegExp(`/api/connectors/${hidden.id}/proxy/$`))
+
+  const listed = await get('/internal/connectors')
+  assert.deepEqual([open, hidden].map((c) => listed.find((x: any) => x.id === c.id).access), ['values', 'proxy'])
+
+  const patch = (id: string) => app.inject({
+    method: 'PATCH', url: `/internal/connectors/${id}`, headers: agent, payload: { fields: [{ key: 'PASSWORD', value: 'pw2' }] },
+  })
+  assert.equal((await patch(open.id)).statusCode, 200)
+  assert.equal(getConnector(open.id)!.fields[1].value, 'pw2')
+  assert.equal((await patch(hidden.id)).statusCode, 403)
 })

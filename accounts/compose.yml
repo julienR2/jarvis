@@ -92,6 +92,8 @@ services:
       ENGINE_URL: http://engine:3010
       BACKEND_URL: http://backend:3005
       MODEL_GATEWAY_URL: *model-gateway
+      # The agent uses connectors through the backend's proxy, without their secrets.
+      CONNECTOR_SECRETS: proxy
       STT_URL: ${ACCOUNTS_STT_URL:-http://stt:9000}
       TZ: ${TZ:-UTC}
     networks:

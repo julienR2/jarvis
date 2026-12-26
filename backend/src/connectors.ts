@@ -57,6 +57,82 @@ export interface ConnectorInput {
   hosts?: string[]
 }
 
+// ── Secrets kept from the agent ──────────────────────────────────────────────
+
+/**
+ * Account stacks (accounts/compose.yml): the agent never gets a connector's
+ * secrets, whatever its `hideValues`. It calls the service through the proxy, or
+ * not at all. Unset, each connector's own setting decides.
+ */
+export const SECRETS_VIA_PROXY = process.env.CONNECTOR_SECRETS === 'proxy'
+
+/** The values the proxy puts on a request. */
+const injectedFields = (p?: ConnectorProxy) =>
+  [p?.authHeader?.valueField, p?.cookieField?.valueField, p?.authQuery?.valueField].filter((k): k is string => !!k)
+
+/**
+ * With SECRETS_VIA_PROXY: everything is secret unless its type says otherwise —
+ * and even then when the proxy sends it as the credential, or it is a URL with a
+ * password in it.
+ */
+export function isSecretField(conn: Connector, f: ConnectorField): boolean {
+  if (f.type !== 'text' && f.type !== 'email') return true
+  return injectedFields(conn.proxy).includes(f.key) || /^[a-z][a-z0-9+.-]*:\/\/[^/?#]*@/i.test(f.value)
+}
+
+const holdsSecret = (conn: Connector) => conn.fields.some((f) => f.value && isSecretField(conn, f))
+
+/** What the agent can do with a connector. `none`: it holds a secret and has no proxy to be used through. */
+export function agentAccess(conn: Connector): 'values' | 'proxy' | 'none' {
+  if (!SECRETS_VIA_PROXY) return conn.hideValues ? 'proxy' : 'values'
+  if (!holdsSecret(conn)) return 'values'
+  return conn.proxy && conn.fields.some((f) => f.key === conn.proxy!.baseUrlField && f.value) ? 'proxy' : 'none'
+}
+
+/** Whether `url` is the connector's service: same origin, under the base URL's path. */
+export function underBase(base: string, url: URL): boolean {
+  const b = new URL(base)
+  return (b.protocol === 'https:' || b.protocol === 'http:') && !/[?#]/.test(base)
+    && url.origin === b.origin && !url.username && !url.password
+    && `${url.pathname}/`.startsWith(`${b.pathname.replace(/\/+$/, '')}/`)
+}
+
+/**
+ * Where a request to `/api/connectors/<id>/proxy/<path>` goes, or null if that is
+ * not under the base URL. The path is taken as it was sent: decoded, a `%3F` in
+ * it would start the query, and move a credential sent there into a parameter of
+ * the caller's choosing.
+ */
+export function proxyTarget(base: string, requestUrl: string, query: string): string | null {
+  const path = /^\/api\/connectors\/[^/?#]+\/proxy\/([^?#]*)/.exec(requestUrl)?.[1]
+  if (path === undefined) return null
+  // `..` however it is written: the service may decode what URL() leaves alone.
+  let decoded = path
+  for (let i = 0; /%[0-9a-f]{2}/i.test(decoded); i++) {
+    if (i === 5) return null
+    decoded = decoded.replace(/%([0-9a-f]{2})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
+  }
+  if (decoded.split(/[\\/]/).some((segment) => segment.split(';')[0].trim() === '..')) return null
+  try {
+    const url = new URL(`${base}/${path}${query}`)
+    return underBase(base, url) ? url.href : null
+  } catch {
+    return null
+  }
+}
+
+/** `text` without the credential the proxy sent: APIs repeat it in `Link` and `Location`. */
+export function redactCredential(conn: Connector, text: string): string {
+  for (const key of injectedFields(conn.proxy)) {
+    const value = conn.fields.find((f) => f.key === key)?.value
+    if (!value) continue
+    for (const form of [value, encodeURIComponent(value), new URLSearchParams({ v: value }).toString().slice(2)]) {
+      text = text.replaceAll(form, 'REDACTED')
+    }
+  }
+  return text
+}
+
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
 export function slugifyId(name: string): string {
@@ -220,11 +296,14 @@ export interface AgentConnectorInput {
  * change: a proxy pointed elsewhere would carry the secret there. Name, icon,
  * whether the values are hidden and where its secrets may go (`hosts`) stay
  * the person's too.
+ *
+ * With SECRETS_VIA_PROXY, holding a secret is the same as hiding it.
  */
 export function agentUpdateConnector(id: string, input: AgentConnectorInput): Connector | null {
   const existing = getConnector(id)
   if (!existing) return null
   if (existing.hideValues) throw new Error('This connector hides its values from you: only the user changes it, in Settings → Connectors.')
+  if (SECRETS_VIA_PROXY && holdsSecret(existing)) throw new Error('This connector holds a secret, which is kept from you: only the user changes it, in Settings → Connectors.')
 
   const fields = existing.fields.map((f) => ({ ...f }))
   for (const f of input.fields ?? []) {

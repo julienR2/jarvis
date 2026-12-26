@@ -1,7 +1,8 @@
 # The agent's sandbox, and connectors it can use without holding them
 
 Status: design, not started. Written 2026-12-04, after a first attempt was
-rolled back (see "What the first attempt taught us").
+rolled back (see "What the first attempt taught us"). In account stacks the
+second problem has a simpler answer since: "Connector secrets" in `accounts.md`.
 
 Two problems, one design:
 

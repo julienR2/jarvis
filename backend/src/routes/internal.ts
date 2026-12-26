@@ -8,7 +8,7 @@ import { readFileSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import { getDb, uuid, normalizeEffort } from '../db.js'
 import { processMessage, type Attachment } from './conversations.js'
-import { agentUpdateConnector, getAllConnectors, getConnector, type AgentConnectorInput } from '../connectors.js'
+import { agentAccess, agentUpdateConnector, getAllConnectors, getConnector, isSecretField, SECRETS_VIA_PROXY, type AgentConnectorInput, type ConnectorField } from '../connectors.js'
 import { listOneConnections, oneActive } from '../one.js'
 import { archiveAppDir } from '../app-archive.js'
 import { schedule, rescheduleAll, fireCron } from '../crons.js'
@@ -844,7 +844,8 @@ export async function internalRoutes(app: FastifyInstance) {
       hasProxy: !!c.proxy,
       // 'values': read them with GET /connectors/:id. 'proxy': the secret ones
       // are withheld; call the service through the proxy, which adds them.
-      access: c.hideValues ? ('proxy' as const) : ('values' as const),
+      // 'none': withheld, and no proxy to call.
+      access: agentAccess(c),
       fields: c.fields.map(({ key, label }) => ({ key, label })),
     }))
     if (!oneActive()) return own
@@ -877,6 +878,27 @@ export async function internalRoutes(app: FastifyInstance) {
     if (!checkSecret(req, reply)) return
     const conn = getConnector(req.params.id)
     if (!conn) return reply.code(404).send({ error: 'Unknown connector' })
+    if (SECRETS_VIA_PROXY) {
+      const access = agentAccess(conn)
+      const secret = (f: ConnectorField) => !!f.value && isSecretField(conn, f)
+      return {
+        id: conn.id,
+        name: conn.name,
+        description: conn.description,
+        access,
+        fields: conn.fields.map((f) =>
+          secret(f) ? { key: f.key, label: f.label, hidden: true } : { key: f.key, label: f.label, value: f.value },
+        ),
+        env: Object.fromEntries(conn.fields.filter((f) => !secret(f)).map((f) => [f.key, f.value])),
+        ...(access === 'proxy' && {
+          proxy: `${config.internalUrl}/api/connectors/${conn.id}/proxy/`,
+          note: 'Secret values are withheld. Call the service through `proxy` + the API path (GET, POST, PUT, PATCH or DELETE), with the X-Internal-Secret header; the credential is added for you. It is only added where the user set it up: a service that wants it elsewhere (a login body, basic auth) cannot be used here. Tell the user if so.',
+        }),
+        ...(access === 'none' && {
+          note: 'Secret values are withheld and this connector has no proxy set up, so you cannot use it. Tell the user. If the service is an HTTP API that takes its key in a header, a cookie or a URL parameter, they can set up its proxy in Settings → Connectors. Mail (IMAP, SMTP), git and services that need a login with a password cannot be used here.',
+        }),
+      }
+    }
     // In the agent's sandbox, a masked secret is already in the agent's
     // environment as a placeholder that only works toward the connector's
     // hosts (agent-sandbox.ts). Its value is never handed out here.
@@ -945,7 +967,7 @@ export async function internalRoutes(app: FastifyInstance) {
         proxy: updated.proxy ?? null,
       }
     } catch (err: any) {
-      return reply.code(conn.hideValues ? 403 : 400).send({ error: err?.message ?? 'Invalid change' })
+      return reply.code(conn.hideValues || agentAccess(conn) !== 'values' ? 403 : 400).send({ error: err?.message ?? 'Invalid change' })
     }
   })
 

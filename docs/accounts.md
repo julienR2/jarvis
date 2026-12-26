@@ -251,9 +251,45 @@ Limits:
   Replace it if that matters.
 - `OPENROUTER_API_KEY` is not set for the agent, so the media skill (images, video)
   does not work in an account.
-- One's key, connector secrets and the internal secret are still readable by the agent.
+- One's key and the internal secret are still readable by the agent.
 - Claude Code makes a few calls of its own to `api.anthropic.com` (feature flags,
   telemetry), not through the gateway. They carry the placeholder and are refused.
+
+## Connector secrets
+
+The agent uses a connector without reading its secret: it calls the service through
+the backend's proxy (`/api/connectors/<id>/proxy/…`), which adds the credential.
+`CONNECTOR_SECRETS=proxy`, set for the backend in `accounts/compose.yml`, turns this on
+for every connector, whatever its "Jarvis's access" setting. The original install does
+not set it: there, that setting decides.
+
+- **Secret** is every field, unless its type is Text or Email. Those two are secret as
+  well when the proxy sends them as the credential, or when they are a URL with a
+  password in it. A token typed as Text is readable.
+- **Usable**: HTTP APIs that take the credential in a header, a cookie or a URL
+  parameter, once the proxy is set up in Settings → Connectors ("Also serve it through
+  the proxy").
+- **Not usable by the agent**: anything else. Mail over IMAP or SMTP, git over https,
+  basic auth, a login with a password (PocketBase). The agent is told, and tells the
+  person.
+- **Changes**: only the person changes a connector that holds a secret. The agent can
+  still fill in and set up one that holds none.
+- The proxy sends the credential under the base URL only, redirects included, and
+  removes it from the headers and errors it returns.
+
+Limits:
+
+- The agent can do through the proxy whatever the credential allows.
+- What a service answers is passed on as it is. One that repeats the credential in the
+  body of a response, or hands out others (an API that creates tokens), gives it to the
+  agent.
+- The agent can set up a connector that has no secret yet. Check its URL before typing
+  one in.
+- The proxy does not tell apps apart: any app of the account can use any connector that
+  has a proxy.
+- An app opened on the interface's own origin can read the session, and with it every
+  connector. "Apps on a hostname per account" avoids that.
+- A secret stored before was readable by the agent. Replace it if that matters.
 
 ## Not done yet
 
