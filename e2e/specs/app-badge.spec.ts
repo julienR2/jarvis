@@ -10,11 +10,13 @@ import { test, expect, signIn, openConversation, appFrame } from '../helpers'
  */
 const RUN = dirname(process.env.E2E_CREDENTIALS || '')
 const API = process.env.E2E_API || 'http://127.0.0.1:3105'
+// /internal is the engine's door: on the backend itself, never through the account router.
+const BACKEND = process.env.E2E_DEFAULT_BACKEND || API
 const SECOND_APP = '00000000-0000-4000-8000-000000000008'
 const internalSecret = () => JSON.parse(readFileSync(join(RUN, 'secrets.json'), 'utf8')).internal as string
 
 async function setBadge(count: number | null, id = SECOND_APP) {
-  const res = await fetch(`${API}/internal/apps/${id}/badge`, {
+  const res = await fetch(`${BACKEND}/internal/apps/${id}/badge`, {
     method: 'PUT',
     headers: { 'X-Internal-Secret': internalSecret(), 'Content-Type': 'application/json' },
     body: JSON.stringify({ count }),

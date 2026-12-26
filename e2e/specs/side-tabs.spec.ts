@@ -10,6 +10,8 @@ import { test, expect, signIn, openConversation, appFrame } from '../helpers'
  */
 const RUN = dirname(process.env.E2E_CREDENTIALS || '')
 const API = process.env.E2E_API || 'http://127.0.0.1:3105'
+// /internal is the engine's door: on the backend itself, never through the account router.
+const BACKEND = process.env.E2E_DEFAULT_BACKEND || API
 // Framed by the link test: a page that allows it and touches no storage.
 const ENGINE_HEALTH = `http://127.0.0.1:${process.env.E2E_ENGINE_PORT || 3110}/health`
 const SPEC_CHAT = '00000000-0000-4000-8000-000000000014'
@@ -19,9 +21,9 @@ const internalSecret = () => JSON.parse(readFileSync(join(RUN, 'secrets.json'), 
 /** Back to the fixture: the spec chat holds its pinned spec.md and nothing else. */
 async function resetTabs() {
   const headers = { 'X-Internal-Secret': internalSecret() }
-  const { tabs } = await (await fetch(`${API}/internal/conversations/${SPEC_CHAT}/tabs`, { headers })).json() as { tabs: { id: string; title: string }[] }
+  const { tabs } = await (await fetch(`${BACKEND}/internal/conversations/${SPEC_CHAT}/tabs`, { headers })).json() as { tabs: { id: string; title: string }[] }
   for (const tab of tabs) {
-    if (tab.title !== 'spec.md') await fetch(`${API}/internal/conversations/${SPEC_CHAT}/tabs/${tab.id}`, { method: 'DELETE', headers })
+    if (tab.title !== 'spec.md') await fetch(`${BACKEND}/internal/conversations/${SPEC_CHAT}/tabs/${tab.id}`, { method: 'DELETE', headers })
   }
 }
 
@@ -73,7 +75,7 @@ test.describe('tabs beside a chat', () => {
   test('an HTML document opens in its tab, framed — signed in by the URL it is loaded from', async ({ page }) => {
     await openConversation(page, 'Spec draft')
     const headers = { 'X-Internal-Secret': internalSecret(), 'Content-Type': 'application/json' }
-    const res = await fetch(`${API}/internal/conversations/${SPEC_CHAT}/tabs`, {
+    const res = await fetch(`${BACKEND}/internal/conversations/${SPEC_CHAT}/tabs`, {
       method: 'POST', headers, body: JSON.stringify({ path: `/jarvis/agent/workspace/uploads/${SPEC_CHAT}/mockup.html` }),
     })
     expect(res.ok).toBe(true)
@@ -106,7 +108,7 @@ test.describe('tabs beside a chat', () => {
     await openConversation(page, 'Spec draft')
     const file = join(RUN, 'workspace', 'uploads', SPEC_CHAT, 'live.md')
     writeFileSync(file, '# Draft one\n')
-    const res = await fetch(`${API}/internal/conversations/${SPEC_CHAT}/tabs`, {
+    const res = await fetch(`${BACKEND}/internal/conversations/${SPEC_CHAT}/tabs`, {
       method: 'POST',
       headers: { 'X-Internal-Secret': internalSecret(), 'Content-Type': 'application/json' },
       body: JSON.stringify({ path: `/jarvis/agent/workspace/uploads/${SPEC_CHAT}/live.md`, title: 'Live draft' }),
@@ -121,7 +123,7 @@ test.describe('tabs beside a chat', () => {
 
   test('a link opens as a tab, with the way out always on screen', async ({ page }) => {
     await openConversation(page, 'Spec draft')
-    const res = await fetch(`${API}/internal/conversations/${SPEC_CHAT}/tabs`, {
+    const res = await fetch(`${BACKEND}/internal/conversations/${SPEC_CHAT}/tabs`, {
       method: 'POST',
       headers: { 'X-Internal-Secret': internalSecret(), 'Content-Type': 'application/json' },
       body: JSON.stringify({ url: ENGINE_HEALTH }),
@@ -132,7 +134,7 @@ test.describe('tabs beside a chat', () => {
   })
 
   test('a document outside the workspace and the repo is refused', async () => {
-    const res = await fetch(`${API}/internal/conversations/${SPEC_CHAT}/tabs`, {
+    const res = await fetch(`${BACKEND}/internal/conversations/${SPEC_CHAT}/tabs`, {
       method: 'POST',
       headers: { 'X-Internal-Secret': internalSecret(), 'Content-Type': 'application/json' },
       body: JSON.stringify({ path: '/etc/passwd' }),
@@ -153,7 +155,7 @@ test.describe('tabs beside a chat', () => {
 
     // A document of the chat's own, shared with the topic, then taken back.
     const headers = { 'X-Internal-Secret': internalSecret(), 'Content-Type': 'application/json' }
-    const res = await fetch(`${API}/internal/conversations/${BRIEF_CHAT}/tabs`, {
+    const res = await fetch(`${BACKEND}/internal/conversations/${BRIEF_CHAT}/tabs`, {
       method: 'POST', headers, body: JSON.stringify({ path: `/jarvis/agent/workspace/uploads/${SPEC_CHAT}/report.md` }),
     })
     expect(res.ok).toBe(true)
@@ -161,7 +163,7 @@ test.describe('tabs beside a chat', () => {
     await page.getByTitle('Pin to the category — a tab in each of its chats').click()
     await expect(pane.getByRole('tab', { name: /report\.md/ })).toHaveAttribute('title', /Pinned to/)
 
-    await page.goto(`t/${(await (await fetch(`${API}/internal/conversations/${BRIEF_CHAT}`, { headers })).json()).topic.id}`)
+    await page.goto(`t/${(await (await fetch(`${BACKEND}/internal/conversations/${BRIEF_CHAT}`, { headers })).json()).topic.id}`)
     const docs = page.getByTestId('topic-docs')
     await expect(docs.getByTestId('topic-doc')).toHaveCount(2)
     await docs.getByRole('button', { name: 'Remove report.md from the category' }).click()

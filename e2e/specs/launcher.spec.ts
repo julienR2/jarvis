@@ -174,7 +174,7 @@ test.describe('launcher', () => {
     for (let i = 0; i < 2; i++) expect((await request.post('api/launcher/launches', { headers: auth, data: { day, launches } })).status()).toBe(200)
 
     // Jarvis's agent reads it on the backend directly, like the other /internal routes.
-    const api = process.env.E2E_API || 'http://127.0.0.1:3105'
+    const api = process.env.E2E_DEFAULT_BACKEND || process.env.E2E_API || 'http://127.0.0.1:3105'
     expect((await request.get(`${api}/internal/launches`)).status()).toBe(403)
     const read = await request.get(`${api}/internal/launches?from=${day}&to=${day}`, { headers: internal })
     expect(read.status()).toBe(200)

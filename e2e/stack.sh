@@ -14,10 +14,15 @@
 #   backend   the real server on a database created by mktemp and deleted on the
 #             way out, seeded with fixtures at boot (SEED_FIXTURES=1). Its own
 #             secrets, its own workspace. Prod's data is never opened.
+#   spare     a second real backend, empty and never set up: the one a new
+#             account gets when someone signs up (router/).
+#   router    the account router, in front of both. The frontend and the specs
+#             only ever talk to it, so the whole suite also proves that a
+#             request crosses it unchanged.
 #   frontend  a vite dev server, so what runs is the source on disk — the point
 #             being to see a change BEFORE the deploy that would make it live.
 #
-# The caller inherits an EXIT trap that stops all three and removes the dir.
+# The caller inherits an EXIT trap that stops them all and removes the dir.
 set -euo pipefail
 
 E2E_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -25,6 +30,8 @@ REPO=${JARVIS_REPO_DIR:-/jarvis}
 API_PORT=${E2E_API_PORT:-3105}
 WEB_PORT=${E2E_WEB_PORT:-5273}
 ENGINE_PORT=${E2E_ENGINE_PORT:-3110}
+SPARE_PORT=${E2E_SPARE_PORT:-3116}
+ROUTER_PORT=${E2E_ROUTER_PORT:-3117}
 RUN=$(mktemp -d "${TMPDIR:-/tmp}/jarvis-e2e.XXXXXX")
 
 # Kill the process group, then the pid as a fallback, then both again with KILL
@@ -68,14 +75,14 @@ stack_wait_for() {
 }
 
 stack_up() {
-  for port in "$API_PORT" "$WEB_PORT" "$ENGINE_PORT"; do
+  for port in "$API_PORT" "$WEB_PORT" "$ENGINE_PORT" "$SPARE_PORT" "$ROUTER_PORT"; do
     # A TCP connect, not an HTTP probe: the backend answers 404 on `/` and would
     # go unnoticed by anything that only accepts a 2xx as "in use".
     if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
       echo "port $port is already in use — an earlier run is still up. Stop it with:" >&2
       # Bracketed so the pattern does not match the shell running it: a plain
       # `pkill -f stub-engine` kills its own `bash -c` and leaves the job undone.
-      echo "  pkill -f '[b]ackend/src/index.ts'; pkill -f '[b]in/vite'; pkill -f '[s]tub-engine'" >&2
+      echo "  pkill -f '[b]ackend/src/index.ts'; pkill -f '[b]in/vite'; pkill -f '[s]tub-engine'; pkill -f '[r]outer/src/index.ts'" >&2
       return 3
     fi
   done
@@ -105,6 +112,37 @@ stack_up() {
   PIDS+=($backend_pid)
   stack_wait_for "http://127.0.0.1:$API_PORT/health" 60 "$RUN/backend.log" "$backend_pid" || return 3
 
+  # No admin and no fixtures: it stays empty until a sign-up claims it.
+  echo "· spare backend on :$SPARE_PORT" >&2
+  setsid env \
+    PORT="$SPARE_PORT" \
+    DB_PATH="$RUN/spare/jarvis.db" \
+    SECRETS_PATH="$RUN/spare/secrets.json" \
+    WORKSPACE_DIR="$RUN/spare/workspace" \
+    JARVIS_REPO_DIR="$REPO" \
+    RATE_LIMIT_MAX=3000 \
+    ENGINE_URL="http://127.0.0.1:$ENGINE_PORT" \
+    STT_URL="http://127.0.0.1:$ENGINE_PORT" \
+    "$REPO/backend/node_modules/.bin/tsx" "$REPO/backend/src/index.ts" \
+    > "$RUN/spare.log" 2>&1 &
+  local spare_pid=$!
+  PIDS+=($spare_pid)
+  stack_wait_for "http://127.0.0.1:$SPARE_PORT/health" 60 "$RUN/spare.log" "$spare_pid" || return 3
+
+  echo "· account router on :$ROUTER_PORT" >&2
+  setsid env \
+    PORT="$ROUTER_PORT" \
+    ROUTER_DATA="$RUN/router" \
+    DEFAULT_BACKEND="http://127.0.0.1:$API_PORT" \
+    ROUTER_DEFAULT_EMAILS=admin@jarvis.local \
+    ROUTER_SIGNUP=1 \
+    ROUTER_STATIC_POOL="[{\"url\":\"http://127.0.0.1:$SPARE_PORT\",\"secretsPath\":\"$RUN/spare/secrets.json\"}]" \
+    node "$REPO/router/src/index.ts" \
+    > "$RUN/router.log" 2>&1 &
+  local router_pid=$!
+  PIDS+=($router_pid)
+  stack_wait_for "http://127.0.0.1:$ROUTER_PORT/health" 20 "$RUN/router.log" "$router_pid" || return 3
+
   # --configLoader native: vite otherwise bundles vite.config.ts into
   # node_modules/.vite-temp, which is read-only from this container (deploy.sh
   # needs the same flag for the same reason). VITE_CACHE_DIR covers the other
@@ -114,7 +152,7 @@ stack_up() {
   echo "· dev server on :$WEB_PORT" >&2
   setsid env \
     VITE_APPS_ORIGIN="http://127.0.0.1:$API_PORT" \
-    BACKEND_URL="http://127.0.0.1:$API_PORT" \
+    BACKEND_URL="http://127.0.0.1:$ROUTER_PORT" \
     VITE_CACHE_DIR="$RUN/vite" \
     "$REPO/frontend/node_modules/.bin/vite" "$REPO/frontend" \
     --config "$REPO/frontend/vite.config.ts" --configLoader native \
@@ -124,7 +162,10 @@ stack_up() {
   PIDS+=($frontend_pid)
   stack_wait_for "http://127.0.0.1:$WEB_PORT/" 60 "$RUN/frontend.log" "$frontend_pid" || return 3
 
-  export E2E_API="http://127.0.0.1:$API_PORT"
+  export E2E_API="http://127.0.0.1:$ROUTER_PORT"
+  # The original install, behind the router's back: for a spec that must show
+  # an account's data is NOT there.
+  export E2E_DEFAULT_BACKEND="http://127.0.0.1:$API_PORT"
   export E2E_BASE_URL="http://127.0.0.1:$WEB_PORT/"
   export E2E_CREDENTIALS="$RUN/e2e-credentials.json"
 }

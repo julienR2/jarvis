@@ -12,6 +12,8 @@ import { dirname, join } from 'path'
  * the last removes it so no other spec sees a Local section in its picker.
  */
 const API = process.env.E2E_API || 'http://127.0.0.1:3105'
+// /internal is the engine's door: on the backend itself, never through the account router.
+const BACKEND = process.env.E2E_DEFAULT_BACKEND || API
 const ENGINE = `http://127.0.0.1:${process.env.E2E_ENGINE_PORT || 3110}`
 const MODEL = 'local:stub-gemma'
 // The run's own secrets.json sits next to the credentials file (stack.sh).
@@ -27,7 +29,7 @@ async function api(method: string, path: string, body?: unknown): Promise<Respon
 }
 
 async function internal(path: string): Promise<Response> {
-  return fetch(`${API}/internal${path}`, { headers: { 'X-Internal-Secret': internalSecret() } })
+  return fetch(`${BACKEND}/internal${path}`, { headers: { 'X-Internal-Secret': internalSecret() } })
 }
 
 async function localRequests(): Promise<Array<{ messages: { role: string; content: string }[]; stream?: boolean }>> {

@@ -37,6 +37,8 @@ fi
 export E2E_API_PORT=${E2E_API_PORT:-3106}
 export E2E_WEB_PORT=${E2E_WEB_PORT:-5274}
 export E2E_ENGINE_PORT=${E2E_ENGINE_PORT:-3111}
+export E2E_SPARE_PORT=${E2E_SPARE_PORT:-3118}
+export E2E_ROUTER_PORT=${E2E_ROUTER_PORT:-3119}
 
 source ./stack.sh
 stack_up || exit 3
