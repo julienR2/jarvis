@@ -74,9 +74,17 @@ export const MAX_EVENTS = 1000
 // Where the engine reads its credentials. Not secrets.json: that lives in the
 // backend's data directory, which is hidden from this container. The backend
 // mirrors the handful of values the engine needs into a directory of their own
-// and compose mounts it here read-only (backend/src/secrets.ts). Everything in
-// it is a value the agent's own environment carries anyway.
+// and compose mounts it here read-only (backend/src/secrets.ts). The agent can
+// read all of it, so it holds no more than that.
 const CREDENTIALS_PATH = process.env.SECRETS_PATH || '/run/jarvis/credentials.json'
+
+// Set in account stacks: a service of the account that holds the model keys and
+// puts them on the CLI's requests (accounts/gateway.mjs). The credentials above
+// then say which routes are connected, without the keys. The CLI still needs a
+// credential to start; and which variable it is in decides the headers it sends,
+// so each route keeps the one it has without the gateway.
+const MODEL_GATEWAY_URL = process.env.MODEL_GATEWAY_URL?.replace(/\/+$/, '')
+const PLACEHOLDER = 'held-by-the-gateway'
 
 function readCredentials(): Record<string, any> {
   return JSON.parse(readFileSync(CREDENTIALS_PATH, 'utf8'))
@@ -113,6 +121,9 @@ export interface ProviderConfig {
 export function providerConfig(): ProviderConfig {
   try {
     const s = readCredentials()
+    if (MODEL_GATEWAY_URL) {
+      return s.providerConnected ? { baseUrl: `${MODEL_GATEWAY_URL}/provider`, authToken: PLACEHOLDER } : {}
+    }
     const baseUrl = s.providerBaseUrl || process.env.ANTHROPIC_BASE_URL
     const authToken = s.providerAuthToken || process.env.ANTHROPIC_AUTH_TOKEN
     return { baseUrl: baseUrl || undefined, authToken: authToken || undefined }
@@ -200,6 +211,9 @@ const GATEWAY_ROLE_MODELS: Record<string, string> = {
  * conversation runs on: generating an image is an HTTP call to OpenRouter's
  * /v1/images, and wanting one while chatting to Claude is entirely normal. So
  * this is set whenever a key exists, not only on gateway turns.
+ *
+ * Never with MODEL_GATEWAY_URL: the key is not here, and the base URL is not
+ * OpenRouter's.
  */
 function agentCredentials(): Record<string, string> {
   const { baseUrl, authToken } = providerConfig()
@@ -236,7 +250,7 @@ export function providerEnv(model?: string | null): Record<string, string> {
   const oauth = claudeOauthToken()
   return {
     ...(oauth ? { CLAUDE_CODE_OAUTH_TOKEN: oauth } : {}),
-    ANTHROPIC_BASE_URL: '',
+    ANTHROPIC_BASE_URL: MODEL_GATEWAY_URL ? `${MODEL_GATEWAY_URL}/claude` : '',
     ANTHROPIC_AUTH_TOKEN: '',
     ANTHROPIC_API_KEY: '',
     // Cleared so a gateway's role pins can't follow a conversation back to the
@@ -264,6 +278,7 @@ export function claudeOauthToken(): string | undefined {
   if (process.env.CLAUDE_CODE_OAUTH_TOKEN)
     return process.env.CLAUDE_CODE_OAUTH_TOKEN
   try {
+    if (MODEL_GATEWAY_URL) return readCredentials().claudeConnected ? PLACEHOLDER : undefined
     return (
       readCredentials().claudeOauthToken ||
       undefined

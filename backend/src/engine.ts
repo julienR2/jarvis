@@ -10,7 +10,8 @@
 
 import type { EffortLevel } from './types.js'
 import { config } from './config.js'
-import { concreteModel, defaultSubagentModel } from './models.js'
+import { concreteModel, defaultSubagentModel, GATEWAY_DEFAULT_MODEL, LATEST } from './models.js'
+import { MODEL_GATEWAY } from './secrets.js'
 import { sandboxVars } from './agent-sandbox.js'
 
 // The engine authenticates every request against the shared internal secret
@@ -333,6 +334,7 @@ export async function verifyConnection(body: {
   authToken?: string
   oauthToken?: string
 }): Promise<{ ok: boolean; error?: string }> {
+  if (MODEL_GATEWAY) return verifyKey(body)
   try {
     const res = await fetch(`${ENGINE_URL}/verify-connection`, {
       method: 'POST',
@@ -345,6 +347,47 @@ export async function verifyConnection(body: {
     return (await res.json()) as { ok: boolean; error?: string }
   } catch (err: any) {
     return { ok: false, error: `could not reach engine: ${err?.message ?? err}` }
+  }
+}
+
+/**
+ * The same from here, for account stacks: a key on trial must not reach the
+ * engine any more than a saved one. One request rather than a CLI turn. For
+ * Claude, a token count: free, and accepted from a subscription token. For a
+ * provider, a very short message: OpenRouter lists its models to anyone, so
+ * that would prove nothing about the key.
+ */
+async function verifyKey(body: {
+  baseUrl?: string
+  authToken?: string
+  oauthToken?: string
+}): Promise<{ ok: boolean; error?: string }> {
+  const messages = [{ role: 'user', content: 'Reply with the single word: ok' }]
+  const [url, key, payload] = body.baseUrl
+    ? [`${body.baseUrl}/v1/messages`, body.authToken, { model: GATEWAY_DEFAULT_MODEL, max_tokens: 16, messages }]
+    : ['https://api.anthropic.com/v1/messages/count_tokens', body.oauthToken, { model: LATEST.haiku, messages }]
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${key}`,
+        'anthropic-version': '2023-06-01',
+        ...(body.baseUrl ? {} : { 'anthropic-beta': 'oauth-2025-04-20' }),
+      },
+      body: JSON.stringify(payload),
+      redirect: 'manual',
+      signal: AbortSignal.timeout(45_000),
+    })
+    const text = await res.text()
+    if (res.ok) return { ok: true }
+    let message = ''
+    try {
+      message = JSON.parse(text).error?.message ?? ''
+    } catch { /* not an API's answer */ }
+    return { ok: false, error: `${res.status} ${message}`.trim().slice(0, 500) }
+  } catch (err: any) {
+    return { ok: false, error: `Could not reach ${new URL(url).host}: ${err?.cause?.message ?? err?.message ?? err}` }
   }
 }
 

@@ -9,7 +9,7 @@ import { defaultProvider, defaultModelFor, isGatewayModel, type Provider } from 
 import { forgetLocalModels, isLocalModel, localConfig, normalizeBaseUrl, verifyLocal } from '../local-llm.js'
 import { extractRequestToken, SESSION_COOKIE } from '../request-auth.js'
 import type { UserRow } from '../types.js'
-import { readSecrets, writeSecrets } from '../secrets.js'
+import { MODEL_GATEWAY, readSecrets, writeSecrets } from '../secrets.js'
 
 function userCount(): number {
   const row = getDb().prepare('SELECT COUNT(*) as n FROM users').get() as { n: number }
@@ -405,6 +405,10 @@ export async function authRoutes(app: FastifyInstance) {
       url = (baseUrl || '').trim().replace(/\/+$/, '')
       if (!/^https?:\/\//.test(url)) {
         return reply.code(400).send({ error: 'Base URL must start with http:// or https://' })
+      }
+      // accounts/gateway.mjs would refuse it, on every turn.
+      if (MODEL_GATEWAY && !url.startsWith('https://')) {
+        return reply.code(400).send({ error: 'Base URL must start with https://' })
       }
     }
 

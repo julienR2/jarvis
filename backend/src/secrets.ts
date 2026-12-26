@@ -11,10 +11,14 @@ import { dirname, join } from 'path'
  *
  * The engine still needs four values to run the agent: the internal secret (to
  * check the backend's calls, and for the agent's own calls to /internal), the
- * Claude OAuth token, the gateway URL and key, and the One key. Every one of
- * those ends up in the agent's environment or in a child process's anyway, so
- * the agent can already read them; mirroring exactly those, and nothing else,
- * gives the engine what it needs without handing over the rest.
+ * Claude OAuth token, the provider's URL and key, and the One key. The agent
+ * can read every one of those: they end up in its environment or in a child
+ * process's. The mirror holds exactly those, and nothing else.
+ *
+ * With MODEL_GATEWAY_URL set (account stacks, accounts/compose.yml), the model
+ * keys are not among them: they go to a second mirror, `agent/data/gateway/`,
+ * mounted only in the container that puts them on the engine's calls
+ * (accounts/gateway.mjs). The engine is told which routes are connected.
  *
  * The mirror is a file in a directory of its own (`agent/data/engine/`), which
  * compose mounts read-only into the engine. A directory rather than the file,
@@ -25,6 +29,10 @@ import { dirname, join } from 'path'
 export const SECRETS_PATH = process.env.SECRETS_PATH || '/jarvis/agent/data/secrets.json'
 export const ENGINE_CREDENTIALS_PATH =
   process.env.ENGINE_CREDENTIALS_PATH || join(dirname(SECRETS_PATH), 'engine', 'credentials.json')
+
+/** Whether model keys are kept out of the engine, in the gateway. */
+export const MODEL_GATEWAY = !!process.env.MODEL_GATEWAY_URL
+const GATEWAY_CREDENTIALS_PATH = join(dirname(SECRETS_PATH), 'gateway', 'credentials.json')
 
 export function readSecrets(): Record<string, unknown> {
   try {
@@ -49,30 +57,43 @@ export function writeSecrets(secrets: Record<string, unknown>): void {
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined)
 
 /**
- * Rewrite the engine's copy. Values are resolved the way the engine used to
+ * Rewrite the engine's copy, and the gateway's if there is one. Values are resolved the way the engine used to
  * resolve them for itself — environment first where it did that — because the
  * engine no longer receives the backend's `.env`.
  */
 export function syncEngineCredentials(): void {
   const s = readSecrets()
-  const creds: Record<string, unknown> = {
-    internal: process.env.INTERNAL_SECRET || str(s.internal),
+  const model = {
     claudeOauthToken: process.env.CLAUDE_CODE_OAUTH_TOKEN || str(s.claudeOauthToken),
     providerBaseUrl: str(s.providerBaseUrl) || process.env.ANTHROPIC_BASE_URL,
     providerAuthToken: str(s.providerAuthToken) || process.env.ANTHROPIC_AUTH_TOKEN,
+  }
+  // The gateway's first: once the engine reads that a route is connected, it is.
+  if (MODEL_GATEWAY) mirror('gateway', GATEWAY_CREDENTIALS_PATH, model)
+  mirror('engine', ENGINE_CREDENTIALS_PATH, {
+    internal: process.env.INTERNAL_SECRET || str(s.internal),
+    ...(MODEL_GATEWAY
+      ? {
+          claudeConnected: !!model.claudeOauthToken,
+          providerConnected: !!(model.providerBaseUrl && model.providerAuthToken),
+        }
+      : model),
     oneApiKey: str(s.oneApiKey),
     oneEnabled: s.oneEnabled !== false,
-  }
+  })
+}
+
+function mirror(reader: string, path: string, creds: Record<string, unknown>): void {
   for (const k of Object.keys(creds)) if (creds[k] === undefined) delete creds[k]
   let current = ''
   try {
-    current = readFileSync(ENGINE_CREDENTIALS_PATH, 'utf8')
+    current = readFileSync(path, 'utf8')
   } catch { /* first write */ }
   if (current === JSON.stringify(creds, null, 2)) return
   try {
-    writeJsonAtomic(ENGINE_CREDENTIALS_PATH, creds)
+    writeJsonAtomic(path, creds)
   } catch (err) {
-    console.error('[secrets] could not write the engine credentials:', err)
+    console.error(`[secrets] could not write the ${reader} credentials:`, err)
   }
 }
 

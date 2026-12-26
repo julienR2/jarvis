@@ -1,0 +1,234 @@
+// node --test accounts/gateway.test.mjs (node 24.5 or later, and openssl)
+//
+// The real gateway process, with a stand-in for egress: a CONNECT proxy that notes
+// the host asked for and connects to a local TLS server, whose certificate the
+// gateway is told to trust. So api.anthropic.com needs no override, and the tests
+// see the host the gateway really goes for.
+import assert from 'node:assert/strict'
+import { execFileSync, spawn } from 'node:child_process'
+import { once } from 'node:events'
+import fs from 'node:fs'
+import http from 'node:http'
+import https from 'node:https'
+import net from 'node:net'
+import os from 'node:os'
+import path from 'node:path'
+import { after, before, beforeEach, test } from 'node:test'
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gateway-test-'))
+const file = path.join(dir, 'credentials.json')
+const store = (value) => {
+  // As the backend writes it: a rename.
+  fs.writeFileSync(`${file}.tmp`, JSON.stringify(value))
+  fs.renameSync(`${file}.tmp`, file)
+}
+const KEYS = {
+  claudeOauthToken: 'real-claude',
+  providerBaseUrl: 'https://provider.example/api/',
+  providerAuthToken: 'real-provider',
+}
+
+let gateway, port, upstream, proxy
+let connects, seen, respond
+
+before(async () => {
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=test',
+    '-addext', 'subjectAltName=DNS:api.anthropic.com,DNS:provider.example,DNS:other.example',
+    '-keyout', path.join(dir, 'key.pem'), '-out', path.join(dir, 'cert.pem')], { stdio: 'ignore' })
+  upstream = https.createServer({
+    key: fs.readFileSync(path.join(dir, 'key.pem')), cert: fs.readFileSync(path.join(dir, 'cert.pem')),
+  }, async (req, res) => {
+    let body = ''
+    for await (const chunk of req) body += chunk
+    seen.push({ method: req.method, url: req.url, headers: req.headers, body })
+    respond(req, res)
+  }).listen(0, '127.0.0.1')
+  await once(upstream, 'listening')
+  proxy = http.createServer((_req, res) => res.writeHead(500).end())
+  proxy.on('connect', (req, client, head) => {
+    connects.push(req.url)
+    const socket = net.connect(upstream.address().port, '127.0.0.1', () => {
+      client.write('HTTP/1.1 200 ok\r\n\r\n')
+      socket.write(head)
+      client.pipe(socket).pipe(client)
+    })
+    for (const s of [socket, client]) s.on('error', () => { socket.destroy(); client.destroy() })
+  }).listen(0, '127.0.0.1')
+  await once(proxy, 'listening')
+  gateway = spawn(process.execPath, [path.join(import.meta.dirname, 'gateway.mjs')], {
+    env: {
+      PORT: '0', GATEWAY_CREDENTIALS: file, NODE_USE_ENV_PROXY: '1',
+      HTTPS_PROXY: `http://127.0.0.1:${proxy.address().port}`,
+      NODE_EXTRA_CA_CERTS: path.join(dir, 'cert.pem'),
+    },
+    stdio: ['ignore', 'pipe', 'inherit'],
+  })
+  const [line] = await once(gateway.stdout, 'data')
+  port = Number(/listening on (\d+)/.exec(line)[1])
+})
+
+after(() => {
+  gateway.kill()
+  proxy.close()
+  proxy.closeAllConnections()
+  upstream.close()
+  upstream.closeAllConnections()
+  fs.rmSync(dir, { recursive: true })
+})
+
+beforeEach(() => {
+  connects = []
+  seen = []
+  respond = (_req, res) => res.writeHead(200, { 'content-type': 'application/json', 'x-from': 'upstream' }).end('{"ok":true}')
+  store(KEYS)
+})
+
+/** Raw, unlike fetch: `path` and every header go out as given. */
+function call(pathname, { method = 'POST', headers = {}, body = '{}' } = {}) {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, path: pathname, method, headers, agent: false }, async (res) => {
+      let text = ''
+      for await (const chunk of res) text += chunk
+      resolve({ status: res.statusCode, headers: res.headers, text })
+    })
+    req.on('error', reject)
+    req.end(body)
+  })
+}
+
+const CLIENT = {
+  authorization: 'Bearer placeholder', 'x-api-key': 'client-key', 'proxy-authorization': 'Basic eA==',
+  cookie: 'a=b', 'anthropic-beta': 'oauth-2025-04-20', 'content-type': 'application/json',
+}
+
+test('/claude: the stored token replaces what the client sent; the rest passes untouched', async () => {
+  const res = await call('/claude/v1/messages?beta=true', { headers: CLIENT, body: '{"a": 1}' })
+  assert.equal(res.status, 200)
+  assert.equal(res.text, '{"ok":true}')
+  assert.equal(res.headers['x-from'], 'upstream')
+  const [{ method, url, headers, body }] = seen
+  assert.deepEqual([method, url, body], ['POST', '/v1/messages?beta=true', '{"a": 1}'])
+  assert.equal(headers.authorization, 'Bearer real-claude')
+  assert.equal(headers.host, 'api.anthropic.com')
+  assert.equal(headers['anthropic-beta'], 'oauth-2025-04-20')
+  for (const name of ['x-api-key', 'proxy-authorization', 'cookie']) assert.equal(headers[name], undefined, name)
+  assert.doesNotMatch(JSON.stringify(headers), /placeholder|client-key/)
+})
+
+test('/provider: the stored key and base URL, its path included', async () => {
+  const res = await call('/provider/v1/messages', { headers: CLIENT })
+  assert.equal(res.status, 200)
+  assert.deepEqual(connects, ['provider.example:443'])
+  assert.equal(seen[0].url, '/api/v1/messages')
+  assert.equal(seen[0].headers.host, 'provider.example')
+  assert.equal(seen[0].headers.authorization, 'Bearer real-provider')
+  assert.equal(seen[0].headers['x-api-key'], undefined)
+})
+
+test('a stream arrives as it is written', async () => {
+  let release
+  const gate = new Promise((resolve) => { release = resolve })
+  respond = async (_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' })
+    res.write('event: one\n\n')
+    await gate
+    res.end('event: two\n\n')
+  }
+  const req = http.request({ host: '127.0.0.1', port, path: '/claude/v1/messages', method: 'POST', agent: false })
+  req.end('{}')
+  const [res] = await once(req, 'response')
+  const [first] = await once(res, 'data')
+  // Upstream has not finished: it is waiting for the line after this one.
+  assert.equal(String(first), 'event: one\n\n')
+  release()
+  let rest = ''
+  for await (const chunk of res) rest += chunk
+  assert.equal(rest, 'event: two\n\n')
+})
+
+test('a request body is passed on as it comes', async () => {
+  const req = http.request({ host: '127.0.0.1', port, path: '/claude/v1/messages', method: 'POST', agent: false })
+  const arrived = new Promise((resolve) => upstream.prependOnceListener('request', (r) => r.once('data', resolve)))
+  req.write('first')
+  assert.equal(String(await arrived), 'first')
+  req.end(' second')
+  const [res] = await once(req, 'response')
+  res.resume()
+  assert.equal(seen[0].body, 'first second')
+})
+
+test('a client that leaves stops the upstream request', async () => {
+  let closed
+  const gone = new Promise((resolve) => { closed = resolve })
+  respond = (_req, res) => { res.on('close', closed); res.writeHead(200).write('x') }
+  const req = http.request({ host: '127.0.0.1', port, path: '/claude/v1/messages', method: 'POST', agent: false })
+  req.on('error', () => {})
+  req.end('{}')
+  await once(req, 'response')
+  req.destroy()
+  await gone
+})
+
+test('anything but a model call is refused, and nothing is sent', async () => {
+  for (const p of [
+    '/', '/v1/messages', '/other/v1/messages', '/claude', '/claude/', '/claude/api/oauth/claude_cli/create_api_key',
+    '/claude/v1/organizations', '/claude/v1/messages/batches', '/provider/v1/keys', '/claudex/v1/messages',
+    '/claude/v1/models/../../api/oauth/profile', '/claude/v1/models/%2e%2e/%2e%2e/api/oauth/profile',
+    '/claude/v1/models/..%2f..%2fapi', '/claude//v1/messages',
+  ]) {
+    const res = await call(p, { headers: CLIENT })
+    assert.equal(res.status, 404, p)
+    assert.equal(JSON.parse(res.text).error.type, 'not_found_error')
+  }
+  assert.deepEqual([connects, seen], [[], []])
+})
+
+test('the upstream host never comes from the request', async () => {
+  for (const [p, headers] of [
+    ['/claude/v1/messages', { host: 'other.example' }],
+    ['/claude/v1/messages', { 'x-forwarded-host': 'other.example', forwarded: 'host=other.example' }],
+    ['http://other.example/claude/v1/messages', {}],
+    ['//other.example/claude/v1/messages', {}],
+    ['/claude/v1/models/@other.example', {}],
+    ['/claude/v1/messages?base=https://other.example', {}],
+  ]) {
+    const res = await call(p, { headers })
+    if (res.status === 200) assert.equal(seen.at(-1).headers.host, 'api.anthropic.com', p)
+    else assert.equal(res.status, 404, p)
+  }
+  assert.ok(seen.length >= 5)
+  // The connections are kept and reused, so there may be none; never one elsewhere.
+  for (const host of connects) assert.equal(host, 'api.anthropic.com:443')
+})
+
+test('a changed credentials file applies to the next request', async () => {
+  await call('/claude/v1/messages')
+  store({ ...KEYS, claudeOauthToken: 'second-claude', providerBaseUrl: 'https://other.example' })
+  await call('/claude/v1/messages')
+  await call('/provider/v1/messages')
+  assert.deepEqual(seen.map((r) => r.headers.authorization), ['Bearer real-claude', 'Bearer second-claude', 'Bearer real-provider'])
+  assert.equal(seen[2].headers.host, 'other.example')
+  assert.equal(seen[2].url, '/v1/messages')
+  assert.ok(connects.includes('other.example:443'))
+})
+
+test('with no key, or no file, it answers 401 itself', async () => {
+  store({ providerBaseUrl: 'https://provider.example' })
+  assert.equal((await call('/claude/v1/messages', { headers: CLIENT })).status, 401)
+  assert.equal((await call('/provider/v1/messages', { headers: CLIENT })).status, 401)
+  fs.rmSync(file)
+  const res = await call('/claude/v1/messages', { headers: CLIENT })
+  assert.equal(res.status, 401)
+  assert.equal(JSON.parse(res.text).error.type, 'authentication_error')
+  assert.deepEqual(seen, [])
+})
+
+test('a provider that is not https gets nothing', async () => {
+  for (const providerBaseUrl of ['http://provider.example', 'nonsense']) {
+    store({ ...KEYS, providerBaseUrl })
+    const res = await call('/provider/v1/messages')
+    assert.equal(res.status, 502)
+    assert.doesNotMatch(res.text, /real-/)
+  }
+  assert.deepEqual([connects, seen], [[], []])
+})

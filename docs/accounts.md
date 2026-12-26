@@ -187,7 +187,7 @@ on the Skills page is undone at the next start.
 | backend | 512 MB | 1 | 256 | `ACCOUNT_BACKEND_{MEM,CPUS,PIDS}` |
 | engine | 2 GB, 4 open sessions | 2 | 512 | `ACCOUNT_ENGINE_{MEM,CPUS,PIDS,SESSIONS}` |
 | playwright | 1.5 GB | 1 | 512 | `ACCOUNT_PLAYWRIGHT_{MEM,CPUS,PIDS}` |
-| egress | 128 MB | 1 | 64 | |
+| egress, gateway | 128 MB each | 1 | 64 | |
 
 These are ceilings; an idle account uses about 300 MB. Other settings:
 `ACCOUNTS_ROOT` (default `~/.local/state/jarvis-accounts`), `ACCOUNTS_SUBNETS`
@@ -222,6 +222,38 @@ proxy trust those without a login.
 
 Backends share a network, so one can call another's HTTP API, where it is refused
 without that account's own session or secret. The agent does not run there.
+
+## Model keys
+
+The Claude token and the provider's key (OpenRouter or another) are not in the
+engine's container, where the agent has a shell. The account's `gateway` container
+(`accounts/gateway.mjs`) holds them: the engine sends its model calls there with a
+placeholder, and the gateway puts the real credential on them. A key added or changed
+in Settings applies to the next request.
+
+- The backend writes the keys to `data/gateway/credentials.json`, mounted in the
+  gateway alone. The engine's own file only says which of the two is connected.
+- The gateway passes on `/v1/messages`, `/v1/messages/count_tokens` and `/v1/models`,
+  to `api.anthropic.com` or to the provider's base URL, which must be `https://`.
+  Everything else is a 404. It goes out through `egress`, so public addresses only.
+- When a key is saved in Settings the backend tests it itself, with one small request.
+
+`MODEL_GATEWAY_URL`, set in `accounts/compose.yml` for the backend and the engine,
+turns this on. The original install does not set it: there, the agent can still read
+both keys.
+
+Limits:
+
+- The gateway asks for no password. It is on the account's private network only, so
+  the agent can use the keys, for any model and any amount, without being able to read
+  them. Nobody else's containers reach it.
+- A key connected before the account ran with a gateway was readable by its agent.
+  Replace it if that matters.
+- `OPENROUTER_API_KEY` is not set for the agent, so the media skill (images, video)
+  does not work in an account.
+- One's key, connector secrets and the internal secret are still readable by the agent.
+- Claude Code makes a few calls of its own to `api.anthropic.com` (feature flags,
+  telemetry), not through the gateway. They carry the placeholder and are refused.
 
 ## Not done yet
 

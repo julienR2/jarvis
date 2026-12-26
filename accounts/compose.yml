@@ -10,6 +10,7 @@
 #
 #   data/       database, secrets.json      backend only
 #   data/engine the engine's credentials    engine read-only (backend/src/secrets.ts)
+#   data/gateway the model keys             gateway read-only (same)
 #   state/      CLI state, sessions         engine only
 #   workspace/  the agent's files, memory   backend and engine
 #   uploads/    workspace/uploads           backend, engine and playwright
@@ -45,6 +46,10 @@ x-proxy: &proxy
   http_proxy: http://egress:3128
   https_proxy: http://egress:3128
   NODE_USE_ENV_PROXY: '1'
+
+# The gateway below. Set, the backend writes the model keys for it and not for the
+# engine, and the engine sends its model calls to it.
+x-model-gateway: &model-gateway http://gateway:3129
 
 x-health: &health
   interval: 30s
@@ -86,6 +91,7 @@ services:
       JARVIS_REPO_DIR: /jarvis
       ENGINE_URL: http://engine:3010
       BACKEND_URL: http://backend:3005
+      MODEL_GATEWAY_URL: *model-gateway
       STT_URL: ${ACCOUNTS_STT_URL:-http://stt:9000}
       TZ: ${TZ:-UTC}
     networks:
@@ -122,13 +128,14 @@ services:
       - ${ACCOUNT_DATA:?}/home:/home/node
     environment:
       <<: *proxy
-      NO_PROXY: &engine-direct 'localhost,127.0.0.1,::1,backend,engine,playwright'
+      NO_PROXY: &engine-direct 'localhost,127.0.0.1,::1,backend,engine,playwright,gateway'
       no_proxy: *engine-direct
       # git over ssh, through the same proxy: ssh has no variable for one.
       GIT_SSH_COMMAND: ssh -o 'ProxyCommand=socat - PROXY:egress:%h:%p,proxyport=3128'
       CLAUDE_CONFIG_DIR: /jarvis/agent
       WORKSPACE_DIR: /jarvis/agent/workspace
       BACKEND_URL: http://backend:3005
+      MODEL_GATEWAY_URL: *model-gateway
       PORT: 3010
       TZ: ${TZ:-UTC}
       CLAUDE_TELEMETRY: ${CLAUDE_TELEMETRY:-false}
@@ -161,6 +168,26 @@ services:
     memswap_limit: ${ACCOUNT_PLAYWRIGHT_MEM:-1536m}
     cpus: ${ACCOUNT_PLAYWRIGHT_CPUS:-1}
     pids_limit: ${ACCOUNT_PLAYWRIGHT_PIDS:-512}
+
+  # Puts the account's model keys on the engine's model calls, so the engine holds
+  # none. See gateway.mjs. Not on `out`: it leaves through egress like the rest, or
+  # a provider URL could name a machine on the local network.
+  gateway:
+    <<: *service
+    image: node:25
+    command: [ node, /gateway.mjs ]
+    user: '1000:1000'
+    read_only: true
+    restart: on-failure
+    environment: *proxy
+    volumes:
+      - ${JARVIS_REPO:?}/accounts/gateway.mjs:/gateway.mjs:ro
+      - ${ACCOUNT_DATA:?}/data/gateway:/run/gateway:ro
+    networks: [ private ]
+    mem_limit: 128m
+    memswap_limit: 128m
+    cpus: 1
+    pids_limit: 64
 
   # What the others reach the internet through: public addresses only. See
   # egress.mjs. One per account, so no container is on two accounts' networks.
