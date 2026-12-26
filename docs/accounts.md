@@ -42,13 +42,12 @@ Off by default: without the steps below there is no router and nothing here runs
    loginctl enable-linger   # so it runs without anyone logged in
    ```
 4. In `.env`, list the Compose files with the accounts one last (leave the override
-   out if there is none), and the emails that log in to this install:
+   out if there is none):
 
    ```bash
    COMPOSE_FILE=docker-compose.yml:docker-compose.override.yml:docker-compose.accounts.yml
-   ROUTER_DEFAULT_EMAILS=you@example.com
-   ROUTER_SIGNUP=1          # 0 (the default) closes sign-up; accounts keep working
-   ROUTER_MAX_ACCOUNTS=5    # besides yours
+   ROUTER_MAX_ACCOUNTS=5                 # besides yours; 5 is the default
+   ROUTER_APPS_DOMAIN=apps.example.org   # optional: "Apps on a hostname per account"
    ```
 5. Fresh install: `docker compose up -d`. On a running one, step by step, without
    touching the backend or the engine:
@@ -64,6 +63,53 @@ proxies to the frontend, does not change. Sessions stay valid.
 
 To turn it off, remove `COMPOSE_FILE` from `.env`, run the last two commands again,
 then `docker rm -f` the router container. Accounts' data stays.
+
+## Inviting someone
+
+Whoever is signed in to the original install is an admin. An API key is not enough,
+and other accounts are refused. In Settings, an admin creates an invitation and sends
+its link. The link:
+
+- is shown once, and stored only as a hash;
+- creates one account, and is used up only once that account exists;
+- expires after 7 days; at most 20 can be pending.
+
+The same section lists the accounts and deletes them. Deleting stops the account's
+containers, frees its email and its place, and leaves its data in
+`ACCOUNTS_ROOT/<id>/`. Signing up again with the same email starts a new, empty account.
+
+Nobody can sign up with an email that has logged in to the original install through
+the router, or that opened this section. If the install has several users, or if you
+set `ROUTER_SIGNUP=1`, list their emails in `ROUTER_DEFAULT_EMAILS` (comma-separated):
+before the router has seen one, someone else could sign up with it and receive its
+owner's requests.
+
+`ROUTER_SIGNUP=1` lets anyone who reaches the login page sign up, without an
+invitation, up to the cap.
+
+## Apps on a hostname per account
+
+Generated apps are untrusted code, better kept off the interface's origin. With
+`ROUTER_APPS_DOMAIN=apps.example.org`, an account's apps are at
+`<id>.apps.example.org`, and those of the original install at `home.apps.example.org`
+(`ROUTER_DEFAULT_APPS_LABEL`). There the hostname alone picks the account, whatever
+session, key or cookie comes along, and only the account's own `/api/` is served: no
+login, sign-up or `/api/accounts`.
+
+Start the value with a dash to stay one level deep: `ROUTER_APPS_DOMAIN=-apps.example.org`
+gives `<id>-apps.example.org`, which a wildcard certificate and DNS record for
+`example.org` already cover.
+
+It needs, in the proxy in front of the frontend:
+
+- a wildcard DNS record and certificate for `*.apps.example.org`;
+- `Host` and `X-Forwarded-Proto` passed on, as for the interface;
+- only `/api/` passed on for these hostnames, a 404 for the rest: the router never
+  sees the other paths, and the frontend would answer them with the interface.
+
+The interface cannot itself be on a name under this domain: it would be a 404. It must
+share its registrable domain (`jarvis.example.org` here), or browsers drop the cookie
+that apps load their own files with, which is `SameSite=Strict`.
 
 ## How an account starts
 
@@ -96,8 +142,8 @@ accounts/account.sh restart-all    # moves the running ones to it
 ```
 
 An id is 12 characters of `a-z2-7`. Run them on the host as uid 1000 (the images'
-user). `destroy` does not free the account's email or its place under the cap: those
-are in the router's `accounts.json`.
+user). `destroy` does not free the account's email or its place under the cap: delete
+the account in Settings for that, before or after.
 
 ## Code updates
 
@@ -141,19 +187,38 @@ on the Skills page is undone at the next start.
 | backend | 512 MB | 1 | 256 | `ACCOUNT_BACKEND_{MEM,CPUS,PIDS}` |
 | engine | 2 GB, 4 open sessions | 2 | 512 | `ACCOUNT_ENGINE_{MEM,CPUS,PIDS,SESSIONS}` |
 | playwright | 1.5 GB | 1 | 512 | `ACCOUNT_PLAYWRIGHT_{MEM,CPUS,PIDS}` |
+| egress | 128 MB | 1 | 64 | |
 
 These are ceilings; an idle account uses about 300 MB. Other settings:
 `ACCOUNTS_ROOT` (default `~/.local/state/jarvis-accounts`), `ACCOUNTS_SUBNETS`
 (default `10.213`, one /24 per account: Docker's own pools are nearly used up on
-a busy host), `ACCOUNTS_NETWORK`, `ACCOUNTS_STT_URL`, `TZ`.
+a busy host), `ACCOUNTS_NETWORK`, `ACCOUNTS_STT_URL` (a container on that network, or
+a public address), `TZ`.
 
 ## What an account can reach
 
-An engine reaches the internet, its own backend and its own playwright. It cannot
-reach another account's containers, the router or `stt`. It can still reach
-anything the host listens on beyond loopback, and the local network. Closing that
-takes firewall rules on the host (`DOCKER-USER` and `INPUT`) dropping traffic from
-the accounts' subnets to private addresses.
+The public internet over IPv4, and its own containers. Not the host, the local
+network, another account, the router or `stt`.
+
+The networks of an account's engine, browser and backend have no route out and no
+address of the host on them. The one way out is the account's `egress` container
+(`accounts/egress.mjs`), an HTTP proxy that resolves each name itself, refuses any
+address that is not public, and connects to the address it checked. The backend goes
+through it too, because the agent can have it call any URL (a connector's proxy).
+
+- **Works**: anything that honours `HTTPS_PROXY`, which is set for the agent: the
+  Claude CLI, curl, git over https, npm, pip, Python's `urllib`, Node, Chromium. git
+  over ssh too, through `GIT_SSH_COMMAND`.
+- **Does not**: programs that ignore the proxy, looking up a name in DNS directly,
+  UDP, IPv6-only sites, plain `ssh` and mail over IMAP or SMTP (unless the program can
+  use an HTTP proxy: it accepts any port).
+- **By design**: a connector or model server on the local network. Give it a public
+  address, or use it from the original install. A refusal is an HTTP 403, `Not a
+  public address`.
+
+What this install publishes on the internet stays reachable, as from anywhere. Coming
+from inside, such a request may carry a local source address: do not let a reverse
+proxy trust those without a login.
 
 Backends share a network, so one can call another's HTTP API, where it is refused
 without that account's own session or secret. The agent does not run there.
@@ -167,7 +232,6 @@ without that account's own session or secret. The agent does not run there.
   up to a minute after it is enabled.
 - A deploy does not make a release or restart accounts: it prints the command to run
   on the host (above).
-- Engines can reach the host and the local network (above).
 - No disk quota. `ACCOUNTS_ROOT` is not in any backup set up here.
 - The account cap is the router's: the launcher itself would start any number.
 - The watchable browser (`chromium`, `browser-mcp`): deferred, it costs a few

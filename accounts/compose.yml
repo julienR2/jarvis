@@ -37,6 +37,15 @@ x-service: &service
       max-size: '10m'
       max-file: '3'
 
+# The way out (egress below). Lower case too: curl reads http_proxy only that way.
+# Node's fetch and http ignore all of them without NODE_USE_ENV_PROXY.
+x-proxy: &proxy
+  HTTP_PROXY: http://egress:3128
+  HTTPS_PROXY: http://egress:3128
+  http_proxy: http://egress:3128
+  https_proxy: http://egress:3128
+  NODE_USE_ENV_PROXY: '1'
+
 x-health: &health
   interval: 30s
   timeout: 3s
@@ -65,6 +74,11 @@ services:
       - ${ACCOUNT_DATA:?}/uploads:/jarvis/agent/workspace/uploads
       - ${ACCOUNT_DATA:?}/skills:/jarvis/agent/skills
     environment:
+      # The backend too: the agent can have it call any URL, by pointing a
+      # connector's proxy there.
+      <<: *proxy
+      NO_PROXY: &backend-direct 'localhost,127.0.0.1,backend,engine,${ACCOUNT_STT_HOST:-stt}'
+      no_proxy: *backend-direct
       PORT: 3005
       DB_PATH: /jarvis/agent/data/jarvis.db
       SECRETS_PATH: /jarvis/agent/data/secrets.json
@@ -107,6 +121,11 @@ services:
       - ${ACCOUNT_DATA:?}/data/engine:/run/jarvis:ro
       - ${ACCOUNT_DATA:?}/home:/home/node
     environment:
+      <<: *proxy
+      NO_PROXY: &engine-direct 'localhost,127.0.0.1,::1,backend,engine,playwright'
+      no_proxy: *engine-direct
+      # git over ssh, through the same proxy: ssh has no variable for one.
+      GIT_SSH_COMMAND: ssh -o 'ProxyCommand=socat - PROXY:egress:%h:%p,proxyport=3128'
       CLAUDE_CONFIG_DIR: /jarvis/agent
       WORKSPACE_DIR: /jarvis/agent/workspace
       BACKEND_URL: http://backend:3005
@@ -129,7 +148,8 @@ services:
   playwright:
     <<: *service
     image: mcr.microsoft.com/playwright/mcp
-    command: [ --port, '8931', --host, 0.0.0.0, --allowed-hosts, '*', --headless, --isolated, --output-dir, /uploads ]
+    command: [ --port, '8931', --host, 0.0.0.0, --allowed-hosts, '*', --headless, --isolated, --output-dir, /uploads,
+      --proxy-server, 'http://egress:3128', --proxy-bypass, 'backend,engine' ]
     # The image has tini as its entrypoint already.
     init: false
     # A screenshot asked for by bare filename lands in the working directory.
@@ -142,16 +162,43 @@ services:
     cpus: ${ACCOUNT_PLAYWRIGHT_CPUS:-1}
     pids_limit: ${ACCOUNT_PLAYWRIGHT_PIDS:-512}
 
+  # What the others reach the internet through: public addresses only. See
+  # egress.mjs. One per account, so no container is on two accounts' networks.
+  egress:
+    <<: *service
+    image: node:25
+    command: [ node, /egress.mjs ]
+    user: '1000:1000'
+    read_only: true
+    # An account whose proxy crashed looks healthy, and its agent is cut off.
+    restart: on-failure
+    volumes:
+      # From the checkout, like this file: the two change together.
+      - ${JARVIS_REPO:?}/accounts/egress.mjs:/egress.mjs:ro
+    networks: [ private, out ]
+    mem_limit: 128m
+    memswap_limit: 128m
+    cpus: 1
+    pids_limit: 64
+
 networks:
+  # No way out: `internal` gives no route, and `isolated` gives the host no
+  # address on it (without that, whatever the host listens on is one hop away).
   # Explicit subnet: Docker's default pools hold about 30 networks in total for
   # the whole host, and creating one more then fails.
   private:
+    internal: true
+    driver_opts: { com.docker.network.bridge.gateway_mode_ipv4: isolated }
     ipam:
       config: [ { subnet: '${ACCOUNT_SUBNET:?}' } ]
-  # Backends, the router and stt. Never an engine.
+  # Backends, the router and stt. Never an engine. No way out either.
   accounts:
     external: true
     name: ${ACCOUNTS_NETWORK:-jarvis-accounts}
+  # The proxies' own, with internet access; they cannot reach each other on it.
+  out:
+    external: true
+    name: ${ACCOUNTS_NETWORK:-jarvis-accounts}-out
 
 volumes:
   # Written by the main backend alone.

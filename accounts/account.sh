@@ -17,8 +17,9 @@ REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 ROOT=${ACCOUNTS_ROOT:-$HOME/.local/state/jarvis-accounts}
 PREFIX=${ACCOUNTS_PROJECT_PREFIX:-jarvis-acct-}
 NETWORK=${ACCOUNTS_NETWORK:-jarvis-accounts}
+STT_URL=${ACCOUNTS_STT_URL:-http://stt:9000}
 # First two octets of the accounts' subnets: .0 is the shared network, .1 to
-# .254 one account each.
+# .254 one account each, .255 the network their proxies go out through.
 SUBNETS=${ACCOUNTS_SUBNETS:-10.213}
 # Accounts run an export of a commit, never the checkout, where an edit may be
 # half done. Resolved here, once: a running account keeps the release it started on.
@@ -34,6 +35,7 @@ lock() { exec 9>"$ROOT/.$1.lock"; flock -w 120 9 || die 'busy'; }
 compose() {
   JARVIS_REPO=$REPO ACCOUNT_RELEASE=${RELEASE:-/none} ACCOUNT_RELEASE_NAME=$(basename "${RELEASE:-none}") \
   ACCOUNT_ID=$ID ACCOUNT_DATA=$DATA ACCOUNTS_NETWORK=$NETWORK \
+  ACCOUNTS_STT_URL=$STT_URL ACCOUNT_STT_HOST=$(sed -E 's#^[a-z]+://([^:/]+).*#\1#' <<< "$STT_URL") \
   ACCOUNT_SUBNET="$SUBNETS.$(cat "$DATA/subnet").0/24" \
     docker compose --env-file /dev/null --progress quiet \
       -p "$PREFIX$ID" -f "$REPO/accounts/compose.yml" "$@"
@@ -45,7 +47,8 @@ status() {
   up=$(docker ps --filter "label=com.docker.compose.project=$PREFIX$ID" \
     --format '{{.Label "com.docker.compose.service"}} {{.Status}}')
   if [ -z "$up" ]; then echo stopped
-  elif grep -q '^acct-backend .*(healthy)' <<< "$up" && grep -q '^engine .*(healthy)' <<< "$up"; then echo ready
+  elif grep -q '^acct-backend .*(healthy)' <<< "$up" && grep -q '^engine .*(healthy)' <<< "$up" \
+    && grep -q '^egress Up' <<< "$up"; then echo ready
   else echo starting; fi
 }
 
@@ -56,9 +59,14 @@ accounts() {
   done
 }
 
+# The two shared networks (compose.yml says what each is for).
 network() {
   docker network inspect "$NETWORK" >/dev/null 2>&1 \
-    || docker network create --subnet "$SUBNETS.0.0/24" "$NETWORK" >/dev/null
+    || docker network create --subnet "$SUBNETS.0.0/24" --internal \
+      -o com.docker.network.bridge.gateway_mode_ipv4=isolated "$NETWORK" >/dev/null
+  docker network inspect "$NETWORK-out" >/dev/null 2>&1 \
+    || docker network create --subnet "$SUBNETS.255.0/24" \
+      -o com.docker.network.bridge.enable_icc=false "$NETWORK-out" >/dev/null
 }
 
 # The commit's files, plus the mount points Docker cannot create in a read-only
