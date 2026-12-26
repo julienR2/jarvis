@@ -172,3 +172,31 @@ test('the answer\'s operations are read from plain or fenced JSON', () => {
   assert.deepEqual(tidy.parseOps('Here:\n```json\n{"ops":[]}\n```'), [])
   assert.equal(tidy.parseOps('I could not.'), null)
 })
+
+test('a memory that is a link out of the workspace is neither read nor written', async () => {
+  const { mkdirSync, rmSync, symlinkSync, existsSync } = await import('fs')
+  const outside = join(mkdtempSync(join(tmpdir(), 'jarvis-outside-')), 'secrets.json')
+  writeFileSync(outside, 'SECRET')
+  // An existing dossier whose memory the agent swapped for a link.
+  const c = chat()
+  d.enableDossier(c.id, 'Sell the house')
+  rmSync(d.memoryPath(c.id))
+  symlinkSync(outside, d.memoryPath(c.id))
+  assert.equal(d.readMemory(c.id), '')
+  assert.ok(!(d.dossierContextFor(c) ?? '').includes('SECRET'))
+  d.writeMemoryByPerson(c.id, 'overwritten')
+  assert.equal(readFileSync(outside, 'utf8'), 'SECRET')
+  assert.equal(d.dossierFile(c.id, 'archive.md') !== null, true)
+  // A link planted before the dossier exists, to a file that is not there yet.
+  const fresh = chat()
+  const missing = join(tmpdir(), `jarvis-missing-${fresh.id}`)
+  mkdirSync(d.dossierDir(fresh.id), { recursive: true })
+  symlinkSync(missing, d.memoryPath(fresh.id))
+  d.enableDossier(fresh.id, 'x')
+  assert.equal(existsSync(missing), false)
+  // The whole folder as a link.
+  const linked = chat()
+  mkdirSync(join(process.env.WORKSPACE_DIR!, 'dossiers'), { recursive: true })
+  symlinkSync(join(outside, '..'), d.dossierDir(linked.id))
+  assert.equal(d.dossierFile(linked.id, 'memory.md'), null)
+})

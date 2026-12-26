@@ -26,7 +26,7 @@ import { getDb } from './db.js'
 import { config } from './config.js'
 import { invokeAndWait, listBusyConversations } from './engine.js'
 import { isPrivateConversation } from './private.js'
-import { dossierDir, getDossier, memoryPath, readMemory, reconcileMemory, recordChange, treeOf } from './dossiers.js'
+import { dossierDir, dossierFile, getDossier, memoryPath, readMemory, reconcileMemory, recordChange, treeOf } from './dossiers.js'
 
 export type TidyOp =
   | { op: 'retire'; line: string; why?: string }
@@ -273,8 +273,11 @@ export async function tidyDossier(dossierId: string, opts: { force?: boolean } =
       return { status: 'nothing', reason: 'the memory is already tidy' }
     }
 
-    writeFileSync(memoryPath(dossierId), applied.memory)
-    const archive = join(dossierDir(dossierId), 'archive.md')
+    // Neither file through a link the agent may have planted (dossierFile).
+    const memoryFile = dossierFile(dossierId, 'memory.md')
+    const archive = dossierFile(dossierId, 'archive.md')
+    if (!memoryFile || !archive) return { status: 'failed', reason: 'the memory is not a plain file in the workspace' }
+    writeFileSync(memoryFile, applied.memory)
     if (!existsSync(archive)) writeFileSync(archive, '# Archive\n\nLines the tidy-up retired from memory.md, newest last.\n\n')
     const archived = [
       ...summary.retired.map((r) => `- ${today} · ${r.why}: ${r.line.replace(/^[-*]\s+/, '')}`),

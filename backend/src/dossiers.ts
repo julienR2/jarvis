@@ -21,10 +21,11 @@
 //   - undo: any recorded change can be taken back, line by line, even after
 //     later ones (undoChange).
 
-import { existsSync, mkdirSync, readFileSync, unwatchFile, watchFile, writeFileSync } from 'fs'
+import { existsSync, lstatSync, mkdirSync, readFileSync, unwatchFile, watchFile, writeFileSync } from 'fs'
 import { join } from 'path'
 import { getDb, uuid } from './db.js'
 import { config } from './config.js'
+import { resolveInside } from './safe-path.js'
 import { emitConversationEvent, emitGlobalEvent } from './sse.js'
 
 export interface DossierRow {
@@ -107,12 +108,35 @@ export function treeOf(dossierId: string): string[] {
     .all(dossierId) as { id: string }[]).map((r) => r.id)
 }
 
+/**
+ * A file of the dossier that is safe to write: its folder really lies in the
+ * workspace, and the file is not a link. The agent writes this folder, and a
+ * link it plants there dangles in its container but resolves in this one, to
+ * `agent/data` for instance (see safe-path.ts). Null otherwise.
+ */
+export function dossierFile(id: string, name: string): string | null {
+  if (!resolveInside(config.workspaceDir, dossierDir(id))) return null
+  const path = join(dossierDir(id), name)
+  try {
+    if (!lstatSync(path).isFile()) return null
+  } catch { /* not there yet */ }
+  return path
+}
+
+/** Empty for a memory that is missing, or a link out of the workspace: what it says goes into the agent's prompt. */
 export function readMemory(id: string): string {
   try {
-    return readFileSync(memoryPath(id), 'utf8')
+    const real = resolveInside(config.workspaceDir, memoryPath(id))
+    return real ? readFileSync(real, 'utf8') : ''
   } catch {
     return ''
   }
+}
+
+function writeMemory(id: string, text: string): void {
+  const path = dossierFile(id, 'memory.md')
+  if (path) writeFileSync(path, text)
+  else console.error(`[dossiers] memory of ${id} is not a plain file in the workspace: not written`)
 }
 
 /** Turn a chat into a dossier, or update its purpose. The memory file is created once and kept. */
@@ -120,7 +144,7 @@ export function enableDossier(conversationId: string, purpose: string): DossierR
   const clean = purpose.replace(/\r\n/g, '\n').trim().slice(0, MAX_PURPOSE_CHARS)
   const dir = dossierDir(conversationId)
   mkdirSync(dir, { recursive: true })
-  if (!existsSync(memoryPath(conversationId))) writeFileSync(memoryPath(conversationId), MEMORY_TEMPLATE)
+  if (!existsSync(memoryPath(conversationId))) writeMemory(conversationId, MEMORY_TEMPLATE)
   const memory = readMemory(conversationId)
   getDb()
     .prepare(
@@ -209,7 +233,7 @@ export function reconcileMemory(dossierId: string, by: { conversationId: string 
     const toTag = new Set(added.filter((l) => /^\s*[-*]\s/.test(l) && !l.includes(' · from: ')))
     if (toTag.size) {
       current = current.split('\n').map((l) => (toTag.has(l.trimEnd()) ? l.trimEnd() + tag : l)).join('\n')
-      writeFileSync(memoryPath(dossierId), current)
+      writeMemory(dossierId, current)
     }
   }
   recordChange(dossierId, dossier.memory_snapshot, current, by.routine ? `routine:${by.routine}` : by.conversationId ? 'chat' : 'unknown', by.conversationId)
@@ -221,7 +245,7 @@ export function writeMemoryByPerson(dossierId: string, text: string): void {
   const dossier = getDossier(dossierId)!
   const next = text.replace(/\r\n/g, '\n')
   if (next === dossier.memory_snapshot) return
-  writeFileSync(memoryPath(dossierId), next)
+  writeMemory(dossierId, next)
   recordChange(dossierId, dossier.memory_snapshot, next, 'person', null)
 }
 
@@ -268,7 +292,7 @@ export function undoChange(dossierId: string, changeId: string): { ok: true } | 
   const next = lines.join('\n')
   getDb().prepare('UPDATE dossier_history SET undone_at = unixepoch() WHERE id = ?').run(changeId)
   if (next !== current) {
-    writeFileSync(memoryPath(dossierId), next)
+    writeMemory(dossierId, next)
     recordChange(dossierId, current, next, 'undo', null)
   } else {
     changed(dossierId)
