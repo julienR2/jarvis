@@ -1,6 +1,9 @@
 import http from 'node:http'
 import type { Duplex } from 'node:stream'
 import { ACCOUNT_COOKIE, DEFAULT_ID, newAccountId, openRegistry, type Account } from './accounts.ts'
+import { accountRoutes, adminCheck, claimForDefault } from './admin.ts'
+import { bearerOf, claimedEmail, JWT_SHAPE, notFound, parseJson, protoOf, readBody, send } from './http.ts'
+import { openInvites } from './invites.ts'
 import { socketLauncher, staticLauncher, type Launcher, type PoolEntry } from './launcher.ts'
 import { kindOf, openOwners } from './owners.ts'
 import { loggable, parseCookies, proxy, proxyUpgrade, STARTING, type ProxyOptions } from './proxy.ts'
@@ -8,6 +11,7 @@ import { loggable, parseCookies, proxy, proxyUpgrade, STARTING, type ProxyOption
 export interface Config {
   dataDir: string
   defaultBackend: string
+  /** Anyone may sign up. Closed: only with an invitation. */
   signupOpen: boolean
   /** Lowercased emails of the default install: never available to sign-up. */
   defaultEmails: string[]
@@ -18,49 +22,22 @@ export interface Config {
   accountUrl?: (id: string) => string
   /** How many accounts sign-up may create, the default install not counted. */
   maxAccounts: number
+  /** Generated apps are served on `<account id>.<this>`. Unset: with the interface. */
+  appsDomain?: string
+  /** The default account's label there, which has no id fit for it. */
+  defaultAppsLabel?: string
 }
 
-const MAX_BODY = 16 * 1024
 /** The backend's own limit on a webhook's body (`bodyLimit` in its index.ts). */
 const MAX_HOOK_BODY = 1024 * 1024
 const HOOK = /^\/api\/hooks\/([0-9a-f]{8}-[0-9a-f-]{27})\/(?:trigger|cancel)$/i
 const SIGNUPS_PER_HOUR = 5
 const HOUR = 60 * 60 * 1000
-const JWT_SHAPE = /^[\w-]+\.[\w-]+\.[\w-]+$/
+/** What the router answers itself. Ends like /internal below, for the same reason. */
+const OWN_ROUTES = /^\/api\/(?:accounts|auth\/(?:login|signup(?:-status)?))(?![\w-])/i
 const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 type Reply = { status: number; body: unknown; cookie?: string }
-
-function send(res: http.ServerResponse, status: number, body: unknown, headers: http.OutgoingHttpHeaders = {}): void {
-  res.writeHead(status, { 'content-type': 'application/json', ...headers }).end(JSON.stringify(body))
-}
-
-/** The whole body, or undefined (and a 413 already sent) if it is over the limit. */
-function readBody(req: http.IncomingMessage, res: http.ServerResponse, max = MAX_BODY): Promise<Buffer | undefined> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = []
-    let size = 0
-    req.on('data', (chunk: Buffer) => {
-      size += chunk.length
-      if (size <= max) return void chunks.push(chunk)
-      // Stop reading and close: the rest of the body is not worth receiving.
-      req.removeAllListeners('data').pause()
-      send(res, 413, { error: 'Request too large' }, { connection: 'close' })
-      resolve(undefined)
-    })
-    req.on('end', () => resolve(Buffer.concat(chunks)))
-    req.on('error', reject)
-  })
-}
-
-function parseJson(body: Buffer): Record<string, unknown> {
-  try {
-    const value: unknown = JSON.parse(body.toString('utf8'))
-    return value && typeof value === 'object' ? (value as Record<string, unknown>) : {}
-  } catch {
-    return {}
-  }
-}
 
 /**
  * The request's path and query, or what to answer instead.
@@ -92,12 +69,13 @@ export function createRouter(cfg: Config): http.Server {
     : staticLauncher(cfg.pool, registry, cfg.defaultBackend)
   const DEFAULT: Account = { id: DEFAULT_ID, email: '', backend: DEFAULT_ID }
   const owners = openOwners(cfg.dataDir)
+  const invites = openInvites(cfg.dataDir)
+  const isAdmin = adminCheck(registry, cfg.defaultBackend)
+  const defaultLabel = cfg.defaultAppsLabel ?? 'home'
   const others = () => registry.all().filter((a) => a.id !== DEFAULT_ID)
 
-  const accountCookie = (id: string, req: http.IncomingMessage) => {
-    const https = String(req.headers['x-forwarded-proto'] ?? '').split(',')[0].trim() === 'https'
-    return `${ACCOUNT_COOKIE}=${registry.sign(id)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${400 * 24 * 60 * 60}${https ? '; Secure' : ''}`
-  }
+  const accountCookie = (id: string, req: http.IncomingMessage) =>
+    `${ACCOUNT_COOKIE}=${registry.sign(id)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${400 * 24 * 60 * 60}${protoOf(req) === 'https' ? '; Secure' : ''}`
 
   /**
    * Which account a request is for. A JWT's email is read WITHOUT checking its
@@ -110,8 +88,7 @@ export function createRouter(cfg: Config): http.Server {
    */
   async function pick(req: http.IncomingMessage, { path, query }: { path: string; query: URLSearchParams }): Promise<Account | 401 | 404> {
     const cookies = parseCookies(req.headers.cookie)
-    const auth = req.headers.authorization
-    const bearer = auth?.startsWith('Bearer ') ? auth.slice(7) : undefined
+    const bearer = bearerOf(req)
     const inUrl = query.get('token')
     // The places, and the order, the backend looks for a credential:
     // request-auth.ts, and for apps extractToken in routes/apps.ts (which never
@@ -133,13 +110,50 @@ export function createRouter(cfg: Config): http.Server {
         return byCookie
       }
       if (!JWT_SHAPE.test(credential)) continue
-      const { email } = parseJson(Buffer.from(credential.split('.')[1], 'base64url'))
-      return (typeof email === 'string' && registry.byEmail(email)) || DEFAULT
+      return registry.byEmail(claimedEmail(credential) ?? '') ?? DEFAULT
     }
     return byCookie
   }
 
+  // `-apps.example.org` gives `<label>-apps.example.org`: one level deep, so a
+  // wildcard certificate and DNS record for example.org already cover it.
+  const appsSuffix = cfg.appsDomain?.startsWith('-') ? cfg.appsDomain : `.${cfg.appsDomain}`
+
+  /**
+   * On a hostname for generated apps, whose account it is: the name alone
+   * decides, no credential is looked at. Those pages are untrusted code, so all
+   * they find there is that account's own API, never the router's routes. 404:
+   * not served there. undefined: an ordinary hostname.
+   */
+  function appsHost(req: http.IncomingMessage, path: string): Account | 404 | undefined {
+    if (!cfg.appsDomain) return undefined
+    // `name.` is the same host as `name`, spelled in full.
+    const host = (req.headers.host ?? '').toLowerCase().replace(/:\d*$/, '').replace(/\.$/, '')
+    if (!host.endsWith(appsSuffix)) return undefined
+    if (!path.startsWith('/api/') || OWN_ROUTES.test(path)) return 404
+    const label = host.slice(0, -appsSuffix.length)
+    return label === defaultLabel ? DEFAULT : (others().find((a) => a.id === label) ?? 404)
+  }
+
+  async function me(req: http.IncomingMessage, res: http.ServerResponse, account: Account): Promise<void> {
+    const label = account.id === DEFAULT_ID ? defaultLabel : account.id
+    send(res, 200, {
+      id: account.id,
+      admin: account.id === DEFAULT_ID && (await isAdmin(req)),
+      appsOrigin: cfg.appsDomain ? `${protoOf(req)}://${label}${appsSuffix}` : null,
+    }, { 'cache-control': 'no-store' })
+  }
+
+  /** Out of the registry first: from then on nothing can start it again. Its data stays. */
+  async function remove({ id }: Account): Promise<void> {
+    registry.remove(id)
+    owners.forget(id)
+    await launcher.discard?.(id)
+  }
+
   async function targetOf(account: Account): Promise<string | undefined> {
+    // Deleted while the request was on its way: do not start it again.
+    if (account.id !== DEFAULT_ID && !registry.byId(account.id)) return undefined
     try {
       return await launcher.urlFor(account)
     } catch (err) {
@@ -224,13 +238,7 @@ export function createRouter(cfg: Config): http.Server {
       onStatus(status) {
         if (status < 200 || status > 299) return undefined
         // The default install just vouched for this email: keep it out of sign-up for good.
-        if (account === DEFAULT && email && !registry.byEmail(email)) {
-          try {
-            registry.add({ id: DEFAULT_ID, email, backend: DEFAULT_ID })
-          } catch (err) {
-            console.error(`[router] login: could not record a default email: ${(err as Error).message}`)
-          }
-        }
+        if (account === DEFAULT && email) claimForDefault(registry, email)
         return accountCookie(account.id, req)
       },
     })
@@ -261,7 +269,7 @@ export function createRouter(cfg: Config): http.Server {
     const id = newAccountId()
     let spare: { url: string; setupCode: string }
     try {
-      if (registry.all().filter((a) => a.id !== DEFAULT_ID).length >= cfg.maxAccounts) throw new Error('all accounts are taken')
+      if (others().length >= cfg.maxAccounts) throw new Error('all accounts are taken')
       spare = await launcher.provision(id)
     } catch (err) {
       console.error(`[router] sign-up: ${(err as Error).message}`)
@@ -292,40 +300,61 @@ export function createRouter(cfg: Config): http.Server {
   }
 
   async function signup(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
-    if (!cfg.signupOpen) return send(res, 404, { error: 'Not found' })
     const body = await readBody(req, res)
     if (!body) return
     const input = parseJson(body)
+    const token = typeof input.invite === 'string' ? input.invite : ''
+    const invite = token ? invites.hold(token) : undefined
+    try {
+      // Open to anyone, a dead link takes nothing away.
+      if (!invite && !cfg.signupOpen) return token ? send(res, 403, { error: 'This invitation is no longer valid' }) : notFound(res)
+      const reply = await trySignup(req, input)
+      if (reply.status === 200) invite?.use()
+      send(res, reply.status, reply.body, reply.cookie ? { 'set-cookie': reply.cookie } : {})
+    } finally {
+      invite?.release()
+    }
+  }
+
+  async function trySignup(req: http.IncomingMessage, input: Record<string, unknown>): Promise<Reply> {
     const email = typeof input.email === 'string' ? input.email.trim().toLowerCase() : ''
     const password = typeof input.password === 'string' ? input.password : ''
-    if (!EMAIL_SHAPE.test(email) || email.length > 254) return send(res, 400, { error: 'A valid email is required' })
-    if (password.length < 8) return send(res, 400, { error: 'Password must be at least 8 characters' })
+    if (!EMAIL_SHAPE.test(email) || email.length > 254) return { status: 400, body: { error: 'A valid email is required' } }
+    if (password.length < 8) return { status: 400, body: { error: 'Password must be at least 8 characters' } }
 
     // The client as the backend sees it: the last X-Forwarded-For entry is the
     // one our single trusted proxy wrote. Without a proxy, the peer itself.
     const forwarded = String(req.headers['x-forwarded-for'] ?? '').split(',').pop()!.trim()
     if (tooMany(forwarded || req.socket.remoteAddress || '')) {
-      return send(res, 429, { error: 'Too many sign-ups from here, try again later' })
+      return { status: 429, body: { error: 'Too many sign-ups from here, try again later' } }
     }
 
     const turn = queue.then(() => createAccount(email, password, req))
     queue = turn.catch(() => {})
-    const reply = await turn
-    send(res, reply.status, reply.body, reply.cookie ? { 'set-cookie': reply.cookie } : {})
+    return turn
   }
 
   async function handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
     const at = locate(req)
     if (typeof at === 'number') return send(res, at, { error: at === 404 ? 'Not found' : 'Bad request' })
+    const app = appsHost(req, at.path)
+    if (app) return app === 404 ? notFound(res) : forward(req, res, app)
     if (req.method === 'GET' && at.path === '/health') return send(res, 200, { ok: true })
-    if (req.method === 'GET' && at.path === '/api/auth/signup-status') return send(res, 200, { open: cfg.signupOpen })
+    if (req.method === 'GET' && at.path === '/api/auth/signup-status') {
+      const invite = at.query.get('invite')
+      return send(res, 200, { open: cfg.signupOpen, ...(invite === null ? {} : { invite: invites.valid(invite) ? 'valid' : 'invalid' }) })
+    }
     if (req.method === 'POST' && at.path === '/api/auth/signup') return signup(req, res)
     if (req.method === 'POST' && at.path === '/api/auth/login') return login(req, res)
+    const asksWho = req.method === 'GET' && at.path === '/api/accounts/me'
+    if (!asksWho && OWN_ROUTES.exec(at.path)?.[0].toLowerCase() === '/api/accounts') {
+      return accountRoutes(req, res, at.path, { registry, invites, maxAccounts: cfg.maxAccounts, isAdmin, remove })
+    }
     const called = req.method === 'POST' && HOOK.exec(at.path)
     if (called) return hook(req, res, called[1])
     const account = await pick(req, at)
     if (typeof account === 'number') return send(res, account, { error: account === 401 ? 'Unauthorized' : 'Not found' })
-    return forward(req, res, account)
+    return asksWho ? me(req, res, account) : forward(req, res, account)
   }
 
   const server = http.createServer((req, res) => {
@@ -344,7 +373,8 @@ export function createRouter(cfg: Config): http.Server {
     if (typeof at === 'number') return void refuse(at)
     // Nobody else listens yet, and an unheard 'error' would end the process.
     socket.on('error', () => {})
-    pick(req, at).then((account) => typeof account === 'number'
+    const app = appsHost(req, at.path)
+    ;(app ? Promise.resolve(app) : pick(req, at)).then((account) => typeof account === 'number'
       ? void refuse(account)
       : reach(account, (target, failed) => proxyUpgrade(req, socket, head, target, failed), () => refuse(502)))
   })

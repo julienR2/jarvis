@@ -17,6 +17,7 @@ import {
   SidebarToggle,
 } from '../components/ContentLayout'
 import { api } from '../api'
+import { watchAccount } from '../lib/account'
 import { rememberAccount } from '../lib/accountState'
 import ShareHandler from '../components/ShareHandler'
 import { useChatStore } from '../stores/chatStore'
@@ -122,6 +123,8 @@ export default function ChatPage() {
     // server rather than a compiled-in constant.
     loadModelCatalogue(() => api.getModels())
 
+    const stopWatching = watchAccount()
+
     api.getMe().then(({ email, onboarded }) => {
       rememberAccount(email)
       if (!onboarded) navigate('/onboarding', { replace: true })
@@ -133,6 +136,7 @@ export default function ChatPage() {
       const match = locationRef.current.match(/^\/c\/(.+)$/)
       if (match) store.markRead(match[1])
     })
+    return stopWatching
   }, [])
 
   // A new chat is Today's composer: nothing is created until something is

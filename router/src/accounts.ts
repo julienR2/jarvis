@@ -7,7 +7,11 @@ export interface Account {
   id: string
   email: string
   backend: string
+  /** Unix seconds. Absent on entries older than this field. */
+  createdAt?: number
 }
+
+export const now = () => Math.floor(Date.now() / 1000)
 
 export const DEFAULT_ID = 'default'
 export const ACCOUNT_COOKIE = 'jarvis_account'
@@ -32,6 +36,8 @@ export interface Registry {
   byId(id: string): Account | undefined
   /** Records and persists. Throws if the email is already taken. */
   add(account: Account): void
+  /** Forgets the account, its email included, and persists. */
+  remove(id: string): void
   /** The value of the account cookie for this id. */
   sign(id: string): string
   /** The id a cookie value vouches for, if we signed it. */
@@ -44,6 +50,10 @@ export function openRegistry(dir: string): Registry {
   const secretFile = join(dir, 'secret')
 
   let accounts: Account[] = []
+  const save = (next: Account[]) => {
+    writeAtomic(file, JSON.stringify(next, null, 2))
+    accounts = next
+  }
   try {
     accounts = JSON.parse(readFileSync(file, 'utf8'))
   } catch (err) {
@@ -70,10 +80,9 @@ export function openRegistry(dir: string): Registry {
     add(account) {
       const email = account.email.toLowerCase()
       if (accounts.some((a) => a.email === email)) throw new Error('email already registered')
-      const next = [...accounts, { ...account, email }]
-      writeAtomic(file, JSON.stringify(next, null, 2))
-      accounts = next
+      save([...accounts, { ...account, email, createdAt: now() }])
     },
+    remove: (id) => save(accounts.filter((a) => a.id !== id)),
     sign: (id) => `${id}.${mac(id).toString('base64url')}`,
     verify(value) {
       const dot = value ? value.lastIndexOf('.') : -1

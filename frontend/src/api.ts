@@ -18,7 +18,9 @@ const sleepsWhenHidden = () => IN_LAUNCHER && document.visibilityState !== 'visi
 // to give apps their own origin, so an app cannot reach the SPA's page or
 // storage even though it runs with allow-same-origin (it needs that for its own
 // localStorage). Documented in .env.example.
-export const APPS_ORIGIN: string =
+// Only the default: an account behind a router has its own. Read the origin in
+// effect from lib/account, never this.
+export const BUILD_APPS_ORIGIN: string =
   import.meta.env.VITE_APPS_ORIGIN?.replace(/\/+$/, '') || ''
 
 /** A failed request, with the HTTP status that failed it. */
@@ -89,6 +91,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     const err = await res.json().catch(() => ({ error: res.statusText }))
     throw new ApiError(err.error || res.statusText, res.status)
   }
+  if (res.status === 204) return undefined as T
   return res.json()
 }
 
@@ -145,20 +148,21 @@ export const api = {
    * Whether this install takes sign-ups — a router in front of per-account
    * backends answers; a single instance has no such route. Anything but a
    * clear yes is a no, and it never goes through `request`: a 401 or 404 here
-   * says nothing about the session.
+   * says nothing about the session. With an invitation, also whether that one
+   * still lets someone in.
    */
-  getSignupStatus: async (): Promise<{ open: boolean }> => {
+  getSignupStatus: async (invite?: string | null): Promise<{ open: boolean; invited: boolean }> => {
     try {
-      const res = await fetch(`${BASE}/auth/signup-status`)
-      if (!res.ok) return { open: false }
+      const res = await fetch(`${BASE}/auth/signup-status${invite ? `?invite=${encodeURIComponent(invite)}` : ''}`)
+      if (!res.ok) return { open: false, invited: false }
       const body = await res.json()
-      return { open: body?.open === true }
+      return { open: body?.open === true, invited: !!invite && body?.invite === 'valid' }
     } catch {
-      return { open: false }
+      return { open: false, invited: false }
     }
   },
-  signup: (email: string, password: string) =>
-    request<{ token: string }>('POST', '/auth/signup', { email, password }),
+  signup: (email: string, password: string, invite?: string) =>
+    request<{ token: string }>('POST', '/auth/signup', { email, password, invite }),
   setupToken: (token: string) =>
     request<{ ok: boolean }>('POST', '/auth/setup-token', { token }),
   getBrowserStatus: () => request<{ enabled: boolean }>('GET', '/browser-status'),
@@ -188,6 +192,28 @@ export const api = {
   syncSessionCookie: () =>
     request<{ ok: boolean }>('POST', '/auth/session-cookie').catch(() => ({ ok: false })),
   getMe: () => request<{ id: number; email: string; onboarded: boolean }>('GET', '/auth/me'),
+  /**
+   * The account as the router knows it; null on an install without one, which
+   * answers 404. Undefined is no answer (offline, restarting): ask again.
+   * Never through `request`, like getSignupStatus.
+   */
+  getAccountMe: async (): Promise<AccountMe | null | undefined> => {
+    try {
+      const res = await fetch(`${BASE}/accounts/me`, { headers: headers(false) })
+      if (res.status === 404) return null
+      return res.ok ? await res.json() : undefined
+    } catch {
+      return undefined
+    }
+  },
+  // People (admins, behind a router)
+  getAccounts: () => request<AccountsList>('GET', '/accounts'),
+  // `url` is present on this response and nowhere else, like an API key.
+  createInvite: (note?: string) =>
+    request<{ id: string; url: string; expiresAt: number }>('POST', '/accounts/invites', { note }),
+  deleteInvite: (id: string) => request<void>('DELETE', `/accounts/invites/${id}`),
+  /** Removes the person's access; their data stays on the server. */
+  deleteAccount: (id: string) => request<void>('DELETE', `/accounts/${id}`),
   completeOnboarding: () => request<{ ok: boolean }>('POST', '/auth/complete-onboarding'),
 
   // Uploads
@@ -1025,6 +1051,19 @@ export interface WebhookInput {
   thread_id?: string
   /** Each call opens a thread of its own. */
   thread_per_fire?: boolean
+}
+
+export interface AccountMe {
+  id: string
+  admin: boolean
+  /** Where this account's generated apps are served; null for the build's own. */
+  appsOrigin: string | null
+}
+
+export interface AccountsList {
+  accounts: { id: string; email: string; createdAt: number }[]
+  invites: { id: string; note: string | null; createdAt: number; expiresAt: number }[]
+  max: number
 }
 
 export interface ApiKey {

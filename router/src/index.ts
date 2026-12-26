@@ -26,6 +26,14 @@ function maxAccounts(raw: string | undefined): number {
   return n
 }
 
+/** `dash`: a leading `-` is allowed, for a suffix joined to the label without a dot. */
+function dnsName(name: string, raw: string | undefined, dash = false): string | undefined {
+  if (!raw) return undefined
+  const value = raw.trim().toLowerCase()
+  if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/.test(dash ? value.replace(/^-/, '') : value)) fail(`${name} must be a hostname, without scheme or port`)
+  return value
+}
+
 const env = process.env
 if (!env.DEFAULT_BACKEND) fail('DEFAULT_BACKEND is required')
 if (!env.ROUTER_DATA) fail('ROUTER_DATA is required')
@@ -38,12 +46,20 @@ const config: Config = {
   pool: pool(env.ROUTER_STATIC_POOL),
   launcherSocket: env.ROUTER_LAUNCHER_SOCKET || undefined,
   maxAccounts: maxAccounts(env.ROUTER_MAX_ACCOUNTS),
+  appsDomain: dnsName('ROUTER_APPS_DOMAIN', env.ROUTER_APPS_DOMAIN, true),
+  defaultAppsLabel: dnsName('ROUTER_DEFAULT_APPS_LABEL', env.ROUTER_DEFAULT_APPS_LABEL),
+}
+if (config.defaultAppsLabel?.includes('.') || /^[a-z2-7]{12}$/.test(config.defaultAppsLabel ?? '')) {
+  fail('ROUTER_DEFAULT_APPS_LABEL must be one label, and not look like an account id')
+}
+if (config.signupOpen && !config.defaultEmails.length) {
+  console.warn('[router] sign-up is open to anyone and ROUTER_DEFAULT_EMAILS is not set: until you log in, someone else can sign up with your email')
 }
 
 const port = Number(env.PORT) || 3000
 const server = createRouter(config)
 server.listen(port, () => {
-  console.log(`[router] listening on ${port}, sign-up ${config.signupOpen ? 'open' : 'closed'}, accounts from ${config.launcherSocket ?? `a pool of ${config.pool.length}`}, at most ${config.maxAccounts}`)
+  console.log(`[router] listening on ${port}, sign-up ${config.signupOpen ? 'open' : 'by invitation'}, accounts from ${config.launcherSocket ?? `a pool of ${config.pool.length}`}, at most ${config.maxAccounts}`)
 })
 // Nothing to flush, and open streams never end by themselves: on stop, just go.
 process.on('SIGTERM', () => process.exit(0))

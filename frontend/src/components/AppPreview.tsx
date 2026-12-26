@@ -1,6 +1,6 @@
 import { useRef, useEffect, useMemo } from 'react'
 import { ExternalLink, RefreshCw } from 'lucide-react'
-import { APPS_ORIGIN } from '../api'
+import { useAppsOrigin } from '../lib/account'
 import { hasLegacyStorage } from '../lib/appStorageHandover'
 import { useChatStore } from '../stores/chatStore'
 import { isFinishedReply } from '../lib/transcript'
@@ -71,15 +71,18 @@ export default function AppPreview({
   // own location.search. App HTML is written by the agent from web content, so
   // the account credential shouldn't be reachable from inside the frame: this
   // token opens one app and nothing else.
-  const appBase = `${APPS_ORIGIN || BASE_PATH}/api/apps/${appSlug}/index.html`
+  // Null until it is known where this account's apps are served: no frame yet.
+  const appsOrigin = useAppsOrigin()
+  const ready = !!appToken && appsOrigin !== null
+  const appBase = `${appsOrigin || BASE_PATH}/api/apps/${appSlug}/index.html`
   // First open on this device since apps moved to their own origin, with
   // something of theirs left in this origin's storage: the app takes it over
   // before it starts (lib/appStorageHandover). Decided once per app shown.
-  const handover = useMemo(() => hasLegacyStorage(appSlug), [appSlug])
-  const src = appToken
+  const handover = useMemo(() => hasLegacyStorage(appSlug), [appSlug, appsOrigin])
+  const src = ready
     ? `${appBase}?token=${appToken}${handover ? '&handover=1' : ''}&v=${refreshKey}${appHashRef.current}`
     : ''
-  const shareUrl = appToken ? `${appBase}?token=${appToken}` : ''
+  const shareUrl = ready ? `${appBase}?token=${appToken}` : ''
   const iframeRef = useRef<HTMLIFrameElement>(null)
   const pendingIntentRef = useRef<ShareIntent | null>(null)
 
@@ -190,7 +193,7 @@ export default function AppPreview({
           ref={iframeRef}
           // Keyed by app too: switching chats remounts the frame, so the
           // previous app never lingers behind the new one's load.
-          key={`${appSlug}:${refreshKey}`}
+          key={`${appsOrigin}:${appSlug}:${refreshKey}`}
           src={src}
           onLoad={handleIframeLoad}
           allow='microphone'
@@ -201,7 +204,7 @@ export default function AppPreview({
           data-sheet-own=''
         />
       ) : (
-        // No frame at all while the token is on its way: an empty src would
+        // No frame at all while the token (or the origin) is on its way: an empty src would
         // load the page itself into it, and a stale one the previous app.
         <div className='flex-1 w-full bg-bg' data-testid='app-preview-loading' />
       )}

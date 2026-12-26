@@ -22,9 +22,13 @@ services:
       ROUTER_LAUNCHER_SOCKET: /run/launcher/launcher.sock
       ROUTER_MAX_ACCOUNTS: ${ROUTER_MAX_ACCOUNTS:-5}
       ROUTER_SIGNUP: ${ROUTER_SIGNUP:-0}
-      # Required: someone signing up with the owner's email would take over
-      # where the owner's requests go.
-      ROUTER_DEFAULT_EMAILS: ${ROUTER_DEFAULT_EMAILS:?set it to the emails that log in to this install, comma-separated}
+      # Emails nobody can sign up with. Optional: the router learns the owner's
+      # when they log in or open Settings, so before any invitation.
+      ROUTER_DEFAULT_EMAILS: ${ROUTER_DEFAULT_EMAILS:-}
+      # Generated apps on a hostname per account: <id>.<domain>, and
+      # <label>.<domain> for this install.
+      ROUTER_APPS_DOMAIN: ${ROUTER_APPS_DOMAIN:-}
+      ROUTER_DEFAULT_APPS_LABEL: ${ROUTER_DEFAULT_APPS_LABEL:-home}
     volumes:
       - ./router:/router:ro
       # Who has which account, and the key signing the account cookie. The

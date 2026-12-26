@@ -8,7 +8,6 @@ import remarkGfm from 'remark-gfm'
 import { Loader2, ArrowDown, EyeOff, FileText, Hash, Clock, Link2, Archive, MessageSquare, Minimize2, PanelRight, PanelRightClose, Maximize2, LayoutGrid, List } from 'lucide-react'
 import {
   api,
-  APPS_ORIGIN,
   pendingQuestionOf,
   reviewOf,
   type Message,
@@ -23,6 +22,7 @@ import MessageBubble, { Markdown, liveStatus, markdownComponents } from './Messa
 import ChatInput, { type VoiceExtras } from './ChatInput'
 import { DEFAULT_EFFORT, modelName, useModelCatalogue } from './ModelSelector'
 import AppPreview from './AppPreview'
+import { useAppsOrigin } from '../lib/account'
 import { legacyStorageFor } from '../lib/appStorageHandover'
 import { ARCHIVED_KEY, PaneBody, TabActions, TabStrip, docItem, type StripDrag, type StripEntry, type StripItem } from './SidePanel'
 import { arrange, areaOf, EMPTY_PLACEMENT, moveTab, readPlacement, savePlacement, withoutTab, type Area, type Placement } from '../lib/tabAreas'
@@ -174,9 +174,10 @@ export default function ChatView({
     return () => { cancelled = true }
   }, [hasApp, conversationId])
   const appShareToken = appShare && appShare.id === conversationId ? appShare.token : ''
+  const appsOrigin = useAppsOrigin()
   const appShareUrl =
-    hasApp && appShareToken
-      ? `${APPS_ORIGIN || BASE_PATH}/api/apps/${conv!.app_path!.replace(/^apps\//, '')}/index.html?token=${appShareToken}`
+    hasApp && appShareToken && appsOrigin !== null
+      ? `${appsOrigin || BASE_PATH}/api/apps/${conv!.app_path!.replace(/^apps\//, '')}/index.html?token=${appShareToken}`
       : undefined
   const notify: Conversation['notify'] = conv?.notify ?? 'auto'
   // `null` on the row means "the instance default", which depends on the

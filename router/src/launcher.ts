@@ -13,7 +13,7 @@ export interface Launcher {
   knownUp?(account: Account): object | undefined
   /** The account's backend did not answer: check that it runs before the next request. */
   unreachable?(account: Account, known?: object): void
-  /** A provisioned account that nobody got: its sign-up failed after all. */
+  /** Stops an account that is nobody's: its sign-up failed after all, or it was deleted. */
   discard?(accountId: string): Promise<unknown>
 }
 
@@ -121,7 +121,10 @@ export function socketLauncher(socketPath: string, defaultBackend: string, backe
       // Someone else may have noticed first: leave the start they asked for alone.
       if (!known || up.get(id) === known) up.delete(id)
     },
-    // Best effort: what is left is a stopped account nobody can log in to.
-    discard: (id) => ask(socketPath, 'down', id).catch(() => {}),
+    // Best effort: at worst it keeps running, with nobody able to reach it.
+    async discard(id) {
+      up.delete(id)
+      await ask(socketPath, 'down', id).catch((err: Error) => console.error(`[router] ${id} not stopped: ${err.message}`))
+    },
   }
 }

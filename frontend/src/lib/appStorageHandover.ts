@@ -1,12 +1,12 @@
-import { APPS_ORIGIN } from '../api'
-import { LAST_EMAIL_KEY } from './accountState'
+import { appsOrigin } from './account'
+import { APPS_ORIGIN_KEY, LAST_EMAIL_KEY } from './accountState'
 
 /**
  * Apps used to run on the interface's own origin, so what they kept in
  * localStorage (a course's progress, a game's scores, a view's settings) sits
  * in the interface's storage, beside its session. On their own origin
- * (VITE_APPS_ORIGIN) they start empty. The first time an app opens inside
- * Jarvis on a device, its bridge (backend app-jarvis-bridge.ts) asks for that
+ * (VITE_APPS_ORIGIN, or the account's: lib/account) they start empty. The first
+ * time an app opens inside Jarvis on a device, its bridge (backend app-jarvis-bridge.ts) asks for that
  * storage once, and this hands it over: every key that isn't the interface's.
  *
  * Once per app per device, and only until the cutoff below — the handover is a
@@ -34,6 +34,7 @@ const INTERFACE_KEYS = new Set([
   'app-pane-pct',
   'jarvis-chat-detail',
   LAST_EMAIL_KEY,
+  APPS_ORIGIN_KEY,
   '__chats__',
   '__webhooks__',
 ])
@@ -49,7 +50,7 @@ export function isInterfaceKey(key: string): boolean {
  * once, as it always did.
  */
 export function hasLegacyStorage(slug: string): boolean {
-  if (!APPS_ORIGIN || !slug || Date.now() > UNTIL) return false
+  if (!appsOrigin() || !slug || Date.now() > UNTIL) return false
   try {
     if (localStorage.getItem(HANDED + slug)) return false
     for (let i = 0; i < localStorage.length; i++) {
@@ -62,7 +63,7 @@ export function hasLegacyStorage(slug: string): boolean {
 
 /** What the app with this slug used to keep here, or null when there is nothing to hand over. */
 export function legacyStorageFor(slug: string): Record<string, string> | null {
-  if (!APPS_ORIGIN || !slug || Date.now() > UNTIL) return null
+  if (!appsOrigin() || !slug || Date.now() > UNTIL) return null
   try {
     if (localStorage.getItem(HANDED + slug)) return null
     localStorage.setItem(HANDED + slug, new Date().toISOString())

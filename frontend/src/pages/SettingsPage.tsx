@@ -3,12 +3,14 @@ import { Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { Bell, BellOff, Check, Copy, LogOut, RefreshCw, Send, Sparkles } from 'lucide-react'
 import ContentLayout from '../components/ContentLayout'
 import ApiKeysPanel from '../components/ApiKeysPage'
+import PeoplePanel from '../components/PeoplePanel'
 import { ShareSheetSettings } from '../components/ShareTargets'
 import { useTheme, type Preference } from '../hooks/useTheme'
 import { setChatDetail, useChatDetail, type ChatDetail } from '../lib/chatDetail'
 import { useNotifications } from '../hooks/useNotifications'
 import { reloadApp } from '../lib/reload'
 import { BASE_PATH } from '../base'
+import { useAccountMe } from '../lib/account'
 import { clearAccountState } from '../lib/accountState'
 import { api } from '../api'
 
@@ -26,6 +28,7 @@ const LEGACY_TABS: Record<string, string> = {
 
 export default function SettingsPage() {
   const [params] = useSearchParams()
+  const me = useAccountMe()
   const legacy = LEGACY_TABS[params.get('tab') ?? '']
   if (legacy) return <Navigate to={legacy} replace />
 
@@ -55,6 +58,13 @@ export default function SettingsPage() {
           <SectionTitle>Account</SectionTitle>
           <AccountCard />
         </section>
+
+        {me?.admin && (
+          <section>
+            <SectionTitle>People</SectionTitle>
+            <PeoplePanel ownId={me.id} />
+          </section>
+        )}
       </div>
     </ContentLayout>
   )

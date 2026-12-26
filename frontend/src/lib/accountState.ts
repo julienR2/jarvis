@@ -1,3 +1,6 @@
+/** Where this account's apps are served (lib/account). */
+export const APPS_ORIGIN_KEY = 'jarvis-apps-origin'
+
 /**
  * What this browser keeps about the signed-in account, as opposed to about the
  * device. Chats' drafts, open tabs and layouts are keyed by ids that only mean
@@ -12,6 +15,7 @@
  * No imports: api.ts uses this, and everything else imports api.ts.
  */
 const ACCOUNT_KEYS = [
+  APPS_ORIGIN_KEY,
   'composer-drafts',
   'pane-views',
   'thread-tabs',

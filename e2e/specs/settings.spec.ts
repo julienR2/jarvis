@@ -44,9 +44,28 @@ test.describe('settings', () => {
     await page.goto('settings')
     await expect(page.getByText('fixture key')).toBeVisible()
     await page.getByPlaceholder(/what is it for/).fill('e2e key')
-    await page.getByRole('button', { name: 'Create' }).click()
+    await page.getByRole('button', { name: 'Create', exact: true }).click()
     await expect(page.getByRole('button', { name: /^Copy$/ }).first()).toBeVisible()
     await expect(page.getByText('e2e key').first()).toBeVisible()
+  })
+
+  test('people: the admin creates an invite link, and it opens sign-up', async ({ page, browser, baseURL }) => {
+    await page.goto('settings')
+    await page.getByPlaceholder(/Who is it for/).fill('e2e guest')
+    await page.getByRole('button', { name: 'Create invite link' }).click()
+    const link = await page.locator('code', { hasText: '/login?invite=' }).innerText()
+    await page.getByRole('button', { name: 'Done' }).click()
+    await expect(page.getByText('e2e guest')).toBeVisible()
+    // Someone not signed in opens the link.
+    const guest = await browser.newContext({ storageState: { cookies: [], origins: [] } })
+    const guestPage = await guest.newPage()
+    await guestPage.goto(new URL(link).pathname.replace(/^\//, '') + new URL(link).search, { baseURL } as any)
+    await expect(guestPage.getByRole('button', { name: /create (my |an )?account/i })).toBeVisible()
+    await guest.close()
+    const row = page.locator('div.px-4.py-3', { hasText: 'e2e guest' })
+    await row.getByRole('button', { name: 'Revoke' }).click()
+    await row.getByRole('button', { name: 'Revoke' }).click() // asks once more
+    await expect(page.getByText('e2e guest')).toHaveCount(0)
   })
 
   test('customize › models: the two provider cards', async ({ page }) => {
@@ -107,14 +126,14 @@ test.describe('settings', () => {
 
     // Hiding needs a proxy: saving without one says what is missing.
     await page.getByRole('radio', { name: /Hide secret values/ }).check()
-    await page.getByRole('button', { name: 'Create' }).click()
+    await page.getByRole('button', { name: 'Create', exact: true }).click()
     await expect(page.getByText('Pick the field that holds the service URL')).toBeVisible()
 
     await page.getByRole('button', { name: 'URL field' }).click()
     await page.getByRole('option', { name: 'Base URL' }).click()
     await page.getByRole('button', { name: 'Credential field' }).click()
     await page.getByRole('option', { name: 'API key' }).click()
-    await page.getByRole('button', { name: 'Create' }).click()
+    await page.getByRole('button', { name: 'Create', exact: true }).click()
 
     // The innermost element holding both the name and its Edit button: the card.
     const card = page.locator('div')
@@ -147,7 +166,7 @@ test.describe('settings', () => {
     await page.getByRole('button', { name: /^Add api\.github\.com/ }).click()
     await expect(hosts).toHaveValue('api.github.com, github.com, uploads.github.com, git.example.org')
     await hosts.fill('https://API.github.com/v3, github.com')
-    await page.getByRole('button', { name: 'Create' }).click()
+    await page.getByRole('button', { name: 'Create', exact: true }).click()
 
     const card = page.locator('div')
       .filter({ has: page.getByText(name, { exact: true }) })

@@ -15,29 +15,40 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false)
   // Only a router in front of per-account backends offers sign-up.
   const [signupOpen, setSignupOpen] = useState(false)
+  // An invitation that still lets someone in, open sign-up or not.
+  const [invited, setInvited] = useState(false)
   const navigate = useNavigate()
   // Where the sign-in was asked from — a deep link opened without a session.
   const [searchParams] = useSearchParams()
   const next = safeNext(searchParams.get('next'))
+  const invite = searchParams.get('invite')
 
   useEffect(() => {
     // Asked alongside, and waited for, so the link below the form is there
     // from the first paint rather than pushing the form up a moment later.
-    const signup = api.getSignupStatus()
+    let stale = false
+    const signup = api.getSignupStatus(invite)
+    async function showForm() {
+      const { open, invited } = await signup
+      if (stale) return
+      setSignupOpen(open)
+      setInvited(invited)
+      setError(invite && !invited ? 'This invitation is no longer valid.' : '')
+      setMode(invited ? 'signup' : 'login')
+    }
+    // An invitation is for someone new, whoever is signed in on this browser:
+    // their session stays until the new account takes its place.
     api.getSetupStatus()
       .then(async ({ needsSetup }) => {
-        if (needsSetup) {
-          navigate('/onboarding', { replace: true })
+        if (needsSetup && !(await signup).invited) {
+          if (!stale) navigate('/onboarding', { replace: true })
         } else {
-          setSignupOpen((await signup).open)
-          setMode('login')
+          await showForm()
         }
       })
-      .catch(async () => {
-        setSignupOpen((await signup).open)
-        setMode('login')
-      })
-  }, [])
+      .catch(showForm)
+    return () => { stale = true }
+  }, [invite])
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -60,7 +71,7 @@ export default function LoginPage() {
         mode === 'setup'
           ? await api.setup(email, password, setupCode.trim())
           : mode === 'signup'
-            ? await api.signup(email, password)
+            ? await api.signup(email, password, invited && invite ? invite : undefined)
             : await api.login(email, password)
       if (startSession(token, email)) {
         // Someone else was signed in here before: a full load, so nothing of
@@ -70,6 +81,11 @@ export default function LoginPage() {
       }
       navigate(next, { replace: true })
     } catch (err: any) {
+      if (mode === 'signup' && invited && err.status === 403) {
+        // Used or revoked since the page opened: back to what is left without it.
+        setInvited(false)
+        if (!signupOpen) switchTo('login')
+      }
       setError(err.message || (mode === 'setup' ? 'Setup failed' : mode === 'signup' ? 'Sign-up failed' : 'Login failed'))
     } finally {
       setLoading(false)
@@ -172,7 +188,7 @@ export default function LoginPage() {
             ? (isNew ? 'Creating account...' : 'Signing in...')
             : (isNew ? 'Create account' : 'Sign in')}
         </button>
-        {signupOpen && !isSetup && (
+        {(signupOpen || invited) && !isSetup && (
           <button
             type='button'
             onClick={() => switchTo(isSignup ? 'login' : 'signup')}

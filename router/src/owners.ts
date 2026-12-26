@@ -81,6 +81,14 @@ export function openOwners(dir: string) {
     }
   }
 
+  function save(): void {
+    try {
+      writeAtomic(file, JSON.stringify([...owners]))
+    } catch (err) {
+      console.error(`[router] could not save owners.json: ${(err as Error).message}`)
+    }
+  }
+
   function recall(credential: string): Owner | undefined {
     const key = hash(credential)
     const id = owners.get(key)
@@ -99,11 +107,15 @@ export function openOwners(dir: string) {
     if (owners.get(key) === owner.id) return
     owners.set(key, owner.id)
     trim(owners, MAX_OWNERS)
-    try {
-      writeAtomic(file, JSON.stringify([...owners]))
-    } catch (err) {
-      console.error(`[router] could not save owners.json: ${(err as Error).message}`)
-    }
+    save()
+  }
+
+  /** The account is gone: so is everything that led to it. */
+  function forget(id: string): void {
+    const kept = [...owners].filter(([, owner]) => owner !== id)
+    if (kept.length === owners.size) return
+    owners = new Map(kept)
+    save()
   }
 
   /** A turn to ask around; undefined when too many are at it. Call the result when done. */
@@ -144,5 +156,5 @@ export function openOwners(dir: string) {
     }
   }
 
-  return { recall, remember, startSearch, find }
+  return { recall, remember, forget, startSearch, find }
 }
