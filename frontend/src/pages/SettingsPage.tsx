@@ -9,6 +9,7 @@ import { setChatDetail, useChatDetail, type ChatDetail } from '../lib/chatDetail
 import { useNotifications } from '../hooks/useNotifications'
 import { reloadApp } from '../lib/reload'
 import { BASE_PATH } from '../base'
+import { clearAccountState } from '../lib/accountState'
 import { api } from '../api'
 
 /**
@@ -71,8 +72,10 @@ function AccountCard() {
   }
 
   function logout() {
-    localStorage.removeItem('token')
-    navigate('/login')
+    clearAccountState()
+    // A full load, not a client-side navigation: the stores in memory still
+    // hold this account's chats and drafts, and would write them back.
+    window.location.href = `${BASE_PATH}/login`
   }
 
   return (

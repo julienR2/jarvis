@@ -1,4 +1,5 @@
 import { APPS_ORIGIN } from '../api'
+import { LAST_EMAIL_KEY } from './accountState'
 
 /**
  * Apps used to run on the interface's own origin, so what they kept in
@@ -32,6 +33,7 @@ const INTERFACE_KEYS = new Set([
   'sidebar-threads-open',
   'app-pane-pct',
   'jarvis-chat-detail',
+  LAST_EMAIL_KEY,
   '__chats__',
   '__webhooks__',
 ])

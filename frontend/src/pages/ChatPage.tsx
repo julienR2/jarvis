@@ -17,6 +17,7 @@ import {
   SidebarToggle,
 } from '../components/ContentLayout'
 import { api } from '../api'
+import { rememberAccount } from '../lib/accountState'
 import ShareHandler from '../components/ShareHandler'
 import { useChatStore } from '../stores/chatStore'
 import { useServiceWorker } from '../hooks/useServiceWorker'
@@ -121,7 +122,8 @@ export default function ChatPage() {
     // server rather than a compiled-in constant.
     loadModelCatalogue(() => api.getModels())
 
-    api.getMe().then(({ onboarded }) => {
+    api.getMe().then(({ email, onboarded }) => {
+      rememberAccount(email)
       if (!onboarded) navigate('/onboarding', { replace: true })
     }).catch(() => {})
 

@@ -141,6 +141,24 @@ export const api = {
   getSetupStatus: () => request<{ needsSetup: boolean; hasToken: boolean }>('GET', '/auth/setup-status'),
   setup: (email: string, password: string, setupCode: string) =>
     request<{ token: string }>('POST', '/auth/setup', { email, password, setupCode }),
+  /**
+   * Whether this install takes sign-ups — a router in front of per-account
+   * backends answers; a single instance has no such route. Anything but a
+   * clear yes is a no, and it never goes through `request`: a 401 or 404 here
+   * says nothing about the session.
+   */
+  getSignupStatus: async (): Promise<{ open: boolean }> => {
+    try {
+      const res = await fetch(`${BASE}/auth/signup-status`)
+      if (!res.ok) return { open: false }
+      const body = await res.json()
+      return { open: body?.open === true }
+    } catch {
+      return { open: false }
+    }
+  },
+  signup: (email: string, password: string) =>
+    request<{ token: string }>('POST', '/auth/signup', { email, password }),
   setupToken: (token: string) =>
     request<{ ok: boolean }>('POST', '/auth/setup-token', { token }),
   getBrowserStatus: () => request<{ enabled: boolean }>('GET', '/browser-status'),

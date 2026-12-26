@@ -20,6 +20,7 @@ import {
   X,
 } from 'lucide-react'
 import { api } from '../api'
+import { startSession } from '../lib/accountState'
 
 type Step = 'welcome' | 'account' | 'token' | 'launching'
 
@@ -96,7 +97,11 @@ export default function OnboardingPage() {
     setLoading(true)
     try {
       const { token: jwt } = await api.setup(email, password, setupCode.trim())
-      localStorage.setItem('token', jwt)
+      if (startSession(jwt, email)) {
+        // Someone else's state was loaded with this page; start over without it.
+        window.location.reload()
+        return
+      }
       setNeedsSetup(false)
       if (hasToken) {
         await launchOnboardingChat()
