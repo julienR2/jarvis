@@ -1,0 +1,160 @@
+# The containers of ONE account. Started by account.sh, never by hand: it sets
+# the variables, creates the directories and picks the subnet. docs/accounts.md
+# has the picture; the main docker-compose.yml explains the engine's boundary.
+#
+# Everything an account owns is under ACCOUNT_DATA, each part a directory of its
+# own. None of the mounted directories sits inside another one the agent can
+# write: Docker resolves a mount's source on the host, so an agent able to
+# replace, say, `workspace` with a symlink would choose what gets mounted the
+# next time the account starts.
+#
+#   data/       database, secrets.json      backend only
+#   data/engine the engine's credentials    engine read-only (backend/src/secrets.ts)
+#   state/      CLI state, sessions         engine only
+#   workspace/  the agent's files, memory   backend and engine
+#   uploads/    workspace/uploads           backend, engine and playwright
+#   skills/     shipped + personal          backend; engine read-only
+#   rules/      shipped                     engine read-only
+#   home/       the agent's home            engine only
+#
+# No env_file anywhere: the checkout's .env is the owner's. A JWT or internal
+# secret taken from it would make two backends accept each other's sessions.
+# Without them each backend generates its own into its own secrets.json.
+
+x-service: &service
+  # The main stack's images and dependencies. Never pulled, never installed
+  # here: `npm install` in two accounts would write the same volume at once.
+  pull_policy: never
+  init: true
+  restart: 'no'
+  cap_drop: [ ALL ]
+  security_opt: [ 'no-new-privileges:true' ]
+  logging:
+    driver: json-file
+    options:
+      max-size: '10m'
+      max-file: '3'
+
+x-health: &health
+  interval: 30s
+  timeout: 3s
+  retries: 3
+  start_period: 60s
+  start_interval: 500ms
+
+services:
+  backend:
+    <<: *service
+    image: ${ACCOUNT_BACKEND_IMAGE:-jarvis-backend}
+    working_dir: /jarvis/backend
+    command: [ node_modules/.bin/tsx, src/index.ts ]
+    volumes:
+      - ${JARVIS_REPO:?}/backend:/jarvis/backend:ro
+      - backend-node-modules:/jarvis/backend/node_modules:ro
+      # What the backend reads from the rest of the repo: which skills are
+      # built in, and the build whose change makes open tabs offer a reload.
+      - ${JARVIS_REPO:?}/.gitignore:/jarvis/.gitignore:ro
+      - ${JARVIS_REPO:?}/frontend/dist:/jarvis/frontend/dist:ro
+      - ${ACCOUNT_DATA:?}/data:/jarvis/agent/data
+      - ${ACCOUNT_DATA:?}/workspace:/jarvis/agent/workspace
+      - ${ACCOUNT_DATA:?}/uploads:/jarvis/agent/workspace/uploads
+      - ${ACCOUNT_DATA:?}/skills:/jarvis/agent/skills
+    environment:
+      PORT: 3005
+      DB_PATH: /jarvis/agent/data/jarvis.db
+      SECRETS_PATH: /jarvis/agent/data/secrets.json
+      WORKSPACE_DIR: /jarvis/agent/workspace
+      JARVIS_REPO_DIR: /jarvis
+      ENGINE_URL: http://engine:3010
+      BACKEND_URL: http://backend:3005
+      STT_URL: ${ACCOUNTS_STT_URL:-http://stt:9000}
+      TZ: ${TZ:-UTC}
+    networks:
+      private:
+      # Where the router finds it, as acct-<id>:3005. Never by `backend`: every
+      # account's backend answers to that name on this network.
+      accounts:
+        aliases: [ 'acct-${ACCOUNT_ID:?}' ]
+    healthcheck:
+      <<: *health
+      test: [ CMD, curl, -fsS, -m, '2', -o, /dev/null, 'http://127.0.0.1:3005/health' ]
+    mem_limit: ${ACCOUNT_BACKEND_MEM:-512m}
+    memswap_limit: ${ACCOUNT_BACKEND_MEM:-512m}
+    cpus: ${ACCOUNT_BACKEND_CPUS:-1}
+    pids_limit: ${ACCOUNT_BACKEND_PIDS:-256}
+
+  engine:
+    <<: *service
+    image: ${ACCOUNT_ENGINE_IMAGE:-jarvis-engine}
+    working_dir: /jarvis/engine
+    command: [ node_modules/.bin/tsx, src/index.ts ]
+    volumes:
+      - ${JARVIS_REPO:?}/engine:/jarvis/engine:ro
+      - engine-node-modules:/jarvis/engine/node_modules:ro
+      - ${ACCOUNT_DATA:?}/state:/jarvis/agent
+      - ${ACCOUNT_DATA:?}/workspace:/jarvis/agent/workspace
+      - ${ACCOUNT_DATA:?}/uploads:/jarvis/agent/workspace/uploads
+      - ${ACCOUNT_DATA:?}/skills:/jarvis/agent/skills:ro
+      - ${ACCOUNT_DATA:?}/rules:/jarvis/agent/rules:ro
+      - ${JARVIS_REPO:?}/agent/CLAUDE.md:/jarvis/agent/CLAUDE.md:ro
+      - ${JARVIS_REPO:?}/agent/settings.json:/jarvis/agent/settings.json:ro
+      - ${JARVIS_REPO:?}/agent/mcp.json:/jarvis/agent/mcp.json:ro
+      - ${ACCOUNT_DATA:?}/data/engine:/run/jarvis:ro
+      - ${ACCOUNT_DATA:?}/home:/home/node
+    environment:
+      CLAUDE_CONFIG_DIR: /jarvis/agent
+      WORKSPACE_DIR: /jarvis/agent/workspace
+      BACKEND_URL: http://backend:3005
+      PORT: 3010
+      TZ: ${TZ:-UTC}
+      CLAUDE_TELEMETRY: ${CLAUDE_TELEMETRY:-false}
+      # Each open conversation is a process of a few hundred MB.
+      ENGINE_MAX_SESSIONS: ${ACCOUNT_ENGINE_SESSIONS:-4}
+    networks: [ private ]
+    healthcheck:
+      <<: *health
+      test: [ CMD, curl, -fsS, -m, '2', -o, /dev/null, 'http://127.0.0.1:3010/health' ]
+    mem_limit: ${ACCOUNT_ENGINE_MEM:-2g}
+    memswap_limit: ${ACCOUNT_ENGINE_MEM:-2g}
+    cpus: ${ACCOUNT_ENGINE_CPUS:-2}
+    pids_limit: ${ACCOUNT_ENGINE_PIDS:-512}
+
+  # Per account, not shared: it writes into the account's uploads, and a shared
+  # one would sit on a network with every engine.
+  playwright:
+    <<: *service
+    image: mcr.microsoft.com/playwright/mcp
+    command: [ --port, '8931', --host, 0.0.0.0, --allowed-hosts, '*', --headless, --isolated, --output-dir, /uploads ]
+    # The image has tini as its entrypoint already.
+    init: false
+    # A screenshot asked for by bare filename lands in the working directory.
+    working_dir: /uploads
+    volumes:
+      - ${ACCOUNT_DATA:?}/uploads:/uploads
+    networks: [ private ]
+    mem_limit: ${ACCOUNT_PLAYWRIGHT_MEM:-1536m}
+    memswap_limit: ${ACCOUNT_PLAYWRIGHT_MEM:-1536m}
+    cpus: ${ACCOUNT_PLAYWRIGHT_CPUS:-1}
+    pids_limit: ${ACCOUNT_PLAYWRIGHT_PIDS:-512}
+
+networks:
+  # Explicit subnet: Docker's default pools hold about 30 networks in total for
+  # the whole host, and creating one more then fails.
+  private:
+    ipam:
+      config: [ { subnet: '${ACCOUNT_SUBNET:?}' } ]
+  # Backends, the router and stt. Never an engine.
+  accounts:
+    external: true
+    name: ${ACCOUNTS_NETWORK:-jarvis-accounts}
+
+volumes:
+  # Written by the main backend alone.
+  backend-node-modules:
+    external: true
+    name: ${ACCOUNT_BACKEND_MODULES:-jarvis_backend-node-modules}
+  # The deploy tool's copy, not the main engine's: the owner's agent can write
+  # that one, and the main engine empties it (npm ci) each time it starts.
+  engine-node-modules:
+    external: true
+    name: ${ACCOUNT_ENGINE_MODULES:-jarvis_deploy-engine-node-modules}
