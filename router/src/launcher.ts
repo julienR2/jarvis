@@ -7,8 +7,12 @@ export interface Launcher {
   provision(accountId: string): Promise<{ url: string; setupCode: string }>
   /** Where an existing account's backend answers, starting it if needed. */
   urlFor(account: Account): Promise<string>
+  /** Where it would answer, without starting it. */
+  addressOf(account: Account): string
+  /** Set while the account is taken to be up without asking: what to hand to `unreachable`. */
+  knownUp?(account: Account): object | undefined
   /** The account's backend did not answer: check that it runs before the next request. */
-  unreachable?(account: Account): void
+  unreachable?(account: Account, known?: object): void
   /** A provisioned account that nobody got: its sign-up failed after all. */
   discard?(accountId: string): Promise<unknown>
 }
@@ -25,7 +29,9 @@ export interface PoolEntry {
  * without a second file to keep in step.
  */
 export function staticLauncher(pool: PoolEntry[], registry: Registry, defaultBackend: string): Launcher {
+  const addressOf = (account: Account) => (account.id === DEFAULT_ID ? defaultBackend : account.backend)
   return {
+    addressOf,
     async provision() {
       for (const entry of pool) {
         if (registry.all().some((a) => a.backend === entry.url)) continue
@@ -45,9 +51,7 @@ export function staticLauncher(pool: PoolEntry[], registry: Registry, defaultBac
       }
       throw new Error('no spare backend left in the pool')
     },
-    async urlFor(account) {
-      return account.id === DEFAULT_ID ? defaultBackend : account.backend
-    },
+    urlFor: async (account) => addressOf(account),
   }
 }
 
@@ -78,8 +82,7 @@ function ask(socketPath: string, cmd: 'up' | 'down' | 'setup-code', id: string):
 }
 
 /** A stack of containers per account, started on demand by the launcher on the host. */
-export function socketLauncher(socketPath: string, defaultBackend: string): Launcher {
-  const backendOf = (id: string) => `http://acct-${id}:3005`
+export function socketLauncher(socketPath: string, defaultBackend: string, backendOf = (id: string) => `http://acct-${id}:3005`): Launcher {
   // The start in progress, or the last one that worked. Requests arriving
   // together share one.
   const up = new Map<string, { ready: Promise<unknown>; until: number }>()
@@ -109,7 +112,15 @@ export function socketLauncher(socketPath: string, defaultBackend: string): Laun
       await known.ready
       return backendOf(id)
     },
-    unreachable: ({ id }) => void up.delete(id),
+    addressOf: ({ id }) => (id === DEFAULT_ID ? defaultBackend : backendOf(id)),
+    knownUp({ id }) {
+      const known = up.get(id)
+      return known && known.until !== Infinity && known.until >= Date.now() ? known : undefined
+    },
+    unreachable({ id }, known) {
+      // Someone else may have noticed first: leave the start they asked for alone.
+      if (!known || up.get(id) === known) up.delete(id)
+    },
     // Best effort: what is left is a stopped account nobody can log in to.
     discard: (id) => ask(socketPath, 'down', id).catch(() => {}),
   }

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { BASE_PATH } from '../base'
 import { useNavigate } from 'react-router-dom'
 import {
@@ -44,8 +44,10 @@ This is their very first interaction with you. Make it feel personal and welcomi
 
 export default function OnboardingPage() {
   const [step, setStep] = useState<Step>('welcome')
-  const [needsSetup, setNeedsSetup] = useState(true)
+  // null until the backend has said: never offer the admin account on a guess.
+  const [needsSetup, setNeedsSetup] = useState<boolean | null>(null)
   const [hasToken, setHasToken] = useState(false)
+  const asking = useRef(false)
   const navigate = useNavigate()
 
   useEffect(() => {
@@ -71,10 +73,24 @@ export default function OnboardingPage() {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
 
-  function goToNextAfterWelcome() {
-    if (needsSetup) {
+  async function goToNextAfterWelcome() {
+    let setup = needsSetup
+    let tokenSet = hasToken
+    if (setup === null) {
+      // Not answered yet, or the call failed: ask again and route on the answer.
+      if (asking.current) return
+      asking.current = true
+      const status = await api.getSetupStatus().catch(() => null)
+      asking.current = false
+      if (!status) return
+      setup = status.needsSetup
+      tokenSet = status.hasToken
+      setNeedsSetup(setup)
+      setHasToken(tokenSet)
+    }
+    if (setup) {
       setStep('account')
-    } else if (!hasToken) {
+    } else if (!tokenSet) {
       setStep('token')
     } else {
       launchOnboardingChat()
@@ -158,7 +174,7 @@ export default function OnboardingPage() {
     setTimeout(() => setCopied(false), 2000)
   }
 
-  const steps: Step[] = ['welcome', ...(needsSetup ? ['account' as Step] : []), ...(!hasToken ? ['token' as Step] : [])]
+  const steps: Step[] = ['welcome', ...(needsSetup !== false ? ['account' as Step] : []), ...(!hasToken ? ['token' as Step] : [])]
   const currentIndex = steps.indexOf(step)
 
   return (

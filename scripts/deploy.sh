@@ -221,6 +221,12 @@ if [ "$FAST" = 0 ]; then
   fi
 fi
 
+# Accounts (docs/accounts.md) run an exported release, not this checkout. Their
+# router answering is the sign they are on: nothing here reads .env.
+if { [ "$BE" = 1 ] || [ "$EN" = 1 ]; } && curl -fsS -m 2 -o /dev/null http://accounts-router:3000/health 2>/dev/null; then
+  HOST+=("accounts keep running the previous release until: accounts/account.sh release && accounts/account.sh restart-all (above all after an engine change: running accounts share the engine dependencies deploy reinstalls)")
+fi
+
 [ "$DRY" = 1 ] && { echo "· dry run — stopping here"; for h in "${HOST[@]:-}"; do [ -n "$h" ] && echo "  host: $h"; done; exit 0; }
 
 DONE=()

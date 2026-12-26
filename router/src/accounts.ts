@@ -20,7 +20,7 @@ export function newAccountId(): string {
 }
 
 // Temp file + rename: a crash mid-write leaves the old file, never half of the new one.
-function writeAtomic(path: string, data: string): void {
+export function writeAtomic(path: string, data: string): void {
   const tmp = `${path}.${process.pid}.tmp`
   writeFileSync(tmp, data, { mode: 0o600 })
   renameSync(tmp, path)

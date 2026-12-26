@@ -24,9 +24,10 @@ interface Seen { method: string; url: string; headers: http.IncomingHttpHeaders;
 /**
  * Stands in for a Jarvis backend: logs `password` in as any email it owns,
  * goes through first-run setup when it owns none, and echoes its name on
- * everything else.
+ * everything else. `owns`: the API keys, app tokens and webhook ids it knows,
+ * refused elsewhere with the real backend's answers.
  */
-async function backend(name: string, emails: string[] = []) {
+async function backend(name: string, emails: string[] = [], owns: string[] = []) {
   const seen: Seen[] = []
   const secretsPath = join(tmp(), 'secrets.json')
   const server = http.createServer((req, res) => {
@@ -52,10 +53,15 @@ async function backend(name: string, emails: string[] = []) {
         emails.push(email)
         return json(200, { token: jwt({ id: 1, email }) })
       }
+      const known = owns.includes(req.headers.authorization?.slice(7) ?? '')
+      if (req.url === '/api/auth/me') return known ? json(200, { id: 1 }) : json(401, { error: 'Unauthorized' })
+      if (req.url === '/api/connectors/_/proxy/') return json(404, { error: known ? 'Connector has no proxy' : 'Not found' })
+      const hook = /^\/api\/hooks\/([^/]+)\//.exec(req.url!)
+      if (hook && !owns.includes(hook[1])) return json(404, { error: 'Not found' })
       json(200, { backend: name })
     })
   })
-  return { name, seen, secretsPath, server, url: await listen(server) }
+  return { name, seen, owns, secretsPath, server, url: await listen(server) }
 }
 
 async function router(overrides: Partial<Config> & { defaultBackend: string }) {
@@ -213,7 +219,7 @@ test('the account cookie alone is followed; tampered or absent means default', a
   const get = (c?: string) => fetch(`${r.url}/api/x`, { headers: c ? { cookie: c } : {} }).then(who)
   assert.equal(await get(cookie), 'spare')
   assert.equal(await get(), 'main')
-  assert.equal(await get(cookie.slice(0, -1) + (cookie.endsWith('A') ? 'B' : 'A')), 'main')
+  assert.equal(await get(cookie.slice(0, -2) + (cookie.at(-2) === 'A' ? 'B' : 'A') + cookie.at(-1)), 'main')
   assert.equal(await get(cookie.replace(/=[a-z2-7]{12}/, '=aaaaaaaaaaaa')), 'main')
   assert.equal(await get(`jarvis_account=${cookie.split('=')[1].split('.')[0]}`), 'main')
 })
@@ -335,14 +341,14 @@ test('the registry and the cookie secret survive a restart', async () => {
 })
 
 /** Stands in for accounts/launcher.mjs: logs each command, answers `reply`'s verdict. */
-async function launcherSocket(reply: (cmd: string) => string | Error = (cmd) => (cmd === 'setup-code' ? 'c0de' : 'ready')) {
+async function launcherSocket(reply: (cmd: string) => string | Error | Promise<string> = (cmd) => (cmd === 'setup-code' ? 'c0de' : 'ready')) {
   const asked: string[] = []
   const path = join(tmp(), 'l.sock')
   const server = net.createServer((conn) => {
-    conn.on('data', (line) => {
+    conn.on('data', async (line) => {
       const { cmd, id } = JSON.parse(String(line))
       asked.push(`${cmd} ${id}`)
-      const answer = reply(cmd)
+      const answer = await reply(cmd)
       conn.end(JSON.stringify(answer instanceof Error ? { ok: false, error: answer.message } : { ok: true, result: answer }) + '\n')
     })
   })
@@ -414,4 +420,212 @@ test('sign-up stops at the account cap, the default install not counted', async 
   assert.equal((await signup('sam@example.com')).status, 200)
   assert.equal((await signup('kim@example.com')).status, 503)
   assert.equal(spares[1].seen.length, 0)
+})
+
+const KEY = `jarvis_sk_${'k'.repeat(43)}`
+const APP = 'a'.repeat(32)
+const HOOK = '3f2b8c1e-0d4a-4b6f-9a7e-5c1d2e3f4a5b'
+const PROBES = ['/api/auth/me', '/api/connectors/_/proxy/']
+const probes = (b: { seen: Seen[] }) => b.seen.filter((s) => PROBES.includes(s.url)).length
+const bearer = (credential: string) => ({ headers: { authorization: `Bearer ${credential}` } })
+
+test('an API key reaches its account, and is looked for once', async () => {
+  const { main, spare, r } = await twoAccounts()
+  spare.owns.push(KEY)
+  spare.seen.length = 0
+  assert.equal(await who(await fetch(`${r.url}/api/x`, bearer(KEY))), 'spare')
+  assert.equal(await who(await post(`${r.url}/api/x?token=${KEY}`, { a: 1 })), 'spare')
+  assert.equal(await who(await fetch(`${r.url}/api/x`, { headers: { cookie: `jarvis_session=${KEY}` } })), 'spare')
+  assert.deepEqual(main.seen.map((s) => s.url), ['/api/auth/me'])
+  assert.equal(probes(spare), 1)
+  assert.equal(spare.seen.length, 4)
+})
+
+test("the default account's key is asked about once, and only there", async () => {
+  const { main, spare, r } = await twoAccounts()
+  main.owns.push(KEY)
+  spare.seen.length = 0
+  for (let i = 0; i < 3; i++) assert.equal(await who(await fetch(`${r.url}/api/x`, bearer(KEY))), 'main')
+  assert.deepEqual(main.seen.map((s) => s.url), ['/api/auth/me', '/api/x', '/api/x', '/api/x'])
+  assert.equal(spare.seen.length, 0)
+})
+
+test('with no other account, nothing is asked: the default gets everything as before', async () => {
+  const main = await backend('main')
+  const r = await router({ defaultBackend: main.url })
+  assert.equal(await who(await fetch(`${r.url}/api/x`, bearer(KEY))), 'main')
+  assert.equal(await who(await fetch(`${r.url}/api/x?token=${APP}`)), 'main')
+  assert.equal((await post(`${r.url}/api/hooks/${HOOK}/trigger`, {})).status, 404)
+  assert.equal(main.seen.length, 3)
+})
+
+test('a credential nobody knows is asked about once per backend, then refused from memory', async () => {
+  const { main, spare, r } = await twoAccounts()
+  spare.seen.length = 0
+  // Together, then again: one search.
+  const all = await Promise.all([1, 2, 3].map(() => fetch(`${r.url}/api/x`, bearer(KEY))))
+  assert.deepEqual([...all, await fetch(`${r.url}/api/x`, bearer(KEY))].map((res) => res.status), [401, 401, 401, 401])
+  assert.equal((await fetch(`${r.url}/api/apps/x/?token=${APP}`)).status, 404)
+  assert.equal((await fetch(`${r.url}/api/apps/x/?token=${APP}`)).status, 404)
+  assert.deepEqual([main.seen.length, spare.seen.length], [2, 2])
+  // A dead cookie does not stand in the way of what needs no credential.
+  assert.equal(await who(await fetch(`${r.url}/api/x`, { headers: { cookie: `jarvis_session=${KEY}` } })), 'main')
+})
+
+test('a backend that cannot tell does not make a credential nobody\'s', async () => {
+  const { spare, r } = await twoAccounts()
+  spare.owns.push(KEY)
+  const down = await router({ ...r.config, defaultBackend: 'http://127.0.0.1:1' })
+  assert.equal(await who(await fetch(`${down.url}/api/x`, bearer(KEY))), 'spare')
+  const other = KEY.replace(/k$/, 'z')
+  assert.equal((await fetch(`${down.url}/api/x`, bearer(other))).status, 502) // sent to the default, as before
+})
+
+test("an app token reaches its account, whoever the visitor is signed in as", async () => {
+  const { main, spare, r } = await twoAccounts()
+  spare.owns.push(APP)
+  const julia = jwt({ id: 1, email: 'julia@example.com' })
+  const get = (path: string, headers: Record<string, string>) => fetch(`${r.url}${path}`, { headers }).then(who)
+  assert.equal(await get(`/api/apps/x/?token=${APP}`, { cookie: `jarvis_session=${julia}` }), 'spare')
+  assert.equal(await get(`/api/apps/x/?token=${APP}`, { authorization: `Bearer ${julia}` }), 'spare') // the URL first, on apps
+  assert.equal(await get('/api/apps/x/style.css', { cookie: `jarvis_session=${julia}; jarvis_app=${APP}` }), 'spare')
+  assert.equal(await get(`/api/connectors/drive/proxy/a?token=${APP}`, { cookie: `jarvis_session=${julia}` }), 'spare')
+  // Elsewhere the header comes first.
+  assert.equal(await get(`/api/x?token=${APP}`, { authorization: `Bearer ${julia}` }), 'main')
+  assert.equal(probes(main), 1)
+  assert.equal(probes(spare), 1)
+})
+
+test('a webhook goes to the account that has it, once', async () => {
+  const { main, spare, r } = await twoAccounts()
+  spare.owns.push(HOOK)
+  spare.seen.length = 0
+  const call = (what: string) => post(`${r.url}/api/hooks/${HOOK}/${what}`, { n: 1 })
+  assert.equal(await who(await call('trigger')), 'spare')
+  assert.deepEqual(spare.seen.map((s) => [s.method, s.url, s.body]), [['POST', `/api/hooks/${HOOK}/trigger`, '{"n":1}']])
+  assert.equal(await who(await call('trigger')), 'spare')
+  assert.equal(main.seen.length, 1) // only the first call, which it refused
+  assert.equal(spare.seen.length, 2)
+  assert.equal([...main.seen, ...spare.seen].filter((s) => s.url.endsWith('/cancel')).length, 0)
+  await call('cancel')
+  assert.deepEqual([main.seen.length, spare.seen.length], [1, 3])
+})
+
+test('a webhook the default takes, or fails, is not tried elsewhere', async () => {
+  const { main, spare, r } = await twoAccounts()
+  main.owns.push(HOOK)
+  spare.seen.length = 0
+  assert.equal(await who(await post(`${r.url}/api/hooks/${HOOK}/trigger`, {})), 'main')
+  assert.equal(main.seen.length, 1)
+  assert.equal(spare.seen.length, 0)
+
+  let hits = 0
+  const dying = http.createServer((req, res) => {
+    hits++
+    if (hits === 1) return void res.writeHead(504).end('{}')
+    req.socket.destroy() // took the call, then died: it may have fired
+  })
+  const again = await router({ ...r.config, dataDir: r.config.dataDir, defaultBackend: await listen(dying) })
+  const other = HOOK.replace(/^3/, '4')
+  assert.equal((await post(`${again.url}/api/hooks/${other}/trigger`, {})).status, 504)
+  assert.equal((await post(`${again.url}/api/hooks/${other}/trigger`, {})).status, 502)
+  assert.equal(hits, 2)
+  assert.equal(spare.seen.length, 0)
+})
+
+test('a webhook nobody has is a 404, then only the default is asked', async () => {
+  const { main, spare, r } = await twoAccounts()
+  spare.seen.length = 0
+  const call = () => post(`${r.url}/api/hooks/${HOOK}/trigger`, {})
+  assert.equal((await call()).status, 404)
+  assert.equal((await call()).status, 404)
+  assert.deepEqual([main.seen.length, spare.seen.length], [2, 1])
+  main.owns.push(HOOK) // enabled in the meantime
+  assert.equal((await call()).status, 200)
+  assert.equal((await post(`${r.url}/api/hooks/${HOOK.replace(/^3/, '4')}/trigger`, 'x'.repeat(1024 * 1024))).status, 413)
+})
+
+test('owners survive a restart, as hashes in a private file', async () => {
+  const { spare, r } = await twoAccounts()
+  spare.owns.push(KEY, HOOK)
+  await fetch(`${r.url}/api/x`, bearer(KEY))
+  await post(`${r.url}/api/hooks/${HOOK}/trigger`, {})
+  const file = join(r.config.dataDir, 'owners.json')
+  assert.equal(statSync(file).mode & 0o777, 0o600)
+  const stored = readFileSync(file, 'utf8')
+  assert.equal(JSON.parse(stored).length, 2)
+  assert.ok(!stored.includes('kkkk') && !stored.includes(HOOK))
+
+  const main = await backend('main2')
+  const again = await router({ ...r.config, defaultBackend: main.url })
+  assert.equal(await who(await fetch(`${again.url}/api/x`, bearer(KEY))), 'spare')
+  assert.equal(await who(await post(`${again.url}/api/hooks/${HOOK}/trigger`, {})), 'spare')
+  assert.equal(main.seen.length, 0)
+})
+
+/** One launcher account, whose backend only listens between an `up` and a `stop`. */
+async function sleeper() {
+  const main = await backend('main')
+  const seen: string[] = []
+  const server = http.createServer((req, res) => {
+    let body = ''
+    req.on('data', (c) => (body += c)).on('end', () => {
+      seen.push(`${req.method} ${body}`)
+      res.end('awake')
+    })
+  })
+  server.on('upgrade', (_req, socket) => socket.end('HTTP/1.1 101 Switching Protocols\r\nUpgrade: x\r\nConnection: Upgrade\r\n\r\n'))
+  // Another port each time: a freed one could be taken by a test's connection.
+  let url = 'http://127.0.0.1:1'
+  const stop = () => new Promise<void>((resolve) => {
+    url = 'http://127.0.0.1:1'
+    server.close(() => resolve())
+    server.closeAllConnections()
+  })
+  const state = { startable: true }
+  const l = await launcherSocket(async () => {
+    if (state.startable && !server.listening) url = await listen(server)
+    return 'ready'
+  })
+  const dataDir = tmp()
+  writeFileSync(join(dataDir, 'accounts.json'), JSON.stringify([kim]))
+  const r = await router({ dataDir, defaultBackend: main.url, launcherSocket: l.path, accountUrl: () => url })
+  return { r, l, stop, seen, state, auth: { authorization: `Bearer ${jwt({ email: kim.email })}` } }
+}
+
+test('an account stopped behind our back is started again without the client noticing', async () => {
+  const { r, l, stop, seen, state, auth } = await sleeper()
+  const get = () => fetch(`${r.url}/api/x`, { headers: auth })
+  assert.equal(await (await get()).text(), 'awake')
+  assert.equal(l.asked.length, 1)
+
+  await stop()
+  assert.equal(await (await get()).text(), 'awake')
+  assert.equal(l.asked.length, 2)
+
+  await stop()
+  // Streamed, not buffered, and still whole: it is not read before there is a connection.
+  const body = 'x'.repeat(300_000)
+  assert.equal(await (await fetch(`${r.url}/api/x`, { method: 'POST', headers: auth, body })).text(), 'awake')
+  assert.equal(seen.at(-1), `POST ${body}`)
+
+  await stop()
+  const status = await new Promise((resolve, reject) => {
+    http.get(`${r.url}/ws`, { headers: { ...auth, connection: 'Upgrade', upgrade: 'x' } }, (res) => { res.resume(); resolve(res.statusCode) })
+      .on('upgrade', (res, socket) => { socket.destroy(); resolve(res.statusCode) }).on('error', reject)
+  })
+  assert.equal(status, 101)
+  assert.equal(l.asked.length, 4)
+
+  await stop()
+  state.startable = false
+  assert.equal((await get()).status, 502) // once more, not for ever
+  assert.equal(l.asked.length, 5)
+})
+
+test('looking for an owner never starts an account', async () => {
+  const { r, l } = await sleeper()
+  assert.equal(await who(await fetch(`${r.url}/api/x`, bearer(KEY))), 'main')
+  assert.equal((await post(`${r.url}/api/hooks/${HOOK}/trigger`, {})).status, 404)
+  assert.equal(l.asked.length, 0)
 })

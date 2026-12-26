@@ -73,8 +73,15 @@ The router faces the internet, so it has no access to Docker. It asks
 
 Signing up starts a stack and sets it up. Later, a request for an account that is
 down waits while it starts, about 2 seconds. The router trusts a running account for
-30 seconds; if it goes down in that window, one request fails with "Jarvis is
-starting, try again in a moment" and the next one starts it.
+30 seconds; if it goes down in that window, the router starts it again and retries a
+request that had not reached it (and any body-less GET). A write already partly sent
+fails once with "Jarvis is starting, try again in a moment".
+
+API keys, app links and webhook URLs do not name their account. The first time the
+router sees one, it asks the backends whose it is, the default install first, and
+keeps the answer as a hash in its data volume. It never starts a stopped account to
+ask: a webhook or key of a stopped account that the router has not seen before is
+not found.
 
 ## Commands
 
@@ -155,9 +162,11 @@ without that account's own session or secret. The agent does not run there.
 
 - Idle stop: a started account runs until `down` or a reboot. After either, only a
   request wakes it, so its routines do not run while it is down.
-- API keys, webhooks and app links of accounts other than the default one: without a
-  session or the account cookie, the router sends them to the default install.
-- Deploys do not make a release or restart accounts (above).
+- An API key, app link or webhook the router has never seen, of an account that is
+  stopped, is not found (above). A hook called while disabled can stay unknown for
+  up to a minute after it is enabled.
+- A deploy does not make a release or restart accounts: it prints the command to run
+  on the host (above).
 - Engines can reach the host and the local network (above).
 - No disk quota. `ACCOUNTS_ROOT` is not in any backup set up here.
 - The account cap is the router's: the launcher itself would start any number.
