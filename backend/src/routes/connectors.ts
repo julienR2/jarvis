@@ -72,7 +72,10 @@ export async function connectorRoutes(app: FastifyInstance) {
   // ── Proxy ──────────────────────────────────────────────────────────────────
   // Parse form-encoded bodies for the write proxy (act=rm etc.)
   app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_req, body, done) => done(null, body))
-  // Accept any other content type as raw buffer (file uploads via proxy)
+  // Accept any other content type as raw buffer (file uploads via proxy).
+  // Multipart too: the parser index.ts registers for the whole app wins over the
+  // pattern below, and leaves the body for a handler to read — sent on empty.
+  app.removeContentTypeParser('multipart/form-data')
   app.addContentTypeParser(/^(?!application\/json)/, { parseAs: 'buffer', bodyLimit: 100 * 1024 * 1024 }, (_req, body, done) => done(null, body))
 
   // Request headers never forwarded upstream: the caller's Jarvis credentials,
@@ -81,6 +84,7 @@ export async function connectorRoutes(app: FastifyInstance) {
     'host', 'connection', 'keep-alive', 'transfer-encoding', 'content-length', 'upgrade',
     'accept-encoding', 'authorization', 'cookie', 'x-internal-secret', 'origin', 'referer',
     'x-real-ip', 'proxy-authorization', 'te', 'trailer',
+    'expect', // curl's, on a body over 1 MB: answered here, and fetch refuses to send it
   ])
 
   async function handleProxy(req: any, reply: any, method: string) {
@@ -237,22 +241,25 @@ export async function connectorRoutes(app: FastifyInstance) {
     return handleProxy(req, reply, 'GET')
   })
 
+  // JSON has the app's 1 MB limit otherwise; other types have the parser's above.
+  const upload = { bodyLimit: 100 * 1024 * 1024 }
+
   // PUT/POST/DELETE /:id/proxy/* — write through to the upstream service.
   // Apps genuinely write (notes, uploads, bookmarks), so they are allowed here
   // too — still only through a connector, never to the rest of the API.
-  app.put<{ Params: { id: string, '*': string } }>('/:id/proxy/*', async (req, reply) => {
+  app.put<{ Params: { id: string, '*': string } }>('/:id/proxy/*', upload, async (req, reply) => {
     if (!(await authorizeProxy(req, reply))) return
     return handleProxy(req, reply, 'PUT')
   })
-  app.post<{ Params: { id: string, '*': string } }>('/:id/proxy/*', async (req, reply) => {
+  app.post<{ Params: { id: string, '*': string } }>('/:id/proxy/*', upload, async (req, reply) => {
     if (!(await authorizeProxy(req, reply))) return
     return handleProxy(req, reply, 'POST')
   })
-  app.delete<{ Params: { id: string, '*': string } }>('/:id/proxy/*', async (req, reply) => {
+  app.delete<{ Params: { id: string, '*': string } }>('/:id/proxy/*', upload, async (req, reply) => {
     if (!(await authorizeProxy(req, reply))) return
     return handleProxy(req, reply, 'DELETE')
   })
-  app.patch<{ Params: { id: string, '*': string } }>('/:id/proxy/*', async (req, reply) => {
+  app.patch<{ Params: { id: string, '*': string } }>('/:id/proxy/*', upload, async (req, reply) => {
     if (!(await authorizeProxy(req, reply))) return
     return handleProxy(req, reply, 'PATCH')
   })
