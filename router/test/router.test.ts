@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import http from 'node:http'
 import net, { type AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
+import { manifestRoutes } from '../../backend/src/routes/manifest.ts'
 import { socketLauncher } from '../src/launcher.ts'
 import { createRouter, type Config } from '../src/server.ts'
 
@@ -72,7 +73,7 @@ async function backend(name: string, emails: string[] = [], owns: string[] = [])
   return { name, seen, owns, secretsPath, server, url: await listen(server) }
 }
 
-async function router(overrides: Partial<Config> & { defaultBackend: string }) {
+async function router(overrides: Partial<Config>) {
   const config: Config = { dataDir: tmp(), signupOpen: false, defaultEmails: [], pool: [], maxAccounts: 5, ...overrides }
   return { config, url: await listen(createRouter(config)) }
 }
@@ -991,4 +992,204 @@ test('an account with the flag is an admin, by a session its own backend accepts
   assert.equal((await as(SAM, 'DELETE', `/${idOf('kim@example.com')}`)).status, 204)
   assert.equal((await as(JULIA, 'DELETE', `/${idOf('sam@example.com')}`)).status, 204)
   assert.equal((await as(SAM)).status, 404) // at once, vouched for or not
+})
+
+/** What the router prints while `run` does its work. */
+async function logged<T>(run: () => Promise<T>): Promise<{ result: T; lines: string[] }> {
+  const real = console.log
+  const lines: string[] = []
+  console.log = (...args) => void lines.push(args.join(' '))
+  try {
+    return { result: await run(), lines }
+  } finally {
+    console.log = real
+  }
+}
+
+/** No default backend, nobody yet, and spare backends for the accounts to come. */
+async function fromScratch(spares = 2, overrides: Partial<Config> = {}) {
+  const pool = await Promise.all(Array.from({ length: spares }, (_, i) => backend(`spare${i}`)))
+  const { result: r, lines } = await logged(() => router({ pool: pool.map(({ url, secretsPath }) => ({ url, secretsPath })), ...overrides }))
+  const code = /setup code: ([0-9a-f]{12})/.exec(lines.join('\n'))?.[1]
+  const setup = (email: string, setupCode: unknown, ip = '1.1.1.1') => post(`${r.url}/api/auth/setup`, { email, password: 'password', setupCode }, { 'x-forwarded-for': ip })
+  const needsSetup = async (as: Record<string, string> = {}) => ((await (await fetch(`${r.url}/api/auth/setup-status`, { headers: as })).json()) as { needsSetup: boolean }).needsSetup
+  return { pool, r, code, setup, needsSetup }
+}
+
+/** The same, once julia@ (the admin) and sam@ have an account. */
+async function onlyAccounts(overrides: Partial<Config> = {}) {
+  const s = await fromScratch(2, overrides)
+  assert.equal((await s.setup('julia@example.com', s.code)).status, 200)
+  const { json } = await call(s.r.url, 'POST', '/api/accounts/invites', { body: {} })
+  const signup = await post(`${s.r.url}/api/auth/signup`, { email: 'sam@example.com', password: 'password', invite: new URL(json.url).searchParams.get('invite') })
+  assert.equal(signup.status, 200)
+  const [julia, sam] = s.pool
+  julia.seen.length = sam.seen.length = 0
+  return { ...s, julia, sam, signup }
+}
+
+test('no default: the first account takes the code from the log, and is the admin', async () => {
+  const { pool, r, code, setup, needsSetup } = await fromScratch(2, { signupOpen: true })
+  assert.ok(code)
+  assert.equal(await needsSetup(), true)
+  // Nobody gets in another way meanwhile, and leaves the install without an admin.
+  assert.deepEqual(await (await fetch(`${r.url}/api/auth/signup-status?invite=x`)).json(), { open: false, invite: 'invalid' })
+  assert.equal((await post(`${r.url}/api/auth/signup`, { email: 'sam@example.com', password: 'password' })).status, 403)
+  for (const wrong of [undefined, '', 'nope', code!.slice(1), [code, 1]]) assert.equal((await setup('julia@example.com', wrong)).status, 403)
+  assert.equal(pool[0].seen.length, 0)
+
+  const both = await Promise.all(['julia@example.com', 'eve@example.com'].map((email) => setup(email, ` ${code} `)))
+  assert.deepEqual(both.map((res) => res.status), [200, 403])
+  assert.equal(await needsSetup(), false)
+  assert.equal((await setup('eve@example.com', code)).status, 403)
+  assert.ok(accountCookie(both[0]))
+  const me = (await call(r.url, 'GET', '/api/accounts/me')).json
+  assert.equal(me.admin, true)
+  const { accounts } = (await call(r.url, 'GET', '/api/accounts')).json
+  assert.deepEqual(accounts.map((a: any) => [a.id, a.email]), [[me.id, 'julia@example.com']])
+  assert.equal((await call(r.url, 'DELETE', `/api/accounts/${me.id}`)).status, 409)
+  assert.equal((await post(`${r.url}/api/auth/signup`, { email: 'sam@example.com', password: 'password' })).status, 200) // open again
+  assert.equal((await call(r.url, 'GET', '/api/accounts', { token: SAM })).status, 404)
+
+  // Still the admin after a restart, which prints no code.
+  const { result: again, lines } = await logged(() => router({ ...r.config }))
+  assert.ok(!lines.join().includes('setup code'))
+  assert.equal((await call(again.url, 'GET', '/api/accounts')).status, 200)
+})
+
+test('no default: a failed first sign-up can be tried again, guesses at the code are limited', async () => {
+  const { r, code, setup, needsSetup } = await fromScratch(0)
+  assert.equal((await setup('julia@example.com', code)).status, 503)
+  assert.equal(await needsSetup(), true)
+  for (let i = 0; i < 9; i++) assert.equal((await setup('julia@example.com', 'nope')).status, 403)
+  assert.equal((await setup('julia@example.com', code)).status, 429)
+  assert.equal((await setup('julia@example.com', code, '2.2.2.2')).status, 503)
+  assert.ok(!existsSync(join(r.config.dataDir, 'accounts.json')))
+})
+
+test('no default: a visitor gets what the login page needs, and a 401 for the rest', async () => {
+  const { r, julia, sam } = await onlyAccounts()
+  const get = (path: string, headers: Record<string, string> = {}) => fetch(`${r.url}${path}`, { headers })
+  assert.deepEqual(await (await get('/health')).json(), { ok: true })
+  assert.deepEqual(await (await get('/api/auth/signup-status')).json(), { open: false })
+  assert.deepEqual(await (await get('/api/auth/setup-status')).json(), { needsSetup: false, hasToken: false })
+  assert.equal((await get('/api/launcher/version.json')).status, 404)
+  const manifest = await get('/api/manifest.webmanifest')
+  assert.match(manifest.headers.get('content-type')!, /^application\/manifest\+json/)
+  // Copied from the backend's: kept the same.
+  let theirs: unknown
+  const reply = { header: () => reply, send: (value: unknown) => (theirs = value) }
+  await manifestRoutes({ get: (_path: string, handler: Function) => handler({}, reply) } as any)
+  assert.deepEqual(await manifest.json(), theirs)
+
+  const stranger = { authorization: `Bearer ${jwt({ id: 1, email: 'stranger@example.com' })}` }
+  for (const [path, headers] of [['/api/x', {}], ['/', {}], ['/api/accounts/me', {}], ['/api/conversations', stranger], ['/api/events?token=a.b.c', {}], ['/api/x', { cookie: 'jarvis_account=default.AAAA' }]] as const) {
+    assert.equal((await get(path, headers)).status, 401, path)
+  }
+  assert.equal((await get('/api/auth/setup-status', stranger)).status, 200) // signed out by a deletion
+  assert.equal((await get('/internal/x')).status, 404)
+  assert.equal((await get('/api/accounts')).status, 404)
+  assert.equal(await new Promise((resolve, reject) => {
+    http.get(`${r.url}/api/ws`, { headers: { connection: 'Upgrade', upgrade: 'x' } }, (res) => { res.resume(); resolve(res.statusCode) }).on('error', reject)
+  }), 401)
+  assert.equal(julia.seen.length + sam.seen.length, 0)
+})
+
+test('no default: an unknown email is refused by the router, ten times', async () => {
+  const { r, julia, sam } = await onlyAccounts()
+  const login = (email: unknown, password = 'password', ip = '5.5.5.5') => post(`${r.url}/api/auth/login`, { email, password }, { 'x-forwarded-for': ip })
+  for (let i = 0; i < 10; i++) {
+    const res = await login(i ? 'stranger@example.com' : undefined)
+    assert.deepEqual([res.status, await res.json()], [401, { error: 'Invalid credentials' }])
+    assert.equal(accountCookie(res), undefined)
+  }
+  assert.equal((await login('stranger@example.com')).status, 429)
+  assert.equal((await login('stranger@example.com', 'x', '6.6.6.6')).status, 401)
+  assert.equal(julia.seen.length + sam.seen.length, 0)
+  assert.equal((await login('Sam@example.com')).status, 401) // its backend's answer: the case is not ours to change
+  assert.equal((await login('sam@example.com')).status, 200)
+  assert.equal(sam.seen.length, 2)
+})
+
+test('no default: keys, app tokens and webhooks are looked for among the accounts', async () => {
+  const { r, julia, sam, signup } = await onlyAccounts()
+  sam.owns.push(KEY, APP, HOOK)
+  assert.equal(await who(await fetch(`${r.url}/api/x`, bearer(KEY))), 'spare1')
+  assert.equal(await who(await fetch(`${r.url}/api/apps/x/?token=${APP}`)), 'spare1')
+  assert.equal(await who(await post(`${r.url}/api/hooks/${HOOK}/trigger`, {})), 'spare1')
+  assert.deepEqual([julia.seen.length, sam.seen.length], [3, 5])
+
+  const other = (s: string) => s.replace(/.$/, 'z')
+  const otherHook = HOOK.replace(/^3/, '4')
+  for (let i = 0; i < 2; i++) {
+    assert.equal((await fetch(`${r.url}/api/x`, bearer(other(KEY)))).status, 401)
+    assert.equal((await fetch(`${r.url}/api/apps/x/?token=${other(APP)}`)).status, 404)
+    assert.equal((await post(`${r.url}/api/hooks/${otherHook}/trigger`, {})).status, 404)
+  }
+  assert.deepEqual([julia.seen.length, sam.seen.length], [6, 8]) // once each
+  assert.equal((await fetch(`${r.url}/api/x`, { headers: { cookie: `jarvis_session=${other(KEY)}` } })).status, 401)
+
+  // Deleted: nobody's any more.
+  const [, { id }] = (await call(r.url, 'GET', '/api/accounts')).json.accounts
+  assert.equal((await call(r.url, 'DELETE', `/api/accounts/${id}`)).status, 204)
+  sam.seen.length = 0
+  assert.equal((await fetch(`${r.url}/api/x`, bearer(SAM))).status, 401)
+  assert.equal((await fetch(`${r.url}/api/x`, bearer(KEY))).status, 401)
+  assert.equal((await fetch(`${r.url}/api/x`, { headers: { cookie: pair(accountCookie(signup)) } })).status, 401)
+  assert.equal((await post(`${r.url}/api/hooks/${HOOK}/trigger`, {})).status, 404)
+  assert.equal(sam.seen.length, 0)
+})
+
+test('no default: with nobody yet, no credential leads anywhere', async () => {
+  const { r } = await fromScratch(0)
+  assert.equal((await fetch(`${r.url}/api/x`, bearer(KEY))).status, 401)
+  assert.equal((await fetch(`${r.url}/api/apps/x/?token=${APP}`)).status, 404)
+  assert.equal((await post(`${r.url}/api/hooks/${HOOK}/trigger`, {})).status, 404)
+  assert.equal((await post(`${r.url}/api/auth/login`, { email: 'a@example.com', password: 'password' })).status, 401)
+})
+
+test('no default: its apps hostname is gone, the accounts keep theirs', async () => {
+  const { r } = await onlyAccounts({ appsDomain: 'apps.example.org' })
+  const { id, appsOrigin } = (await call(r.url, 'GET', '/api/accounts/me')).json
+  assert.equal(appsOrigin, `http://${id}.apps.example.org`)
+  const at = (label: string, path = '/api/apps/x/index.html') => call(r.url, 'GET', path, { token: '', headers: { host: `${label}.apps.example.org` } })
+  assert.equal((await at(id)).json.backend, 'spare0')
+  assert.equal((await at('home')).status, 404)
+  assert.equal((await at('home', '/api/auth/setup-status')).status, 404)
+  assert.equal((await at('default')).status, 404)
+})
+
+test('no default: every account counts under the cap', async () => {
+  const { r, code, setup } = await fromScratch(2, { maxAccounts: 1, signupOpen: true })
+  assert.equal((await setup('julia@example.com', code)).status, 200)
+  assert.equal((await post(`${r.url}/api/auth/signup`, { email: 'sam@example.com', password: 'password' })).status, 503)
+})
+
+test('taking the default away frees its emails and forgets its keys', async () => {
+  const { main, spare, r } = await twoAccounts()
+  main.owns.push(KEY)
+  await post(`${r.url}/api/auth/login`, { email: 'julia@example.com', password: 'password' })
+  assert.equal(await who(await fetch(`${r.url}/api/x`, bearer(KEY))), 'main')
+  main.seen.length = 0
+
+  makeAdmin(r.config.dataDir, 'sam@example.com')
+  const julias = await backend('julias')
+  const again = await router({
+    ...r.config, defaultBackend: undefined, defaultEmails: ['julia@example.com'],
+    pool: [...r.config.pool, { url: julias.url, secretsPath: julias.secretsPath }],
+  })
+  assert.equal((await call(again.url, 'GET', '/api/accounts')).status, 404)
+  assert.equal((await post(`${again.url}/api/auth/login`, { email: 'julia@example.com', password: 'password' })).status, 401)
+  assert.equal((await call(again.url, 'GET', '/api/accounts', { token: SAM })).status, 200)
+  assert.equal((await post(`${again.url}/api/auth/signup`, { email: 'julia@example.com', password: 'password' })).status, 200)
+  julias.owns.push(KEY) // moved there with the data
+  assert.equal(await who(await fetch(`${again.url}/api/x`, bearer(KEY))), 'julias')
+  assert.equal(main.seen.length, 0)
+  assert.ok(spare.seen.length)
+})
+
+test('the default is only turned off by saying so', () => {
+  const start = (env: Record<string, string>) => spawnSync(process.execPath, [join(import.meta.dirname, '../src/index.ts')], { env: { ROUTER_DATA: tmp(), PORT: '1', ...env }, encoding: 'utf8', timeout: 1500 })
+  assert.match(start({}).stderr, /DEFAULT_BACKEND is required/)
+  assert.match(start({ DEFAULT_BACKEND: 'none' }).stdout, /First-run setup code/)
 })

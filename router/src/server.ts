@@ -1,3 +1,4 @@
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import http from 'node:http'
 import type { Duplex } from 'node:stream'
 import { ACCOUNT_COOKIE, DEFAULT_ID, newAccountId, openRegistry, type Account } from './accounts.ts'
@@ -5,12 +6,14 @@ import { accountRoutes, adminCheck, claimForDefault } from './admin.ts'
 import { bearerOf, claimedEmail, JWT_SHAPE, notFound, parseJson, protoOf, readBody, send } from './http.ts'
 import { openInvites } from './invites.ts'
 import { socketLauncher, staticLauncher, type Launcher, type PoolEntry } from './launcher.ts'
+import { MANIFEST } from './manifest.ts'
 import { kindOf, openOwners } from './owners.ts'
 import { loggable, parseCookies, proxy, proxyUpgrade, STARTING, type ProxyOptions } from './proxy.ts'
 
 export interface Config {
   dataDir: string
-  defaultBackend: string
+  /** The original install's backend. Unset: there are only accounts. */
+  defaultBackend?: string
   /** Anyone may sign up. Closed: only with an invitation. */
   signupOpen: boolean
   /** Lowercased emails of the default install: never available to sign-up. */
@@ -33,11 +36,18 @@ const MAX_HOOK_BODY = 1024 * 1024
 const HOOK = /^\/api\/hooks\/([0-9a-f]{8}-[0-9a-f-]{27})\/(?:trigger|cancel)$/i
 const SIGNUPS_PER_HOUR = 5
 const HOUR = 60 * 60 * 1000
+/** Logins the router refuses itself, and guesses at its setup code: the backend's own limit on both. */
+const REFUSALS = 10
+const REFUSALS_PER = 5 * 60 * 1000
 /** What the router answers itself. Ends like /internal below, for the same reason. */
 const OWN_ROUTES = /^\/api\/(?:accounts|auth\/(?:login|signup(?:-status)?))(?![\w-])/i
 const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
+const TOO_MANY = { error: 'Too many attempts, try again later' }
+
 type Reply = { status: number; body: unknown; cookie?: string }
+const NOT_SET_UP: Reply = { status: 403, body: { error: 'This install is not set up yet' } }
+const SET_UP: Reply = { status: 403, body: { error: 'Setup already complete' } }
 
 /**
  * The request's path and query, or what to answer instead.
@@ -62,13 +72,34 @@ function locate(req: http.IncomingMessage): { path: string; query: URLSearchPara
   return { path, query: new URLSearchParams(mark < 0 ? '' : raw.slice(mark + 1)) }
 }
 
+/** The client as the backend sees it: the last X-Forwarded-For entry is the one our single trusted proxy wrote. Without a proxy, the peer itself. */
+const clientOf = (req: http.IncomingMessage) =>
+  String(req.headers['x-forwarded-for'] ?? '').split(',').pop()!.trim() || req.socket.remoteAddress || ''
+
+/** Counts what each client does; true once one goes over `max` in `per` ms. */
+function limiter(max: number, per: number): (client: string) => boolean {
+  const attempts = new Map<string, number[]>()
+  return (client) => {
+    const since = Date.now() - per
+    for (const [key, times] of attempts) {
+      const recent = times.filter((t) => t > since)
+      if (recent.length) attempts.set(key, recent)
+      else attempts.delete(key)
+    }
+    const mine = attempts.get(client) ?? []
+    if (mine.length >= max) return true
+    attempts.set(client, [...mine, Date.now()])
+    return false
+  }
+}
+
 export function createRouter(cfg: Config): http.Server {
   const registry = openRegistry(cfg.dataDir)
   const launcher: Launcher = cfg.launcherSocket
-    ? socketLauncher(cfg.launcherSocket, cfg.defaultBackend, cfg.accountUrl)
-    : staticLauncher(cfg.pool, registry, cfg.defaultBackend)
-  /** The account a request falls back to. Its own user is an admin. */
-  const DEFAULT: Account = { id: DEFAULT_ID, email: '', backend: DEFAULT_ID, admin: true }
+    ? socketLauncher(cfg.launcherSocket, cfg.defaultBackend ?? '', cfg.accountUrl)
+    : staticLauncher(cfg.pool, registry, cfg.defaultBackend ?? '')
+  /** The account a request falls back to, if there is one. Its own user is an admin. */
+  const DEFAULT: Account | undefined = cfg.defaultBackend === undefined ? undefined : { id: DEFAULT_ID, email: '', backend: DEFAULT_ID, admin: true }
   /** The registry also lists the emails that log in to the default. */
   const orDefault = (found: Account | undefined) => (found && found.id !== DEFAULT_ID ? found : DEFAULT)
   const owners = openOwners(cfg.dataDir)
@@ -76,6 +107,18 @@ export function createRouter(cfg: Config): http.Server {
   const adminOf = adminCheck(registry, (email) => orDefault(registry.byEmail(email)), targetOf)
   const defaultLabel = cfg.defaultAppsLabel ?? 'home'
   const others = () => registry.all().filter((a) => a.id !== DEFAULT_ID)
+  const everyone = () => (DEFAULT ? [DEFAULT, ...others()] : others())
+
+  if (!DEFAULT) {
+    // What is left of one that was removed: its user signs up, and its keys move, like anyone's.
+    if (registry.byId(DEFAULT_ID)) registry.remove(DEFAULT_ID)
+    owners.forget(DEFAULT_ID)
+  }
+  /** Nobody here yet: the first account is created with this code, and is the admin. */
+  const firstRun = () => !DEFAULT && !registry.all().length
+  const setupCode = randomBytes(6).toString('hex')
+  if (firstRun()) console.log(`[setup] First-run setup code: ${setupCode} (enter it in the web UI to create the first account)`)
+  else if (!DEFAULT && !registry.all().some((a) => a.admin)) console.warn('[router] no account is an admin: nobody can invite. See make-admin.ts')
 
   const accountCookie = (id: string, req: http.IncomingMessage) =>
     `${ACCOUNT_COOKIE}=${registry.sign(id)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${400 * 24 * 60 * 60}${protoOf(req) === 'https' ? '; Secure' : ''}`
@@ -87,7 +130,8 @@ export function createRouter(cfg: Config): http.Server {
    * request delivered to a backend that will reject it.
    *
    * An API key or an app token names nobody: owners.ts finds out whose it is.
-   * A status instead of an account: it is nobody's.
+   * A status instead of an account: it is nobody's, or names nobody and there is
+   * no default to fall back to.
    */
   async function pick(req: http.IncomingMessage, { path, query }: { path: string; query: URLSearchParams }): Promise<Account | 401 | 404> {
     const cookies = parseCookies(req.headers.cookie)
@@ -100,20 +144,20 @@ export function createRouter(cfg: Config): http.Server {
       ? [inUrl, bearer, cookies.jarvis_app, cookies.jarvis_session]
       : [bearer, inUrl, cookies.jarvis_session, cookies.jarvis_app]
     const signed = registry.verify(cookies[ACCOUNT_COOKIE])
-    const byCookie = orDefault(signed ? registry.byId(signed) : undefined)
+    const byCookie = orDefault(signed ? registry.byId(signed) : undefined) ?? 401
     for (const credential of credentials) {
       if (!credential) continue
       const kind = kindOf(credential)
       if (kind) {
-        if (!others().length) return DEFAULT
-        const owner = await owners.find(kind, credential, [DEFAULT, ...others()], launcher.addressOf, req.headers['x-forwarded-for'] as string | undefined)
-        if (typeof owner === 'object') return orDefault(registry.byId(owner.id))
+        if (DEFAULT && !others().length) return DEFAULT
+        const owner = await owners.find(kind, credential, everyone(), launcher.addressOf, req.headers['x-forwarded-for'] as string | undefined)
+        if (typeof owner === 'object') return orDefault(registry.byId(owner.id)) ?? 401
         // A cookie also rides on requests that need no credential: let those through.
         if (owner === 'nobody' && (credential === bearer || credential === inUrl)) return kind === 'key' ? 401 : 404
         return byCookie
       }
       if (!JWT_SHAPE.test(credential)) continue
-      return orDefault(registry.byEmail(claimedEmail(credential) ?? ''))
+      return orDefault(registry.byEmail(claimedEmail(credential) ?? '')) ?? 401
     }
     return byCookie
   }
@@ -135,7 +179,7 @@ export function createRouter(cfg: Config): http.Server {
     if (!host.endsWith(appsSuffix)) return undefined
     if (!path.startsWith('/api/') || OWN_ROUTES.test(path)) return 404
     const label = host.slice(0, -appsSuffix.length)
-    return label === defaultLabel ? DEFAULT : (others().find((a) => a.id === label) ?? 404)
+    return (label === defaultLabel ? DEFAULT : others().find((a) => a.id === label)) ?? 404
   }
 
   async function me(req: http.IncomingMessage, res: http.ServerResponse, account: Account): Promise<void> {
@@ -194,15 +238,16 @@ export function createRouter(cfg: Config): http.Server {
    */
   async function hook(req: http.IncomingMessage, res: http.ServerResponse, id: string): Promise<void> {
     const owner = owners.recall(id)
-    if (typeof owner === 'object') return forward(req, res, orDefault(registry.byId(owner.id)))
+    const known = typeof owner === 'object' ? orDefault(registry.byId(owner.id)) : undefined
+    if (known) return forward(req, res, known)
     // Known to be nobody's: still the default's to refuse, it may have just been enabled there.
     const done = owner || !others().length ? undefined : owners.startSearch()
-    if (!done) return forward(req, res, DEFAULT)
+    if (!done) return DEFAULT ? forward(req, res, DEFAULT) : notFound(res)
     res.once('close', done)
 
     const body = await readBody(req, res, MAX_HOOK_BODY)
     if (!body) return
-    const candidates = [DEFAULT, ...others()]
+    const candidates = everyone()
     let defaultDown = false
     let unsure = false
     const ask = (i: number): void => {
@@ -236,6 +281,8 @@ export function createRouter(cfg: Config): http.Server {
     const raw = parseJson(body).email
     const email = typeof raw === 'string' ? raw.toLowerCase() : ''
     const account = orDefault(registry.byEmail(email))
+    // Nobody's, so refused here, in the backend's words.
+    if (!account) return tooManyRefusals(clientOf(req)) ? send(res, 429, TOO_MANY) : send(res, 401, { error: 'Invalid credentials' })
     await forward(req, res, account, {
       body,
       onStatus(status) {
@@ -249,24 +296,14 @@ export function createRouter(cfg: Config): http.Server {
 
   // One sign-up at a time, so two cannot take the same pool entry or email.
   let queue: Promise<unknown> = Promise.resolve()
-  const attempts = new Map<string, number[]>()
+  const tooManySignups = limiter(SIGNUPS_PER_HOUR, HOUR)
+  const tooManyRefusals = limiter(REFUSALS, REFUSALS_PER)
 
-  function tooMany(ip: string): boolean {
-    const since = Date.now() - HOUR
-    for (const [key, times] of attempts) {
-      const recent = times.filter((t) => t > since)
-      if (recent.length) attempts.set(key, recent)
-      else attempts.delete(key)
-    }
-    const mine = attempts.get(ip) ?? []
-    if (mine.length >= SIGNUPS_PER_HOUR) return true
-    attempts.set(ip, [...mine, Date.now()])
-    return false
-  }
-
-  async function createAccount(email: string, password: string, req: http.IncomingMessage): Promise<Reply> {
+  async function createAccount(email: string, password: string, req: http.IncomingMessage, first: boolean): Promise<Reply> {
+    // Both looked at in turn: of two people with the code, one is the first.
+    if (first !== firstRun()) return first ? SET_UP : NOT_SET_UP
     // Same answer for both, so it says as little as a refusal can.
-    if (registry.byEmail(email) || cfg.defaultEmails.includes(email)) {
+    if (registry.byEmail(email) || (DEFAULT && cfg.defaultEmails.includes(email))) {
       return { status: 409, body: { error: 'This email cannot be used to sign up' } }
     }
     const id = newAccountId()
@@ -293,7 +330,7 @@ export function createRouter(cfg: Config): http.Server {
         return failed
       }
       // Only now: an account is recorded once its backend really belongs to it.
-      registry.add({ id, email, backend: spare.url })
+      registry.add({ id, email, backend: spare.url, ...(first ? { admin: true } : {}) })
       return { status: 200, body: { token }, cookie: accountCookie(id, req) }
     } catch (err) {
       console.error(`[router] sign-up: setup on ${spare.url} failed: ${(err as Error).message}`)
@@ -301,6 +338,8 @@ export function createRouter(cfg: Config): http.Server {
       return failed
     }
   }
+
+  const sendReply = (res: http.ServerResponse, { status, body, cookie }: Reply) => send(res, status, body, cookie ? { 'set-cookie': cookie } : {})
 
   async function signup(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
     const body = await readBody(req, res)
@@ -313,28 +352,56 @@ export function createRouter(cfg: Config): http.Server {
       if (!invite && !cfg.signupOpen) return token ? send(res, 403, { error: 'This invitation is no longer valid' }) : notFound(res)
       const reply = await trySignup(req, input)
       if (reply.status === 200) invite?.use()
-      send(res, reply.status, reply.body, reply.cookie ? { 'set-cookie': reply.cookie } : {})
+      sendReply(res, reply)
     } finally {
       invite?.release()
     }
   }
 
-  async function trySignup(req: http.IncomingMessage, input: Record<string, unknown>): Promise<Reply> {
+  async function trySignup(req: http.IncomingMessage, input: Record<string, unknown>, first = false): Promise<Reply> {
     const email = typeof input.email === 'string' ? input.email.trim().toLowerCase() : ''
     const password = typeof input.password === 'string' ? input.password : ''
     if (!EMAIL_SHAPE.test(email) || email.length > 254) return { status: 400, body: { error: 'A valid email is required' } }
     if (password.length < 8) return { status: 400, body: { error: 'Password must be at least 8 characters' } }
 
-    // The client as the backend sees it: the last X-Forwarded-For entry is the
-    // one our single trusted proxy wrote. Without a proxy, the peer itself.
-    const forwarded = String(req.headers['x-forwarded-for'] ?? '').split(',').pop()!.trim()
-    if (tooMany(forwarded || req.socket.remoteAddress || '')) {
+    if (tooManySignups(clientOf(req))) {
       return { status: 429, body: { error: 'Too many sign-ups from here, try again later' } }
     }
 
-    const turn = queue.then(() => createAccount(email, password, req))
+    const turn = queue.then(() => createAccount(email, password, req, first))
     queue = turn.catch(() => {})
     return turn
+  }
+
+  /** The first account of an install without a default: whoever reads our log. */
+  async function setup(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+    const body = await readBody(req, res)
+    if (!body) return
+    if (!firstRun()) return sendReply(res, SET_UP)
+    const input = parseJson(body)
+    const hash = (code: unknown) => createHash('sha256').update(String(code).trim()).digest()
+    if (tooManyRefusals(clientOf(req))) return send(res, 429, TOO_MANY)
+    if (!timingSafeEqual(hash(input.setupCode), hash(setupCode))) {
+      return send(res, 403, { error: 'Invalid setup code. Find it in the router logs: docker compose logs accounts-router | grep setup' })
+    }
+    sendReply(res, await trySignup(req, input, true))
+  }
+
+  /**
+   * What the login page, the installed web app and the phone's launcher ask
+   * before anyone is signed in, when there is no default to answer it. The rest
+   * is a 401.
+   */
+  async function visitor(req: http.IncomingMessage, res: http.ServerResponse, path: string): Promise<void> {
+    switch (`${req.method} ${path}`) {
+      case 'GET /api/auth/setup-status': return send(res, 200, { needsSetup: firstRun(), hasToken: false })
+      case 'POST /api/auth/setup': return setup(req, res)
+      case 'GET /api/manifest.webmanifest': return send(res, 200, MANIFEST, { 'content-type': 'application/manifest+json', 'cache-control': 'no-cache' })
+      // No account serves one. Not a 401: the phone would take itself for signed out.
+      case 'GET /api/launcher/version.json':
+      case 'GET /api/launcher/jarvis-launcher.apk': return send(res, 404, { error: 'No launcher has been built on this instance' })
+      default: return send(res, 401, { error: 'Unauthorized' })
+    }
   }
 
   async function handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
@@ -345,7 +412,8 @@ export function createRouter(cfg: Config): http.Server {
     if (req.method === 'GET' && at.path === '/health') return send(res, 200, { ok: true })
     if (req.method === 'GET' && at.path === '/api/auth/signup-status') {
       const invite = at.query.get('invite')
-      return send(res, 200, { open: cfg.signupOpen, ...(invite === null ? {} : { invite: invites.valid(invite) ? 'valid' : 'invalid' }) })
+      const usable = !firstRun()
+      return send(res, 200, { open: cfg.signupOpen && usable, ...(invite === null ? {} : { invite: usable && invites.valid(invite) ? 'valid' : 'invalid' }) })
     }
     if (req.method === 'POST' && at.path === '/api/auth/signup') return signup(req, res)
     if (req.method === 'POST' && at.path === '/api/auth/login') return login(req, res)
@@ -356,6 +424,7 @@ export function createRouter(cfg: Config): http.Server {
     const called = req.method === 'POST' && HOOK.exec(at.path)
     if (called) return hook(req, res, called[1])
     const account = await pick(req, at)
+    if (account === 401 && !DEFAULT) return visitor(req, res, at.path)
     if (typeof account === 'number') return send(res, account, { error: account === 401 ? 'Unauthorized' : 'Not found' })
     return asksWho ? me(req, res, account) : forward(req, res, account)
   }
