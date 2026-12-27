@@ -2,6 +2,7 @@ import { useState, useRef, useSyncExternalStore } from 'react'
 import { ChevronDown, Check, Brain } from 'lucide-react'
 import GatewayModelPicker from './GatewayModelPicker'
 import Popover from './Popover'
+import { kindsFor } from '../lib/modelAccess'
 import type { Effort } from '../api'
 
 export interface ModelOption {
@@ -112,12 +113,9 @@ export function getModels(): ModelOption[] { return liveModels }
 export function getDefaultModel(): string { return liveDefault }
 export function allowsCustomModel(): boolean { return liveAllowCustom }
 
-/**
- * Whether a model id belongs to a gateway rather than Anthropic directly.
- * Mirrors the engine's rule: gateways namespace by vendor, Anthropic doesn't.
- */
+/** Whether a model id is OpenRouter's to serve, by the rule the engine routes with. */
 export function isGatewayModel(id?: string | null): boolean {
-  return !!id && id.includes('/')
+  return kindsFor(id).includes('openrouter')
 }
 
 /** Reactive read for components — re-renders when the catalogue changes. */
