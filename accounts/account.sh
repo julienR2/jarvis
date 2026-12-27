@@ -40,6 +40,28 @@ timezone() {
   echo "${tz:-${TZ:-UTC}}"
 }
 
+# This account's own ceilings, over the defaults of compose.yml: $DATA/limits.env, a
+# few KEY=value lines that the operator writes (no container mounts the file). Not
+# sourced, and only these keys with only these values: the rest of what Compose is
+# given says what gets mounted where.
+limits() {
+  local line key value ok n=0
+  [ -e "$DATA/limits.env" ] || return 0
+  while IFS= read -r line || [ -n "$line" ]; do
+    n=$((n + 1))
+    [[ $line =~ ^[[:space:]]*(#.*)?$ ]] && continue
+    key=${line%%=*} value=${line#*=}
+    case "$key" in
+      ACCOUNT_ENGINE_MEM|ACCOUNT_BACKEND_MEM) ok='^[1-9][0-9]{0,5}[mg]$' ;;
+      ACCOUNT_ENGINE_CPUS) ok='^([1-9][0-9]{0,2}(\.[0-9]{1,2})?|0\.[1-9][0-9]?)$' ;;
+      ACCOUNT_ENGINE_PIDS|ACCOUNT_ENGINE_SESSIONS) ok='^[1-9][0-9]{0,5}$' ;;
+      *) die "limits.env, line $n: not a setting it takes" ;;
+    esac
+    [[ $value =~ $ok ]] || die "limits.env, line $n: bad value for $key"
+    export "$key=$value"
+  done < "$DATA/limits.env"
+}
+
 # --env-file: Compose would otherwise read a .env from the current directory.
 compose() {
   JARVIS_REPO=$REPO ACCOUNT_RELEASE=${RELEASE:-/none} ACCOUNT_RELEASE_NAME=$(basename "${RELEASE:-none}") \
@@ -142,6 +164,7 @@ case "$CMD" in
   up)
     lock "$ID"
     if [ "$(status)" != ready ]; then
+      limits
       prepare
       # Waits for the health checks of backend and engine.
       if ! out=$(compose up -d --wait --wait-timeout 90 2>&1); then
@@ -169,8 +192,9 @@ case "$CMD" in
     for ID in $(accounts); do
       DATA=$ROOT/$ID
       case "$(status)" in stopped|absent) continue ;; esac
-      # Each its own run: one that fails must not leave the others down.
-      if out=$("$REPO/accounts/account.sh" down "$ID" 2>&1 && "$REPO/accounts/account.sh" up "$ID" 2>&1); then
+      # Each its own run: one that fails must not leave the others down. The limits
+      # first: a mistake there must not stop an account that runs.
+      if out=$( (limits) 2>&1 && "$REPO/accounts/account.sh" down "$ID" 2>&1 && "$REPO/accounts/account.sh" up "$ID" 2>&1); then
         echo "$ID ready"
       else
         echo "$ID $(tail -n 1 <<< "$out")"; failed=1
