@@ -49,7 +49,7 @@ npm package or a standalone binary first (download it to `~/.local/bin`), and
 only if there is none, tell the user which package is missing.
 
 From in here you can reach the other containers over HTTP by service name
-(`backend:3005`, `stt:9000`, the Playwright MCP server) — that is how the
+(`backend:3005`, the Playwright MCP server) — that is how the
 parts talk anyway.
 
 ## User context & memory
