@@ -17,7 +17,7 @@ services:
     environment:
       PORT: 3000
       # `backend` is this install's own: accounts' backends have another name.
-      # `none`: there are only accounts.
+      # `none`: there are only accounts (docs/accounts.md).
       DEFAULT_BACKEND: ${ROUTER_DEFAULT_BACKEND:-http://backend:3005}
       ROUTER_DATA: /home/node/router
       ROUTER_LAUNCHER_SOCKET: /run/launcher/launcher.sock

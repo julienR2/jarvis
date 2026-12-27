@@ -2,7 +2,9 @@
 
 One frontend, one speech service, and a small set of containers per person. The
 router (`router/`) sends each request to the right account's backend. The original
-install (Compose project `jarvis`) is the default account and is not managed here.
+install (Compose project `jarvis`) is the default: where the router sends what it
+cannot attribute. It is not managed here, and is optional ("Without the original
+install").
 
 ```
 browser → frontend → router ──┬─ jarvis-backend            the original install
@@ -30,7 +32,7 @@ Off by default: without the steps below there is no router and nothing here runs
 
    [Service]
    ExecStart=%h/.local/node/bin/node %h/workspace/jarvis/main/accounts/launcher.mjs
-   # Settings of account.sh, if any: Environment=TZ=Europe/Paris
+   # Settings of account.sh, if any: Environment=ACCOUNTS_SUBNETS=10.213
    Restart=on-failure
 
    [Install]
@@ -46,7 +48,7 @@ Off by default: without the steps below there is no router and nothing here runs
 
    ```bash
    COMPOSE_FILE=docker-compose.yml:docker-compose.override.yml:docker-compose.accounts.yml
-   ROUTER_MAX_ACCOUNTS=5                 # besides yours; 5 is the default
+   ROUTER_MAX_ACCOUNTS=5                 # the original install not counted; 5 is the default
    ROUTER_APPS_DOMAIN=apps.example.org   # optional: "Apps on a hostname per account"
    ```
 5. Fresh install: `docker compose up -d`. On a running one, step by step, without
@@ -66,9 +68,10 @@ then `docker rm -f` the router container. Accounts' data stays.
 
 ## Inviting someone
 
-Whoever is signed in to the original install is an admin. An API key is not enough,
-and other accounts are refused. In Settings, an admin creates an invitation and sends
-its link. The link:
+An admin is whoever is signed in to the original install, or to an account marked
+`admin`. Their own backend confirms the session; an API key or an app is not enough,
+and everyone else is refused. In Settings, an admin creates an invitation and sends its
+link. The link:
 
 - is shown once, and stored only as a hash;
 - creates one account, and is used up only once that account exists;
@@ -77,6 +80,14 @@ its link. The link:
 The same section lists the accounts and deletes them. Deleting stops the account's
 containers, frees its email and its place, and leaves its data in
 `ACCOUNTS_ROOT/<id>/`. Signing up again with the same email starts a new, empty account.
+An admin cannot delete their own, so there is always one left.
+
+To mark an account (the router reads the flag when it starts):
+
+```bash
+docker compose exec accounts-router node src/make-admin.ts sam@example.org
+docker compose restart accounts-router
+```
 
 Nobody can sign up with an email that has logged in to the original install through
 the router, or that opened this section. If the install has several users, or if you
@@ -86,6 +97,32 @@ owner's requests.
 
 `ROUTER_SIGNUP=1` lets anyone who reaches the login page sign up, without an
 invitation, up to the cap.
+
+## Without the original install
+
+`ROUTER_DEFAULT_BACKEND=none` in `.env`, then `docker compose up -d --no-deps
+accounts-router`: there are only accounts, and nothing is sent to the original backend.
+
+- **First start, no account yet.** The router prints a one-time code:
+  `docker compose logs accounts-router | grep setup`. The login page asks for it to
+  create the first account, which is an admin. Until then nobody signs up otherwise.
+  Each start prints a new code, until that account exists.
+- **On an install that has accounts**, mark one as admin first: otherwise nobody can
+  invite, and the router says so in its log.
+- The router answers a visitor itself: sign-up and setup status, the manifest, a 401 for
+  the rest. It also refuses an unknown email (ten tries per five minutes) and an unknown
+  credential.
+- `ROUTER_DEFAULT_EMAILS` and `ROUTER_DEFAULT_APPS_LABEL` no longer apply: the emails that
+  logged in to the original install can sign up, and its apps hostname is a 404.
+- `ROUTER_MAX_ACCOUNTS` counts everyone, the admin included.
+- The launcher's APK is not served: only the original install has one.
+
+The original data is not moved, nor its containers stopped: `docker compose up -d` still
+starts them. Its backend has to start once after each change of dependencies, which it
+installs for everyone, and `deploy` restarts it. In between it can be stopped
+(`docker compose stop backend engine playwright`).
+
+To go back, remove the line and run the same command.
 
 ## Apps on a hostname per account
 
@@ -117,14 +154,16 @@ The router faces the internet, so it has no access to Docker. It asks
 `accounts/launcher.mjs`, on the host, over a unix socket: `up`, `down`, `status` or
 `setup-code`, for one account id. The launcher runs `account.sh` and nothing else.
 
-Signing up starts a stack and sets it up. Later, a request for an account that is
+Signing up starts a stack and sets it up. From then on it runs, so that its routines do:
+Docker starts its containers again after a crash or a reboot, unless `account.sh down`
+(or deleting the account) stopped them. Later, a request for an account that is
 down waits while it starts, about 2 seconds. The router trusts a running account for
 30 seconds; if it goes down in that window, the router starts it again and retries a
 request that had not reached it (and any body-less GET). A write already partly sent
 fails once with "Jarvis is starting, try again in a moment".
 
 API keys, app links and webhook URLs do not name their account. The first time the
-router sees one, it asks the backends whose it is, the default install first, and
+router sees one, it asks the backends whose it is, the default install first if there is one, and
 keeps the answer as a hash in its data volume. It never starts a stopped account to
 ask: a webhook or key of a stopped account that the router has not seen before is
 not found.
@@ -191,11 +230,31 @@ on the Skills page is undone at the next start.
 | egress | 192 MB | 1 | 64 | |
 | gateway | 128 MB | 1 | 64 | |
 
+For one account, write `ACCOUNTS_ROOT/<id>/limits.env`, then `account.sh down <id>` and
+`up <id>`:
+
+```bash
+ACCOUNT_ENGINE_MEM=6g
+ACCOUNT_ENGINE_CPUS=6
+ACCOUNT_ENGINE_PIDS=2048
+ACCOUNT_ENGINE_SESSIONS=8
+ACCOUNT_BACKEND_MEM=768m
+```
+
+Those five and no other, each optional, over the defaults above. Memory is a whole number
+and `m` or `g`; a comment takes a line of its own. Anything else in the file and the
+account does not start; the error names the line. No container mounts the file, so an
+account cannot change its own.
+
 These are ceilings; an idle account uses about 300 MB. Other settings:
 `ACCOUNTS_ROOT` (default `~/.local/state/jarvis-accounts`), `ACCOUNTS_SUBNETS`
 (default `10.213`, one /24 per account: Docker's own pools are nearly used up on
 a busy host), `ACCOUNTS_NETWORK`, `ACCOUNTS_STT_URL` (a container on that network, or
-a public address), `TZ`.
+a public address).
+
+The time zone, which decides when routines run, is `TZ` in the checkout's `.env`, as for
+the main stack: `account.sh` reads that one line. Only without it does the `TZ` of its own
+environment count, then UTC. A change applies when an account restarts (`restart-all`).
 
 ## What an account can reach
 
@@ -360,8 +419,8 @@ connector, which host, never the value.
 
 ## Not done yet
 
-- Idle stop: a started account runs until `down` or a reboot. After either, only a
-  request wakes it, so its routines do not run while it is down.
+- Idle stop: a started account runs until `down`. After that only a request wakes it, and
+  its routines do not run while it is down.
 - An API key, app link or webhook the router has never seen, of an account that is
   stopped, is not found (above). A hook called while disabled can stay unknown for
   up to a minute after it is enabled.
