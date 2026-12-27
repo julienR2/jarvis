@@ -13,10 +13,8 @@ test('an id with an older version follows its class', () => {
   assert.equal(concreteModel('claude-haiku-4-5-20251001'), LATEST.haiku)
 })
 
-test('gateway, local and unknown ids pass through', () => {
+test('gateway and unknown ids pass through', () => {
   assert.equal(concreteModel('anthropic/claude-opus-5'), 'anthropic/claude-opus-5')
-  assert.equal(concreteModel('local:gemma'), 'local:gemma')
-  assert.equal(concreteModel('local:opus'), 'local:opus')
   assert.equal(modelClass('openai/gpt-x'), null)
 })
 

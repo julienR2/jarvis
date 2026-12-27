@@ -27,9 +27,9 @@ export async function appBridgeRoutes(app: FastifyInstance) {
     const conv = getDb().prepare('SELECT * FROM conversations WHERE id = ?').get(req.params.id) as ConvRow | undefined
     if (!conv) return reply.code(404).send({ error: 'Not found' })
     // The answer comes from the agent, on Claude or the gateway — and an app
-    // beside a private chat (private.ts) asks about what was said in it.
+    // beside an old private chat (private.ts) asks about what was said in it.
     if (isPrivateConversation(conv.id)) {
-      return reply.code(403).send({ error: 'jarvis.ask is not available beside a private (local-model) conversation' })
+      return reply.code(403).send({ error: 'jarvis.ask is not available beside a private conversation' })
     }
     const { prompt } = (req.body ?? {}) as { prompt?: unknown }
     if (typeof prompt !== 'string' || !prompt.trim()) return reply.code(400).send({ error: 'prompt is required' })

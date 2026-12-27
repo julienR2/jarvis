@@ -470,8 +470,7 @@ export function parentActivityPrompt(conv: ConvRow): string | null {
   if (!conv.parent_id) return null
   const db = getDb()
   const parent = getConv(conv.parent_id)
-  // Nor does a private chat's reach its threads' (they are made private with
-  // it, but one opened before the chat went private is not).
+  // Nor does a private chat's reach its threads'.
   if (!parent || isPrivateConversation(parent.id)) return null
   // The fork carried the chat up to the thread's opening; after that, the
   // thread knows the chat as of its own last turn.

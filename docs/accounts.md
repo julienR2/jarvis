@@ -215,7 +215,7 @@ It holds connectors' secrets as well: "Connector secrets" below.
 - **Does not**: programs that ignore the proxy, looking up a name in DNS directly,
   UDP, IPv6-only sites, plain `ssh` and mail over IMAP or SMTP (unless the program can
   use an HTTP proxy: it accepts any port).
-- **By design**: a connector or model server on the local network. Give it a public
+- **By design**: a connector on the local network. Give it a public
   address, or use it from the original install. A refusal is an HTTP 403, `Not a
   public address`.
 

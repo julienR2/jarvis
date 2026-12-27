@@ -7,7 +7,7 @@ import { getDb, uuid, normalizeEffort } from '../db.js'
 import { activeRuns, finishRun, getRun, runStatus, stopRunsFor } from '../runs.js'
 import { appAcceptsShares } from '../app-archive.js'
 import { ensureAppToken, rotateAppToken } from '../app-tokens.js'
-import { UPLOADS_DIR, attachmentFile, privatizeAttachments } from './uploads.js'
+import { UPLOADS_DIR } from './uploads.js'
 import {
   sendMessage,
   streamConversation,
@@ -34,7 +34,6 @@ import {
   subscribeConversation,
   emitGlobalEvent,
 } from '../sse.js'
-import { config } from '../config.js'
 import { DICTATION_ID_RE, dropDictation, finishDictation, transcribeFile } from '../stt.js'
 import { getConnectorValues } from '../connectors.js'
 import { topicContextFor } from '../topics.js'
@@ -44,19 +43,7 @@ import { chatOf, parentActivityPrompt, routineRunPrompt, setParent, threadActivi
 import { chatNotifyPrompt, forgetTurn, isNotifyMode, NOTIFY_MODES, stripNotifyMarkers, takeAsk, takeNotes } from '../notify.js'
 import type { ConvRow, MessageRow, EffortLevel, PendingQuestion } from '../types.js'
 import { userForApiKey } from '../api-keys.js'
-import {
-  ContextOverflowError,
-  fitToContext,
-  forgetLocalModels,
-  inlineAttachment,
-  isLocalModel,
-  localConfig,
-  localModelInfo,
-  runTurn,
-  tokenCounter,
-  type ChatMessage,
-} from '../local-llm.js'
-import { isPrivateConversation, localModelOf, privateSql } from '../private.js'
+import { privateSql } from '../private.js'
 
 export interface Attachment {
   id: string
@@ -258,9 +245,6 @@ const cancelledConversations = new Set<string>()
 
 export async function cancelConversation(conversationId: string): Promise<void> {
   cancelledConversations.add(conversationId)
-  // A local turn is an HTTP stream from this process, not an engine session:
-  // abort it, and anything queued behind it.
-  cancelLocalTurns(conversationId)
   // Soft interrupt: the engine stops the in-flight turn via the CLI control
   // protocol but keeps the session (and its warm context) alive.
   await interruptConversation(conversationId)
@@ -338,7 +322,7 @@ export function processMessage(
   conversationId: string,
   conv: ConvRow,
   userContent: string,
-  attachmentsIn: Attachment[],
+  attachments: Attachment[],
   options?: {
     skipUserMessage?: boolean
     userMessageOverride?: string
@@ -374,7 +358,6 @@ export function processMessage(
     resumeSession?: boolean
   },
 ): string | null {
-  let attachments = attachmentsIn
   // Writing in a conversation put away brings it back (and the chats above it).
   // A routine's run does not: archiving paused it, and one fired by hand
   // meanwhile leaves it where it is.
@@ -462,21 +445,8 @@ export function processMessage(
 
   // Resolved once: the same id is recorded on the messages and sent to the
   // engine, so what a bubble says ran is what did.
-  //
-  // A private conversation (one a local model has spoken in, see private.ts)
-  // that is sent a message naming no model — a routine, a share, the agent's
-  // relay — stays on its local model rather than taking the instance default.
-  const privateConv = isPrivateConversation(conversationId)
-  const model = resolveModel(options?.model ?? (privateConv ? localModelOf(conversationId) ?? undefined : undefined))
-  const local = isLocalModel(model)
-  // …and one that is explicitly sent to Claude or the gateway is refused: the
-  // CLI would be one Read away from everything said here, and the person chose
-  // this conversation because nothing in it leaves the machine.
-  const refused = privateConv && !local
-  const effort = local ? null : options?.effort ?? null
-  // The local model reads files inline, and they must not wait in the agent's
-  // workspace meanwhile: moved before the message records where they are.
-  if (local && attachments.length) attachments = privatizeAttachments(conversationId, attachments)
+  const model = resolveModel(options?.model)
+  const effort = options?.effort ?? null
 
   // Save user message (unless skipped, e.g. for crons)
   let userMsgId: string | null = null
@@ -511,7 +481,7 @@ export function processMessage(
   // input starts next time — nothing more: every message carries its own. A
   // routine's run never moves it, so a cron pinned to a cheap model doesn't
   // change what your next message runs on.
-  if (options?.model !== undefined && !options?.runId && !refused) {
+  if (options?.model !== undefined && !options?.runId) {
     getDb()
       .prepare('UPDATE conversations SET model = ?, effort = ?, updated_at = unixepoch() WHERE id = ?')
       .run(options.model, options.effort ?? 'default', conversationId)
@@ -526,33 +496,6 @@ export function processMessage(
   // Emit thinking status
   console.log(`[msg] emit thinking: true`)
   emitConversationEvent(conversationId, { type: 'thinking', thinking: true })
-
-  if (refused) {
-    emitConversationError(
-      conversationId,
-      `This conversation is private: a local model has answered in it, so it can only continue on a local model — ${model} would send it off this machine. Pick a local model, or start a new chat.`,
-    )
-    emitConversationEvent(conversationId, { type: 'thinking', thinking: false })
-    if (options?.runId) finishRun(options.runId, 'error', { error: 'Private conversation: not run on a non-local model' })
-    return userMsgId
-  }
-
-  // A local model isn't an agent either: the backend sends it the transcript
-  // directly and streams the answer back (see runLocalTurn). Nothing of the
-  // conversation reaches the engine.
-  if (local) {
-    queueLocalTurn(conversationId, conv, {
-      model,
-      userMsgId,
-      content: userContent,
-      attachments,
-      replyTo,
-      transcribed: !!options?.transcribed,
-      onDone: options?.onDone,
-      runId: options?.runId,
-    })
-    return userMsgId
-  }
 
   // A media model isn't an agent: the message is a prompt for a picture or a
   // clip, so it goes straight to the gateway's media endpoint instead of the
@@ -715,368 +658,6 @@ async function runMediaGeneration(
         .run(conversationId)
     } catch {
       /* conversation is gone; nothing left to update */
-    }
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Local turns — a conversation on the Local provider (local-llm.ts).
-//
-// No engine, no CLI, no agent: Jarvis's own transcript of the conversation goes
-// to the local server as OpenAI `messages`, and the answer streams back into the
-// same events and rows an agent turn produces — `delta` while it writes, one
-// assistant message with its `result` when done — so the chat, titles, unread
-// badges and pushes treat it like any other.
-//
-// One turn at a time per conversation, queued: the server itself usually runs
-// one request at a time, and a second message mid-answer has nothing to steer.
-// ─────────────────────────────────────────────────────────────────────────────
-
-interface LocalTurn {
-  model: string
-  /** The person's row for this turn; null when it wasn't saved (a routine's prompt). */
-  userMsgId: string | null
-  content: string
-  attachments: Attachment[]
-  replyTo?: ReplyTo
-  transcribed: boolean
-  onDone?: (text: string) => void
-  runId?: string
-}
-
-const localTurns = new Map<string, AbortController>()
-const localQueues = new Map<string, Promise<void>>()
-// Bumped by Stop: queued turns that were waiting when it was pressed don't run.
-const localStopGen = new Map<string, number>()
-
-function queueLocalTurn(conversationId: string, conv: ConvRow, turn: LocalTurn): void {
-  const gen = localStopGen.get(conversationId) ?? 0
-  const prev = localQueues.get(conversationId) ?? Promise.resolve()
-  const next = prev
-    .then(() => {
-      if ((localStopGen.get(conversationId) ?? 0) !== gen) {
-        if (turn.runId) finishRun(turn.runId, 'interrupted', { error: 'Cancelled' })
-        return
-      }
-      return runLocalTurn(conversationId, conv, turn)
-    })
-    .catch((err) => console.error('[local] turn failed outside its handler:', err))
-  localQueues.set(conversationId, next)
-  void next.finally(() => {
-    if (localQueues.get(conversationId) === next) localQueues.delete(conversationId)
-  })
-}
-
-function cancelLocalTurns(conversationId: string): void {
-  if (!localQueues.has(conversationId) && !localTurns.has(conversationId)) return
-  localStopGen.set(conversationId, (localStopGen.get(conversationId) ?? 0) + 1)
-  localTurns.get(conversationId)?.abort()
-}
-
-/** Whether a turn is in flight here: the engine's, or a local one. */
-async function turnRunning(conversationId: string): Promise<boolean> {
-  return localTurns.has(conversationId) || localQueues.has(conversationId) || (await isRunning(conversationId))
-}
-
-function localSystemPrompt(): string {
-  const today = new Date().toLocaleDateString('en-GB', {
-    weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: config.tz,
-  })
-  return [
-    "You are Jarvis, the user's personal assistant, running entirely on their own machine: nothing in this conversation leaves it.",
-    'You have no tools. You cannot browse, run code, send messages or open files — only read what is in this conversation, including files pasted in it between <file> tags.',
-    'Answer in the language the user writes in. Be direct and accurate; when the text you were given does not say, say so rather than guess.',
-    `Today is ${today}.`,
-  ].join('\n')
-}
-
-/** A person's turn as the local model reads it: the files, the passage replied to, then what they said. */
-function localUserText(content: string, attachments: Attachment[], replyTo?: ReplyTo, transcribed = false): string {
-  const parts: string[] = []
-  for (const a of attachments) parts.push(inlineAttachment(a, attachmentFile(a.path)))
-  if (replyTo?.text) {
-    parts.push(`Replying to this passage:\n${replyTo.text.split('\n').map((l) => `> ${l}`).join('\n')}`)
-  }
-  if (transcribed) parts.push('(Dictated with speech-to-text: expect misheard words.)')
-  if (content.trim()) parts.push(content)
-  return parts.join('\n\n')
-}
-
-/**
- * The conversation so far, as chat messages. Finished answers only — their
- * `result`, not the step log — and the person's messages with their files
- * inlined again: a chat export shared in the first message is what every later
- * question is about. Same-role neighbours are merged, since several chat
- * templates (Gemma's among them) refuse a conversation whose roles don't
- * alternate — and an errored turn leaves two user messages in a row.
- */
-function localHistory(conversationId: string, current: string | null): ChatMessage[] {
-  const rows = getDb()
-    .prepare(
-      `SELECT m.id, m.rowid AS seq, m.role, m.content, m.result, m.metadata FROM messages m
-        WHERE m.conversation_id = ? AND m.type IS NULL
-        ORDER BY m.created_at ASC, m.rowid ASC`,
-    )
-    .all(conversationId) as { id: string; seq: number; role: string; content: string; result: string | null; metadata: string | null }[]
-  const currentSeq = current ? rows.find((r) => r.id === current)?.seq ?? Infinity : Infinity
-  const out: ChatMessage[] = []
-  for (const r of rows) {
-    if (r.id === current) continue
-    let text = ''
-    if (r.role === 'user') {
-      // Sent after this turn's message (queued behind it): not history yet.
-      if (r.seq > currentSeq) continue
-      let meta: { attachments?: Attachment[]; reply_to?: ReplyTo } = {}
-      try {
-        meta = r.metadata ? JSON.parse(r.metadata) : {}
-      } catch { /* no metadata worth reading */ }
-      text = localUserText(r.content ?? '', meta.attachments ?? [], meta.reply_to)
-    } else if (r.role === 'assistant') {
-      text = (r.result ?? '').trim()
-    }
-    if (!text) continue
-    const role = r.role === 'user' ? 'user' : 'assistant'
-    const last = out[out.length - 1]
-    if (last?.role === role) last.content += `\n\n${text}`
-    else out.push({ role, content: text })
-  }
-  return out
-}
-
-/** "about 4 min" / "about 40 s" — a remaining-time estimate, deliberately rough. */
-function roughDuration(ms: number): string {
-  const s = Math.max(1, Math.round(ms / 1000))
-  if (s < 60) return `${Math.max(5, Math.round(s / 5) * 5)} s`
-  return `${Math.round(s / 60)} min`
-}
-
-const fmtTokens = (n: number) => n.toLocaleString('en-US')
-
-/** Below this a prompt is read in a few seconds and needs no status line. */
-const READING_STATUS_MIN_TOKENS = 1500
-
-async function runLocalTurn(conversationId: string, conv: ConvRow, turn: LocalTurn): Promise<void> {
-  const ctl = new AbortController()
-  localTurns.set(conversationId, ctl)
-  emitConversationEvent(conversationId, { type: 'thinking', thinking: true })
-  let text = ''
-  const notes: string[] = []
-  // The turn's assistant row. Created early only when the prompt is long
-  // enough for reading it to take a while: it carries the "Reading…" status,
-  // which the chat shows next to the loader (liveStatus), so minutes of prompt
-  // reading on a home server don't look like a hang. Its status line is
-  // replaced by the answer when it lands; the record keeps only real notes.
-  let rowId: string | null = null
-  const content = (lines: string[]) => lines.map((n) => `[note] ${n}`)
-  const emitRow = () => emitConversationEvent(conversationId, { type: 'message', message: getMessageRow(rowId!) })
-  const showStatus = (status: string) => {
-    // Once answer text streams, the status is over — and any row update now
-    // would make the client drop the live text it is typing out.
-    if (text || ctl.signal.aborted) return
-    const body = content([...notes, status]).join('\n\n')
-    if (!rowId) {
-      rowId = uuid()
-      getDb()
-        .prepare('INSERT INTO messages (id, conversation_id, role, content, metadata, model) VALUES (?, ?, ?, ?, ?, ?)')
-        .run(rowId, conversationId, 'assistant', body, turn.runId ? JSON.stringify({ run_id: turn.runId, isolated: false }) : null, turn.model)
-    } else {
-      getDb().prepare('UPDATE messages SET content = ? WHERE id = ?').run(body, rowId)
-    }
-    emitRow()
-  }
-  // The answer, written into the status row or as a new one. The prose is a
-  // `[chunk]` line, as an agent turn writes it: the chat draws an assistant row
-  // from its content's lines (the last chunk standing for `result`), and a row
-  // without any shows its raw content.
-  const writeAnswer = (result: string) => {
-    const body = [...content(notes), `[chunk] ${result}`].join('\n\n')
-    if (rowId) {
-      getDb().prepare('UPDATE messages SET content = ?, result = ? WHERE id = ?').run(body, result, rowId)
-    } else {
-      rowId = uuid()
-      getDb()
-        .prepare('INSERT INTO messages (id, conversation_id, role, content, result, metadata, model) VALUES (?, ?, ?, ?, ?, ?, ?)')
-        .run(rowId, conversationId, 'assistant', body, result, turn.runId ? JSON.stringify({ run_id: turn.runId, isolated: false }) : null, turn.model)
-    }
-    liveTurnText.delete(conversationId)
-    emitRow()
-  }
-  let ticker: ReturnType<typeof setInterval> | ReturnType<typeof setTimeout> | null = null
-
-  try {
-    if (!getDb().prepare('SELECT 1 FROM conversations WHERE id = ?').get(conversationId)) return
-    const cfg = localConfig()
-    if (!cfg) {
-      throw new Error('No local model server is configured any more (Settings → Connection → Local), and this conversation only runs on one.')
-    }
-
-    // Named before it is answered, and only then — see localTitle in titles.ts.
-    const titled = getDb().prepare('SELECT title FROM conversations WHERE id = ?').get(conversationId) as { title: string } | undefined
-    if (titled?.title === UNTITLED) {
-      const t = await generateTitle(conversationId, turn.model)
-      if (t) applyTitle(conversationId, t)
-    }
-
-    const info = await localModelInfo(cfg, turn.model)
-
-    let history = localHistory(conversationId, turn.userMsgId)
-    let current = localUserText(turn.content, turn.attachments, turn.replyTo, turn.transcribed)
-    // A question that never got an answer (its turn failed) is part of this one.
-    if (history[history.length - 1]?.role === 'user') {
-      current = `${history[history.length - 1].content}\n\n${current}`
-      history = history.slice(0, -1)
-    }
-
-    const budget = await fitToContext({
-      system: localSystemPrompt(),
-      history,
-      current,
-      contextWindow: info.contextWindow,
-      count: tokenCounter(cfg),
-    })
-    if (budget.dropped > 0) {
-      notes.push(
-        `Left out the ${budget.dropped} oldest message${budget.dropped > 1 ? 's' : ''}: the local model's ${Math.round(info.contextWindow / 1024)}k-token context can't hold the whole conversation.`,
-      )
-    }
-    console.log(
-      `[local] ${conversationId.slice(0, 8)}: ${turn.model}, ~${budget.promptTokens} prompt tokens of ${info.contextWindow}, ${budget.messages.length} messages${budget.dropped ? `, ${budget.dropped} dropped` : ''}`,
-    )
-
-    // "Reading…" while the server reads the prompt. With llama-server's
-    // progress events it is a percentage and an estimate of what is left;
-    // without them, the time spent so far, so a long wait still visibly moves.
-    // The plain status waits a few seconds first: a follow-up whose prompt the
-    // server still has cached is answering by then, and a "Reading 23,000
-    // tokens…" flashing up for it would be untrue.
-    const started = Date.now()
-    let progressed = false
-    let lastShown = 0
-    let sample: { at: number; done: number } | null = null
-    if (budget.promptTokens >= READING_STATUS_MIN_TOKENS) {
-      const plain = () => {
-        if (progressed) return
-        const elapsed = Date.now() - started
-        showStatus(
-          `Reading about ${fmtTokens(budget.promptTokens)} tokens…${elapsed >= 10_000 ? ` (${roughDuration(elapsed)} so far)` : ''}`,
-        )
-      }
-      ticker = setTimeout(() => {
-        plain()
-        ticker = setInterval(plain, 15_000)
-      }, 4000)
-    }
-
-    const result = await runTurn(cfg, {
-      model: turn.model,
-      messages: budget.messages,
-      maxTokens: budget.maxTokens,
-      signal: ctl.signal,
-      onProgress: (p) => {
-        const fresh = p.total - p.cached
-        const done = p.processed - p.cached
-        // Mostly cached (a follow-up question): nothing worth a status line.
-        if (fresh < READING_STATUS_MIN_TOKENS || done >= fresh) return
-        progressed = true
-        // From the recent rate, not the average: reading slows down as the
-        // context fills (measured: ~4 min left at 9%, seven in truth, with the
-        // average), so the latest stretch is the better guide to the rest.
-        const prev = sample
-        if (!prev || p.ms - prev.at >= 5000) sample = { at: p.ms, done }
-        if (Date.now() - lastShown < 3000) return
-        lastShown = Date.now()
-        const pct = Math.floor((done / fresh) * 100)
-        const rate = prev && done > prev.done && p.ms > prev.at ? (p.ms - prev.at) / (done - prev.done) : done > 0 && p.ms > 0 ? p.ms / done : null
-        const left = rate !== null ? (fresh - done) * rate : null
-        showStatus(
-          `Reading ${fmtTokens(fresh)} tokens — ${pct}%${left !== null ? `, about ${roughDuration(left)} left` : ''}` +
-            (p.cached > 50 ? ` (${fmtTokens(p.cached)} already read earlier)` : ''),
-        )
-      },
-      onDelta: (t) => {
-        if (ticker) {
-          clearTimeout(ticker)
-          clearInterval(ticker)
-          ticker = null
-        }
-        text += t
-        emitConversationEvent(conversationId, { type: 'delta', text: t })
-        liveTurnText.set(conversationId, (liveTurnText.get(conversationId) ?? '') + t)
-      },
-    })
-
-    // The context gauge, as for an agent turn: what the model just held.
-    const contextTokens = result.usage ? result.usage.prompt + result.usage.completion : budget.promptTokens
-    getDb()
-      .prepare('UPDATE conversations SET context_tokens = ?, context_window = ? WHERE id = ?')
-      .run(contextTokens, info.contextWindow, conversationId)
-    emitConversationEvent(conversationId, { type: 'usage', contextTokens, contextWindow: info.contextWindow })
-
-    let answer = result.text.trim()
-    if (result.finishReason === 'length') {
-      answer += '\n\n*(Cut off: the answer reached the length the local model is given.)*'
-    }
-    answer = answer.trim() || '(no response)'
-    writeAnswer(answer)
-    if (turn.runId) finishRun(turn.runId, 'done', { result: answer })
-    turn.onDone?.(answer)
-
-    // Pushed in Always and Auto: a local answer takes minutes on a home
-    // server, which is exactly when you have put the phone down — and a local
-    // model has no notify tool to ask with. The push itself says nothing of
-    // what was written (push.ts).
-    if ((conv.notify === 'subscribe' || conv.notify === 'auto') && !turn.runId) {
-      pushForConversation(conversationId, conv.title, '').catch((err) => console.error('[push] local turn:', err))
-    }
-    emitGlobalEvent({ type: 'new_message', conversation_id: conversationId })
-  } catch (err: any) {
-    const aborted = ctl.signal.aborted
-    // The server refused the window it was told about: it may have been
-    // restarted with another one. Ask it again next turn.
-    if (err instanceof ContextOverflowError) forgetLocalModels()
-    try {
-      if (aborted) {
-        // Stopped: keep what was written, marked as such.
-        cancelledConversations.delete(conversationId)
-        if (text.trim()) {
-          notes.push('Stopped.')
-          writeAnswer(text.trim())
-        } else if (rowId) {
-          writeAnswer('*(Stopped before the answer started.)*')
-        }
-        if (turn.runId) finishRun(turn.runId, 'interrupted', { error: 'Cancelled' })
-      } else {
-        const message = err instanceof ContextOverflowError ? err.message : `The local model failed: ${err?.message ?? err}`
-        if (text.trim()) {
-          notes.push('The answer was cut off by an error.')
-          writeAnswer(text.trim())
-          emitConversationError(conversationId, message)
-        } else if (rowId) {
-          // The status row becomes the error: no empty "Reading…" left behind.
-          getDb().prepare(`UPDATE messages SET type = 'error', content = ?, result = NULL WHERE id = ?`).run(message, rowId)
-          emitRow()
-        } else {
-          emitConversationError(conversationId, message)
-        }
-        if (turn.runId) finishRun(turn.runId, 'error', { error: message })
-        emitGlobalEvent({ type: 'new_message', conversation_id: conversationId })
-      }
-    } catch (reportErr) {
-      // The conversation was deleted mid-turn: nothing left to write into.
-      console.error('[local] could not report the turn:', reportErr)
-    }
-  } finally {
-    if (ticker) {
-      clearTimeout(ticker)
-      clearInterval(ticker)
-    }
-    if (localTurns.get(conversationId) === ctl) localTurns.delete(conversationId)
-    liveTurnText.delete(conversationId)
-    try {
-      emitConversationEvent(conversationId, { type: 'thinking', thinking: false })
-      getDb().prepare('UPDATE conversations SET updated_at = unixepoch() WHERE id = ?').run(conversationId)
-    } catch {
-      /* conversation is gone */
     }
   }
 }
@@ -2021,13 +1602,8 @@ export async function conversationRoutes(app: FastifyInstance) {
       // Titled from its first exchange, like a new chat.
       title = UNTITLED
     }
-    let { model, effort } = messageModel(parent, body.model, body.effort)
-    // A thread of a private chat is private too: it runs on the chat's local
-    // model whatever the composer had selected, and forks no engine session —
-    // the chat's old Claude one, if it had any, predates what made it private.
-    const privateParent = isPrivateConversation(parent.id)
-    if (privateParent && !isLocalModel(model)) model = localModelOf(parent.id) ?? undefined
-    const forked = !privateParent && parent.claude_session_id ? await forkEngineSession(parent.claude_session_id) : null
+    const { model, effort } = messageModel(parent, body.model, body.effort)
+    const forked = parent.claude_session_id ? await forkEngineSession(parent.claude_session_id) : null
     const id = uuid()
     getDb()
       .prepare(
@@ -2354,7 +1930,7 @@ export async function conversationRoutes(app: FastifyInstance) {
       // own engine session knows nothing about, so isRunning() answers `false`
       // for it. Without the second clause a refresh mid-cron dropped the
       // spinner and the Stop button while the run carried on invisibly.
-      const running = (await turnRunning(id)) || activeRuns(id).length > 0
+      const running = (await isRunning(id)) || activeRuns(id).length > 0
       if (!sawThinking) {
         reply.raw.write(
           `data: ${JSON.stringify({ type: 'thinking', thinking: running })}\n\n`,
@@ -2386,7 +1962,7 @@ export async function conversationRoutes(app: FastifyInstance) {
         // So when a turn is running, park the mark just below the row being
         // written: earlier turns the user did watch stay read, and the in-flight
         // one surfaces as unread once it lands.
-        turnRunning(id).then((running) => {
+        isRunning(id).then((running) => {
           // Marked unread and not read since: leaving is not reading. Checked
           // once isRunning answers, so a mark landing meanwhile counts.
           if (heldUnread.has(id)) return
@@ -2441,8 +2017,8 @@ export async function conversationRoutes(app: FastifyInstance) {
 
   // Called by the chat when it opens and when the person starts typing, so the
   // agent's process is up before the message arrives. Same model resolution as
-  // a message; nothing for a conversation the engine would never run (private,
-  // local or media models).
+  // a message; nothing for a conversation the engine would never run (media
+  // models).
   app.post<{ Params: { id: string }; Body: { model?: string; effort?: string } }>(
     '/:id/warm',
     auth,
@@ -2452,10 +2028,8 @@ export async function conversationRoutes(app: FastifyInstance) {
         .prepare('SELECT * FROM conversations WHERE id = ?')
         .get(id) as ConvRow | undefined
       if (!conv) return reply.code(404).send({ error: 'Not found' })
-      if (isPrivateConversation(id)) return { state: 'skipped' }
       const picked = messageModel(conv, req.body?.model, req.body?.effort)
       const model = resolveModel(picked.model)
-      if (isLocalModel(model)) return { state: 'skipped' }
       try {
         if ((await modelKind(model)) !== 'text') return { state: 'skipped' }
         const state = await warmSession({
@@ -2560,7 +2134,7 @@ export async function conversationRoutes(app: FastifyInstance) {
 
   // Throws on failure so callers can either send an HTTP error (transcribe-only)
   // or surface it into the conversation (background transcribe + send).
-  // The local model first: it is the fast one. ElevenLabs, when connected,
+  // The bundled speech service first: it is the fast one. ElevenLabs, when connected,
   // stands in if it fails.
   async function transcribeAudioBuffer(buffer: Buffer): Promise<string> {
     const audioBlob = new Blob([new Uint8Array(buffer)], { type: 'audio/webm' })

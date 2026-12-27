@@ -73,7 +73,7 @@ demand.
 
 It makes one call with no tools. The call gets the memory with a ref on each bullet
 line (`L12`) and what the person and Jarvis said in the dossier since the last
-tidy-up. Routine runs and private threads are left out. It answers with operations,
+tidy-up. Routine runs are left out, and so are old private threads (`backend/src/private.ts`). It answers with operations,
 never a rewritten file:
 
 | Op | Does |

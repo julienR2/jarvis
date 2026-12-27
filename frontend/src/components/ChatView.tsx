@@ -201,12 +201,12 @@ export default function ChatView({
   // warm for a live session and skips it at its cap, so this is cheap to over-call.
   const lastWarm = useRef<{ id: string; at: number } | null>(null)
   const warm = useCallback(() => {
-    if (!conversationId || conv?.is_private) return
+    if (!conversationId) return
     const last = lastWarm.current
     if (last && last.id === conversationId && Date.now() - last.at < 5 * 60_000) return
     lastWarm.current = { id: conversationId, at: Date.now() }
     api.warmConversation(conversationId, model, effort).catch(() => {})
-  }, [conversationId, conv?.is_private, model, effort])
+  }, [conversationId, model, effort])
   const hasHistory = loaded && messages.length > 0
   useEffect(() => {
     if (hasHistory) warm()
@@ -1622,7 +1622,6 @@ export default function ChatView({
             effort={effort}
             onModelChange={handleModelChange}
             onEffortChange={handleEffortChange}
-            localOnly={!!conv?.is_private}
             // An empty chat can still become a routine: this one, fed on a
             // schedule or by a webhook.
             onCreateRoutine={conv && !routine && messages.length === 0 && loaded

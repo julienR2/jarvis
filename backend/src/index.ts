@@ -106,7 +106,7 @@ await app.register(fastifyStatic, {
   // link into the backend's data is a 404, not a download (see safe-path.ts).
   allowedPath: (pathname) => !!resolveInside(UPLOADS_DIR, join(UPLOADS_DIR, pathname)),
 })
-// A private conversation's files (see private.ts), outside the agent's reach.
+// Old private conversations' files (see private.ts), outside the agent's reach.
 // Same access rules as the files above — the hook below covers both prefixes.
 await app.register(fastifyStatic, {
   root: PRIVATE_UPLOADS_DIR,

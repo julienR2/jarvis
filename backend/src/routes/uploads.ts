@@ -1,20 +1,18 @@
 import type { FastifyInstance } from 'fastify'
 import type { MultipartFile } from '@fastify/multipart'
 import { randomUUID } from 'crypto'
-import { mkdirSync, createWriteStream, renameSync, cpSync, rmSync, statSync } from 'fs'
-import { join, extname, dirname, basename, sep } from 'path'
+import { mkdirSync, createWriteStream, statSync } from 'fs'
+import { join, extname, dirname } from 'path'
 import { pipeline } from 'stream/promises'
 import { config } from '../config.js'
-import { isPrivateConversation } from '../private.js'
 import { resolveInside } from '../safe-path.js'
 
 const UPLOADS_DIR = join(config.workspaceDir, 'uploads')
 
 /**
- * Where a private conversation's files live (see private.ts): beside the
+ * Where the files of old private conversations are (private.ts): beside the
  * database in `agent/data/`, which the engine container sees as an empty tmpfs.
- * In `uploads/` the agent could read them from any other chat with a shell
- * command, and the content would go to Anthropic with the next turn.
+ * Nothing is added there; the person still opens them from the chat.
  */
 const PRIVATE_UPLOADS_DIR = join(dirname(config.dbPath), 'private-uploads')
 const PRIVATE_URL_PREFIX = '/api/uploads/private/'
@@ -29,56 +27,10 @@ const CONV_ID_RE =
 try { mkdirSync(UPLOADS_DIR, { recursive: true }) } catch { /* may fail outside Docker */ }
 try { mkdirSync(PRIVATE_UPLOADS_DIR, { recursive: true, mode: 0o700 }) } catch { /* as above */ }
 
-interface StoredFile {
-  filename: string
-  url: string
-  path: string
-}
-
-/** The real path of `path` if it is a file inside `root`, links resolved. */
-function fileInside(root: string, path: unknown): string | null {
-  const real = typeof path === 'string' ? resolveInside(root, path) : null
+/** An attachment as the agent may give one: a file of its workspace, links resolved, and nothing else this backend sees. */
+export function workspaceFile(path: unknown): string | null {
+  const real = typeof path === 'string' ? resolveInside(config.workspaceDir, path) : null
   return real && statSync(real).isFile() ? real : null
-}
-
-/** An attachment as the agent may give one: a file of its workspace, and nothing else this backend sees. */
-export const workspaceFile = (path: unknown): string | null => fileInside(config.workspaceDir, path)
-
-/**
- * Where a message's attachment really is: in the workspace, or in private storage
- * if its path says so, which the agent's cannot (routes/internal.ts). Null for
- * anything else, or once it is gone. Asked at each read: what is at a path of the
- * workspace can change after the message.
- */
-export const attachmentFile = (path: string): string | null =>
-  workspaceFile(path) ?? (path?.startsWith(PRIVATE_UPLOADS_DIR + sep) ? fileInside(PRIVATE_UPLOADS_DIR, path) : null)
-
-/**
- * Move a private conversation's attachments out of the agent's workspace.
- *
- * Files are uploaded before the message that carries them is sent, and a new
- * chat only becomes private with its first local message — so the upload may
- * have landed in `uploads/`. The local turn calls this before it writes the
- * message, and the metadata stores the new place. Anything not under
- * `uploads/` (already private, or not ours) is left as it is.
- */
-export function privatizeAttachments<T extends StoredFile>(conversationId: string, attachments: T[]): T[] {
-  return attachments.map((a) => {
-    const from = fileInside(UPLOADS_DIR, a.path)
-    if (!from) return a
-    const dir = join(PRIVATE_UPLOADS_DIR, conversationId)
-    mkdirSync(dir, { recursive: true, mode: 0o700 })
-    const name = basename(from)
-    const to = join(dir, name)
-    try {
-      renameSync(from, to)
-    } catch {
-      cpSync(from, to)
-      rmSync(from, { force: true })
-    }
-    const rel = `${conversationId}/${name}`
-    return { ...a, filename: rel, url: `${PRIVATE_URL_PREFIX}${rel}`, path: to }
-  })
 }
 
 export function uploadRoutes(app: FastifyInstance, _opts: unknown, done: () => void): void {
@@ -103,12 +55,9 @@ export function uploadRoutes(app: FastifyInstance, _opts: unknown, done: () => v
     // Relative to the root — this is the identity used in the url and stored
     // on the message, so it must carry the subdirectory when there is one.
     const relName = subdir ? `${subdir}/${id}${ext}` : `${id}${ext}`
-    // Straight to private storage when the conversation already is private.
-    const priv = !!subdir && isPrivateConversation(subdir)
-    const root = priv ? PRIVATE_UPLOADS_DIR : UPLOADS_DIR
-    const filePath = join(root, relName)
+    const filePath = join(UPLOADS_DIR, relName)
 
-    if (subdir) mkdirSync(join(root, subdir), { recursive: true })
+    if (subdir) mkdirSync(join(UPLOADS_DIR, subdir), { recursive: true })
 
     await pipeline(file.file, createWriteStream(filePath))
 
@@ -126,7 +75,7 @@ export function uploadRoutes(app: FastifyInstance, _opts: unknown, done: () => v
       originalName: file.filename,
       mimetype: file.mimetype,
       size: file.file.bytesRead,
-      url: priv ? `${PRIVATE_URL_PREFIX}${relName}` : `/api/uploads/files/${relName}`,
+      url: `/api/uploads/files/${relName}`,
       // Path accessible by Claude inside the container
       path: filePath,
     }

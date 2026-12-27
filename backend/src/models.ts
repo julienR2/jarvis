@@ -8,7 +8,6 @@
 // usually along with a bump of the engine's Agent SDK. Nothing else in the
 // backend should hardcode a model id.
 import { readFileSync } from 'fs'
-import { isLocalModel } from './local-llm.js'
 
 /**
  * The newest Claude model of each class.
@@ -38,7 +37,7 @@ export function modelClass(id?: string | null): ModelClass | null {
 
 /**
  * The id a turn actually runs on: a Claude class becomes its newest model.
- * Gateway, local and unknown ids pass through untouched.
+ * Gateway and unknown ids pass through untouched.
  */
 export function concreteModel(id: string): string {
   const cls = modelClass(id)
@@ -142,15 +141,11 @@ export function defaultModelFor(provider: Provider): string {
  * Where a model id is served, by its shape — the one rule every router shares
  * (the engine's providerEnv, the picker, the defaults check):
  *
- *   local:<id>     the Local provider, called directly (local-llm.ts)
  *   vendor/model   the gateway
  *   anything else  Anthropic
- *
- * `local:` is tested first: a local server may name a model with a slash in it
- * (`hf.co/org/model`), and that must never read as a gateway id.
  */
 export function isGatewayModel(id?: string | null): boolean {
-  return !!id && !isLocalModel(id) && id.includes('/')
+  return !!id && id.includes('/')
 }
 
 /** The default for this instance, given its providers and the owner's choice. */

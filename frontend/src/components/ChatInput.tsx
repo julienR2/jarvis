@@ -72,8 +72,6 @@ interface Props {
   model?: string
   effort?: Effort
   onModelChange?: (model: string) => void
-  /** A private conversation: the picker offers local models only. */
-  localOnly?: boolean
   onEffortChange?: (effort: Effort) => void
   /**
    * Offer to make this a routine instead of a message (RoutineStrip): the
@@ -85,7 +83,7 @@ interface Props {
   routineKind?: 'cron' | 'webhook' | null
 }
 
-export default function ChatInput({ onSend, onSendNow, transcribing: transcribingElsewhere, onSendAudio, onCancel, isProcessing, conversationId, onTyping, draftKey, autoFocus, focusKey, placeholder, question, reviewInChat, compact, initialText, initialFiles, onInitialFilesConsumed, quote, onClearQuote, model, effort = 'default', onModelChange, onEffortChange, localOnly, onCreateRoutine, routineKind }: Props) {
+export default function ChatInput({ onSend, onSendNow, transcribing: transcribingElsewhere, onSendAudio, onCancel, isProcessing, conversationId, onTyping, draftKey, autoFocus, focusKey, placeholder, question, reviewInChat, compact, initialText, initialFiles, onInitialFilesConsumed, quote, onClearQuote, model, effort = 'default', onModelChange, onEffortChange, onCreateRoutine, routineKind }: Props) {
   const [ownKey] = useState(() => `tmp:${Math.random().toString(36).slice(2)}`)
   const key = draftKey ?? conversationId ?? ownKey
   const keyRef = useRef(key)
@@ -543,7 +541,7 @@ export default function ChatInput({ onSend, onSendNow, transcribing: transcribin
               {/* Not while answering: an answer continues the turn that asked,
                   on whatever it runs on — it is not a new message. */}
               {model && !question && onModelChange && onEffortChange && (
-                <ModelSelector model={model} effort={effort} onModelChange={onModelChange} onEffortChange={onEffortChange} localOnly={localOnly} subtle />
+                <ModelSelector model={model} effort={effort} onModelChange={onModelChange} onEffortChange={onEffortChange} subtle />
               )}
             </div>
 

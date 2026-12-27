@@ -147,9 +147,6 @@ overhead is mostly a per-spawn cost, plus context-window headroom.
 All of #1–#3 combined on the Anthropic route measured **22,749** (from 30,727 in
 the same run): −26%. On the gateway: **29,456** (from 60,994): −52%.
 
-The local provider (Part 2 of this branch) sidesteps all of this for private
-analysis: it sends no agent prompt at all, only the conversation itself.
-
 ## Reproducing
 
 Run `count_tokens` with the instance's OAuth token (it takes

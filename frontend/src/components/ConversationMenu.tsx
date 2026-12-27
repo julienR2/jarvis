@@ -59,7 +59,7 @@ const ConversationMenu = forwardRef<ConversationMenuHandle, Props>(
   }, ref) {
     const [open, setOpen] = useState(false)
     const btnRef = useRef<HTMLButtonElement>(null)
-    // A dossier is a top-level chat's; a private one can't be (its memory is a file the agent reads).
+    // A dossier is a top-level chat's; an old private one can't be (its memory is a file the agent reads).
     const dossierState = useChatStore((s) => {
       const c = conversationId ? s.conversations[conversationId] : undefined
       if (!c || c.parent_id || c.is_private) return null

@@ -1,8 +1,7 @@
 import { invokeAndWait } from './engine.js'
 import { getDb } from './db.js'
 import { emitConversationEvent } from './sse.js'
-import { completeOnce, isLocalModel, localConfig } from './local-llm.js'
-import { isPrivateConversation, localModelOf } from './private.js'
+import { isPrivateConversation } from './private.js'
 
 // Ask Claude for a short title for the conversation: a one-shot call with a
 // fresh session, given the last exchanges from the database in its prompt.
@@ -85,11 +84,8 @@ export async function generateTitle(
   conversationId: string,
   model?: string | null,
 ): Promise<string | null> {
-  // A private conversation is titled by its own local model, or not by a model
-  // at all: the engine would send the transcript to Anthropic or the gateway.
-  if (isLocalModel(model) || isPrivateConversation(conversationId)) {
-    return localTitle(conversationId, isLocalModel(model) ? (model as string) : localModelOf(conversationId))
-  }
+  // The prompt is the chat's transcript: a private one's goes to no model.
+  if (isPrivateConversation(conversationId)) return null
   try {
     const lines = transcript(conversationId)
     if (!lines) return null
@@ -125,57 +121,6 @@ function acceptTitle(conversationId: string, raw: string): string | null {
 }
 
 /**
- * Title a private conversation on the local model — once, from its first
- * message, before that message is answered.
- *
- * Before, because a home server usually runs one request at a time and keeps
- * one prompt in its cache: a title asked for after the answer would evict that
- * prompt, and the next question would re-read the whole conversation — minutes,
- * for a long chat export. Once, for the same reason: a local chat is never
- * re-asked for a title. And short: the first message's opening lines and the
- * names of its files, a hundred-odd tokens the server reads in a second or two.
- *
- * When the model has nothing usable (a bare greeting, an error, no server),
- * the first words stand in — never another provider.
- */
-async function localTitle(conversationId: string, model: string | null): Promise<string | null> {
-  const first = getDb()
-    .prepare(
-      `SELECT content, metadata FROM messages WHERE conversation_id = ? AND role = 'user' AND type IS NULL
-        ORDER BY created_at ASC, rowid ASC LIMIT 1`,
-    )
-    .get(conversationId) as { content: string; metadata: string | null } | undefined
-  if (!first) return null
-  let files: string[] = []
-  try {
-    files = (JSON.parse(first.metadata ?? '{}').attachments ?? []).map((a: { originalName?: string }) => a.originalName).filter(Boolean)
-  } catch { /* no attachments */ }
-  const text = first.content.replace(/\s+/g, ' ').trim().slice(0, 300)
-  const subject = [text, files.length ? `(files: ${files.join(', ')})` : ''].filter(Boolean).join(' ')
-  if (!subject) return null
-  const cfg = localConfig()
-  if (cfg && model) {
-    try {
-      const raw = await completeOnce(cfg, model, [
-        { role: 'user', content: `<transcript>\nUser: ${subject}\n</transcript>\n\n${instructions(isThread(conversationId))}` },
-      ], 24)
-      const title = acceptTitle(conversationId, raw)
-      if (title) return title
-    } catch (err) {
-      console.error(`[title] ${conversationId.slice(0, 8)}: local model failed, using the first words`, err)
-    }
-  }
-  return firstWordsTitle(text || files.join(' '))
-}
-
-/** The first few words of a text, behind a lock: what a private chat is about, without a model. */
-export function firstWordsTitle(text: string): string | null {
-  const words = text.replace(/\s+/g, ' ').trim().split(' ').filter(Boolean).slice(0, 4)
-  if (words.length === 0) return null
-  return `🔒 ${words.join(' ')}`.slice(0, 60)
-}
-
-/**
  * A media chat has no Claude session to ask, and its first prompt is the whole
  * subject: the first few words of it, behind the palette.
  */
@@ -190,11 +135,11 @@ export function mediaTitle(prompt: string): string | null {
  * sent and what it has said so far. Otherwise it is titled only when its turn
  * ends — and a run parked on a draft to review, or watched from the start,
  * sits under its chat as "New conversation" all that time. Leaves a title
- * already given alone; a private thread is left to its own titling.
+ * already given alone; a private one is not read (private.ts).
  */
 export async function titleRunThread(conversationId: string): Promise<void> {
   const conv = getDb().prepare('SELECT title, model FROM conversations WHERE id = ?').get(conversationId) as { title: string; model: string | null } | undefined
-  if (!conv || conv.title !== PLACEHOLDER || isPrivateConversation(conversationId) || isLocalModel(conv.model)) return
+  if (!conv || conv.title !== PLACEHOLDER || isPrivateConversation(conversationId)) return
   const trigger = getDb()
     .prepare(
       `SELECT t.prompt FROM run_triggers t JOIN runs r ON r.id = t.run_id

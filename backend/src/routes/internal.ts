@@ -246,8 +246,7 @@ export async function internalRoutes(app: FastifyInstance) {
     const conv = getDb()
       .prepare('SELECT id, title, section_id, app_path, parent_id, archived_at, created_at, updated_at FROM conversations WHERE id = ?')
       .get(req.params.id) as Pick<ConvRow, 'id' | 'title' | 'section_id' | 'app_path' | 'parent_id' | 'archived_at' | 'created_at' | 'updated_at'> | undefined
-    // Private conversations (a local model's, see private.ts) don't exist for
-    // the agent: anything it reads goes to Anthropic or the gateway next turn.
+    // Private conversations (private.ts) don't exist for the agent: anything it reads goes to Anthropic or the gateway next turn.
     if (!conv || isPrivateConversation(conv.id)) return reply.code(404).send({ error: 'Conversation not found' })
     const section = conv.section_id ? getSection(conv.section_id) : undefined
     // The routine that runs in it, if any.

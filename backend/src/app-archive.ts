@@ -3,7 +3,7 @@ import { dirname, extname, join } from 'path'
 import { config } from './config.js'
 import { resolveInside } from './safe-path.js'
 
-// A private conversation's uploads (routes/uploads.ts), and where they are
+// Old private conversations' uploads (routes/uploads.ts), and where they are
 // archived: beside the database, never in the agent's workspace.
 const DATA_DIR = dirname(config.dbPath)
 
