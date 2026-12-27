@@ -9,11 +9,9 @@ import { readFileSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
 process.env.CONNECTOR_SECRETS = 'swap'
-process.env.AGENT_SANDBOX = '1' // stays without effect here
 const { connectorApp, agent } = await import('./__fixtures__/connector-app.js')
 const { createConnector, deleteConnector, getConnector, proxyTarget, updateConnector } = await import('./connectors.js')
 const { makePlaceholder, syncSwapSecrets } = await import('./connector-swap.js')
-const { sandboxVars } = await import('./agent-sandbox.js')
 const { config } = await import('./config.js')
 const { getDb, uuid } = await import('./db.js')
 const { SECRETS_PATH } = await import('./secrets.js')
@@ -243,10 +241,6 @@ test('the person\'s own routes need a session, and say what Jarvis reads', async
   const one = (await app.inject({ url: `/api/connectors/${c.id}`, headers: person })).json()
   assert.deepEqual(one.swap, { readable: ['PASSWORD'], pending: [], hosts: ['svc.example.com'], proposal: null })
   assert.deepEqual((await app.inject({ url: '/api/connectors', headers: person })).json().find((x: any) => x.id === c.id).swap, one.swap)
-})
-
-test('nothing goes to the engine for its sandbox', () => {
-  assert.equal(sandboxVars(), undefined)
 })
 
 test('placeholders: the shape of the value and nothing else of it', () => {

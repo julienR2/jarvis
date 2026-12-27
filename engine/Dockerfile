@@ -2,12 +2,11 @@ FROM node:25-slim
 
 RUN apt-get update && apt-get install -y curl git python3 make g++ && rm -rf /var/lib/apt/lists/*
 
-# The agent's sandbox (AGENT_SANDBOX=1): bubblewrap and socat are what Claude
-# Code's sandbox runs on. And what tasks reach for most, preinstalled, since a
-# sandboxed command can't apt-get: pip for Python packages (installed --user),
-# ffmpeg for audio and video.
+# What tasks reach for most, preinstalled, since the agent can't apt-get: pip for
+# Python packages (installed --user), ffmpeg for audio and video. socat carries git
+# over ssh through an account's proxy (GIT_SSH_COMMAND in accounts/compose.yml).
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      bubblewrap socat python3-pip python3-venv ffmpeg \
+      socat python3-pip python3-venv ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 
 # The rest of what documents and pictures usually ask for. The agent has no

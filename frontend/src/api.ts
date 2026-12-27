@@ -1159,7 +1159,7 @@ export interface ConnectorInfo {
   proxy?: ConnectorProxy
   /** Secret values are withheld from Jarvis; it calls the service through the proxy. */
   hideValues?: boolean
-  /** Where its secrets may be sent; in the agent's sandbox they are masked toward these. */
+  /** Where its secrets may be sent. */
   hosts?: string[]
   /** Only where Jarvis holds placeholders for the secrets (CONNECTOR_SECRETS=swap). */
   swap?: {

@@ -1,11 +1,7 @@
 #!/usr/bin/env python3
 """Push to GitHub through its REST API instead of `git`.
 
-Why: in the agent's sandbox $GITHUB_TOKEN holds a placeholder that the
-sandbox's proxy swaps for the real token only in an `Authorization` header to
-GitHub's hosts. `git` sends the token base64-encoded in Basic auth, where the
-proxy can't see it, so `git push` fails. The API takes the token as a Bearer
-header, so everything below works — and works the same outside the sandbox.
+One commit from a plain folder: no clone, no git identity, no remote to set up.
 
   gh_push.py fetch  OWNER/REPO DIR [--ref BRANCH]
       Download the repo (tarball) into DIR, to read or edit it.
@@ -94,8 +90,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 def tarball(repo, ref) -> bytes:
     """The API answers with a redirect to a signed codeload.github.com URL.
     Follow it WITHOUT the Authorization header: the URL carries its own token,
-    and in the sandbox the header holds a placeholder that is only filled in
-    for api.github.com — codeload would see the placeholder and refuse."""
+    and ours is for api.github.com only."""
     req = urllib.request.Request(
         f"{API}/repos/{repo}/tarball/{ref}",
         headers={"Authorization": f"Bearer {token()}", "X-GitHub-Api-Version": "2022-11-28"},

@@ -12,7 +12,6 @@ import type { EffortLevel } from './types.js'
 import { config } from './config.js'
 import { concreteModel, defaultSubagentModel, GATEWAY_DEFAULT_MODEL, LATEST } from './models.js'
 import { MODEL_GATEWAY } from './secrets.js'
-import { sandboxVars } from './agent-sandbox.js'
 
 // The engine authenticates every request against the shared internal secret
 // (it runs arbitrary Claude prompts, so it must reject unknown callers).
@@ -86,10 +85,6 @@ function sessionBody<T extends Omit<SendMessageOptions, 'prompt'>>(opts: T) {
       CLAUDE_CODE_SUBAGENT_MODEL: defaultSubagentModel(opts.model),
       ...opts.envVars,
     },
-    // With the agent's sandbox on: the connector secrets it may use without
-    // seeing them, each with the hosts it may go to (agent-sandbox.ts). Fixed
-    // when the engine spawns the CLI, so a warmed session gets them too.
-    sandboxVars: sandboxVars(),
   }
 }
 

@@ -14,7 +14,6 @@ import {
   type SessionEvent,
 } from './sessions.js'
 import { listCommands } from './commands.js'
-import type { MaskedVar } from './agent-sandbox.js'
 
 const PORT = parseInt(process.env.PORT || '3010')
 
@@ -45,11 +44,10 @@ app.post<{
     model?: string
     effort?: string
     envVars?: Record<string, string>
-    sandboxVars?: MaskedVar[]
     oneShot?: boolean
   }
 }>('/message', async (req, reply) => {
-  const { prompt, sessionId, conversationId, model, effort, envVars, sandboxVars, oneShot } =
+  const { prompt, sessionId, conversationId, model, effort, envVars, oneShot } =
     req.body || ({} as any)
 
   if (!prompt || !conversationId) {
@@ -69,7 +67,6 @@ app.post<{
     model,
     effort,
     envVars,
-    sandboxVars,
     oneShot,
   })
   const queued = sendUserMessage(sess, prompt)
@@ -85,14 +82,13 @@ app.post<{
     model?: string
     effort?: string
     envVars?: Record<string, string>
-    sandboxVars?: MaskedVar[]
   }
 }>('/warm', async (req, reply) => {
-  const { sessionId, conversationId, model, effort, envVars, sandboxVars } = req.body || ({} as any)
+  const { sessionId, conversationId, model, effort, envVars } = req.body || ({} as any)
   if (!conversationId) return reply.code(400).send({ error: 'conversationId is required' })
   // Same guard as /message: a local model's conversation never reaches the CLI.
   if (isLocalModel(model)) return reply.code(400).send({ error: 'Local models are not run by the engine' })
-  const state = warmSession({ conversationId, resumeSessionId: sessionId ?? null, model, effort, envVars, sandboxVars })
+  const state = warmSession({ conversationId, resumeSessionId: sessionId ?? null, model, effort, envVars })
   return { ok: true, state }
 })
 

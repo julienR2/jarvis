@@ -62,24 +62,14 @@ holds for days and the profile keeps getting more credible with age.
 
 ## Scripts that drive Chromium themselves (Puppeteer)
 
-A script that launches its own Chromium (Puppeteer, `puppeteer-core`) must go
-through `/jarvis/agent/skills/browser/sandbox-chrome.cjs`. In the sandbox,
-Chromium can't use the proxy's credentials or its certificate on its own, and
-every page fails with `ERR_INVALID_AUTH_CREDENTIALS` or a certificate error;
-outside it, the helper does nothing — so always use it:
+A script that launches its own Chromium (Puppeteer, `puppeteer-core`) uses the
+one installed here:
 
 ```js
-const { launchOptions, authenticate } = require('/jarvis/agent/skills/browser/sandbox-chrome.cjs')
-const browser = await puppeteer.launch(launchOptions({
+const browser = await puppeteer.launch({
   executablePath: process.env.PUPPETEER_EXECUTABLE_PATH,
   args: ['--no-sandbox', '--disable-dev-shm-usage'],
-}))
-await authenticate(browser)        // every page it opens, popups included
-const page = await browser.newPage()
-await authenticate(page)           // before the page's first goto()
+})
 ```
 
-It adds the proxy and trusts only the sandbox's own CA (never "ignore all
-certificate errors"). Prefer the `mcp__playwright__*` / `mcp__browser__*` tools
-when you don't need a script — they run outside the sandbox and need none of this.
-
+Prefer the `mcp__playwright__*` / `mcp__browser__*` tools when you don't need a script.

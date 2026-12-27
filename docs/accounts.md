@@ -293,8 +293,11 @@ has no host to approve: use the backend's proxy, below.
 
 **A secret that cannot be put in is readable**, as on the original install: mail (IMAP,
 SMTP), website logins, keys that sign, SSH, a value with a space or shorter than 8
-characters. The API says which: `readable: true` or `pending: true` on a field for the
-agent, `swap` on a connector for the interface.
+characters. A key that signs is never sent: something is computed with it, and with a
+placeholder the result is wrong. Mail stays open on purpose: the agent speaks IMAP and
+SMTP itself, so that any mail server can be connected. The API says which: `readable:
+true` or `pending: true` on a field for the agent, `swap` on a connector for the
+interface.
 
 **Which fields**: every one, unless its type is Text or Email. An account id typed as a
 password gets a placeholder too, and is refused in a URL: make it Text.
@@ -365,5 +368,7 @@ connector, which host, never the value.
 - The account cap is the router's: the launcher itself would start any number.
 - The watchable browser (`chromium`, `browser-mcp`): deferred, it costs a few
   hundred MB per account and an unconfined seccomp profile.
-- The agent's Bash sandbox (`AGENT_SANDBOX`) is off, as in the main stack.
+- Around connectors: a card in the chat to type a secret into, keeping one from
+  routines, a person's approval before what cannot be undone (a payment, a push), and
+  logging in to a website without giving the agent the password.
 - One time zone for all accounts, and no launcher APK served from an account.

@@ -86,56 +86,6 @@ Never ask for the value in the chat instead.
 If a placeholder is refused where it should work, tell the user: in Settings →
 Connectors, the connector's card says where its key is sent.
 
-### Masked secrets (the agent's sandbox)
-
-When Jarvis runs you in its sandbox, a connector whose secret can be masked
-comes back with `"access": "masked"`. Its secret fields carry no `value`, but a
-`variable`: the environment variable that already holds it — as a placeholder
-the sandbox's proxy swaps for the real value, only on requests to the
-connector's `hosts`. Use the variable exactly where the value would go (a
-header, a login body); printing it shows the placeholder, which is expected.
-
-- **Shell**: the loader below exports the other fields; the secret is already
-  in your environment under its variable — nothing to do.
-- **A script** (Python, Node) reading `/internal/connectors/<id>`: take each
-  masked field from the environment, so the script works in and out of the
-  sandbox:
-
-```python
-c = json.load(urlopen(req))            # GET /internal/connectors/<id>
-env = c["env"]
-for f in c["fields"]:
-    if f.get("variable"):
-        env.setdefault(f["key"], os.environ.get(f["variable"], ""))
-```
-
-```js
-const c = await (await fetch(url, { headers })).json()
-const env = c.env
-for (const f of c.fields) if (f.variable && !(f.key in env)) env[f.key] = process.env[f.variable] ?? ''
-```
-
-Over plain `http://`, substitution works for curl and Python but not for Node's
-`fetch`: in Node, use the service's `https://` address.
-
-### Mail and other non-web protocols
-
-In the sandbox, traffic leaves through a proxy that only carries web requests;
-IMAP, SMTP and other raw TCP go through its SOCKS side, which Python's
-`imaplib`/`smtplib` don't use by themselves. Use the drop-in classes from
-`sandbox_net.py` — they connect through SOCKS in the sandbox and directly
-everywhere else, so always use them:
-
-```python
-import sys; sys.path.insert(0, "/jarvis/agent/skills/connectors")
-from sandbox_net import IMAP4_SSL, SMTP, SMTP_SSL, create_connection
-```
-
-With curl: `curl ${FTP_PROXY:+--proxy "$FTP_PROXY"} --url "imaps://…"` (the
-sandbox advertises its SOCKS proxy as `FTP_PROXY`). Mailbox passwords are not
-masked — the proxy can't see inside IMAP or SMTP — so they come with
-`access: "values"`, as before.
-
 ### Load its values into the shell
 
 Shell state does **not** persist between separate commands, so run this `eval`
@@ -274,8 +224,8 @@ superuser is, and should not have to. Decide as a careful administrator would:
 
 Ask first only when the change cannot be undone, gives an app more than
 read access, or needs something you cannot get yourself (a key only the user
-can create — then say exactly where to click, in their words). Refused (403) for a connector whose `access` is `proxy`,
-`none` or `masked`: that one only the user changes, in Settings → Connectors.
+can create — then say exactly where to click, in their words). Refused (403) for a connector whose `access` is `proxy`
+or `none`: that one only the user changes, in Settings → Connectors.
 
 There is **no hardcoded connector catalog** — every connector is just a DB row.
 

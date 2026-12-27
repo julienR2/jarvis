@@ -17,16 +17,12 @@ Uses the **`gmail`** connector → sets `$GMAIL_ADDRESS`, `$GMAIL_APP_PASSWORD`.
 
 ---
 
-In the agent's sandbox, IMAP and SMTP go through its SOCKS proxy: the curl
-lines below pass `$FTP_PROXY` when it's set, and Python uses the drop-in
-classes from the connectors skill's `sandbox_net.py` (a no-op outside it).
-
 ## Read / Search emails (IMAP via curl)
 
 ### List latest emails in INBOX
 
 ```bash
-curl -s ${FTP_PROXY:+--proxy "$FTP_PROXY"} --url "imaps://imap.gmail.com:993/INBOX" \
+curl -s --url "imaps://imap.gmail.com:993/INBOX" \
   --user "${GMAIL_ADDRESS}:${GMAIL_APP_PASSWORD}" \
   -X "FETCH 1:10 (ENVELOPE)"
 ```
@@ -34,7 +30,7 @@ curl -s ${FTP_PROXY:+--proxy "$FTP_PROXY"} --url "imaps://imap.gmail.com:993/INB
 ### Search unread emails
 
 ```bash
-curl -s ${FTP_PROXY:+--proxy "$FTP_PROXY"} --url "imaps://imap.gmail.com:993/INBOX" \
+curl -s --url "imaps://imap.gmail.com:993/INBOX" \
   --user "${GMAIL_ADDRESS}:${GMAIL_APP_PASSWORD}" \
   -X 'SEARCH UNSEEN'
 ```
@@ -42,7 +38,7 @@ curl -s ${FTP_PROXY:+--proxy "$FTP_PROXY"} --url "imaps://imap.gmail.com:993/INB
 ### Fetch a specific message by UID
 
 ```bash
-curl -s ${FTP_PROXY:+--proxy "$FTP_PROXY"} --url "imaps://imap.gmail.com:993/INBOX;UID=<uid>" \
+curl -s --url "imaps://imap.gmail.com:993/INBOX;UID=<uid>" \
   --user "${GMAIL_ADDRESS}:${GMAIL_APP_PASSWORD}" \
   -X "UID FETCH <uid> (BODY[])"
 ```
@@ -54,14 +50,12 @@ curl -s ${FTP_PROXY:+--proxy "$FTP_PROXY"} --url "imaps://imap.gmail.com:993/INB
 For anything beyond simple listing, use Python (available in the container):
 
 ```python
-import email, sys
-sys.path.insert(0, "/jarvis/agent/skills/connectors")
-from sandbox_net import IMAP4_SSL   # imaplib.IMAP4_SSL, through the sandbox's SOCKS proxy when there is one
+import email, imaplib
 
 GMAIL = "${GMAIL_ADDRESS}"
 APP_PW = "${GMAIL_APP_PASSWORD}"
 
-mail = IMAP4_SSL("imap.gmail.com")
+mail = imaplib.IMAP4_SSL("imap.gmail.com")
 mail.login(GMAIL, APP_PW)
 mail.select("INBOX")
 
@@ -84,10 +78,8 @@ Run with: `python3 /tmp/gmail_read.py`
 ## Send email (SMTP via Python)
 
 ```python
-import sys
+import smtplib
 from email.mime.text import MIMEText
-sys.path.insert(0, "/jarvis/agent/skills/connectors")
-from sandbox_net import SMTP   # smtplib.SMTP, through the sandbox's SOCKS proxy when there is one
 
 GMAIL = "${GMAIL_ADDRESS}"
 APP_PW = "${GMAIL_APP_PASSWORD}"
@@ -97,7 +89,7 @@ msg["Subject"] = "Subject here"
 msg["From"] = GMAIL
 msg["To"] = "recipient@example.com"
 
-with SMTP("smtp.gmail.com", 587) as smtp:
+with smtplib.SMTP("smtp.gmail.com", 587) as smtp:
     smtp.starttls()
     smtp.login(GMAIL, APP_PW)
     smtp.send_message(msg)

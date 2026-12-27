@@ -39,10 +39,9 @@ export interface Connector {
   // Secret fields are withheld from the agent; it reaches the service through
   // the proxy instead. Non-secret fields (a URL, an address) stay readable.
   hideValues: boolean
-  // Where its secrets may be sent: in the agent's sandbox, a connector with
-  // hosts has its secrets masked, and the real value goes only to these
-  // (agent-sandbox.ts). Set by the person, never by the agent — a steered agent
-  // could otherwise bind a key to a host it controls. Empty: not masked.
+  // Where its secrets may be sent. With SECRETS_SWAP, the real values go only to
+  // these (connector-swap.ts). Set by the person, never by the agent — a steered
+  // agent could otherwise bind a key to a host it controls.
   hosts: string[]
   created_at: number
   updated_at: number

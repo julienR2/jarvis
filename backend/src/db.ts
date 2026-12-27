@@ -831,10 +831,9 @@ export function initDb(): void {
   `)
 }
 
-// Before connectors had `hosts`, the agent's sandbox guessed them: well-known
-// APIs by the connector's id, self-hosted services by the host of a field named
-// …URL or …HOST. Kept only to fill the column once, so nothing that was masked
-// stops being masked.
+// Fills `hosts` once, when the column is added: well-known APIs by the
+// connector's id, self-hosted services by the host of a field named …URL or
+// …HOST.
 function backfillConnectorHosts(db: Database.Database): void {
   const hostOf = (value: string): string | null => {
     const v = value.trim()

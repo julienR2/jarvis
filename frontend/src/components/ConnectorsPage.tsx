@@ -578,8 +578,8 @@ function LookSection({ description, setDescription, icon, setIcon }: {
 // ── Where its secrets may go ──────────────────────────────────────────────────
 
 /**
- * The hosts a connector's secrets are bound to. In the agent's sandbox, Jarvis
- * then holds a placeholder that turns into the real value only on requests to
+ * The hosts a connector's secrets are bound to. Where Jarvis holds placeholders
+ * (CONNECTOR_SECRETS=swap), one turns into the real value only on requests to
  * these. The person sets them — a suggestion is one click, never automatic.
  */
 function HostsSection({ hosts, setHosts, suggested }: { hosts: string; setHosts: (v: string) => void; suggested: string[] }) {
@@ -589,8 +589,8 @@ function HostsSection({ hosts, setHosts, suggested }: { hosts: string; setHosts:
     <div className='border-t border-border pt-3 mb-4'>
       <label htmlFor='connector-hosts' className='text-xs font-medium text-text-muted mb-1 block'>Where its secrets may go</label>
       <p className='text-[11px] text-text-muted mb-2'>
-        The hosts its keys are sent to, e.g. api.github.com. With the agent's sandbox on, Jarvis only holds a
-        placeholder that works toward these. Empty: those of the service, or of its address. Leave it empty for
+        The hosts its keys are sent to, e.g. api.github.com. Where Jarvis gets a placeholder instead of a
+        key, it only works toward these. Empty: those of the service, or of its address. Leave it empty for
         mail, signing keys or website logins.
       </p>
       <input

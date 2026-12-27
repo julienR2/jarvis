@@ -7,19 +7,13 @@ allowed-tools: Bash, Read, Write
 # GitHub Skill
 
 Access GitHub via the REST API. Pushing goes through the API too
-(`gh_push.py`, below), not `git push`.
+(`gh_push.py`, below); `git` over HTTPS works as well.
 
 ## Credentials
 
 Uses the **`github`** connector → sets `$GITHUB_TOKEN` (Personal Access Token, classic or fine-grained). Load it per *Connectors* in CLAUDE.md, in the same shell block as the commands that use it, then `export GH_TOKEN="$GITHUB_TOKEN"` for the gh CLI.
 
 - **API base:** `https://api.github.com`
-
-In the sandbox, `$GITHUB_TOKEN` holds a placeholder, not the token: the
-sandbox's proxy puts the real one in when it goes to GitHub as an
-`Authorization: Bearer` header. Every `curl` below works that way. `git` doesn't:
-it sends the token base64-encoded (Basic auth), where the proxy can't see it —
-so push, branch and fetch with `gh_push.py`, which uses the API.
 
 ---
 
@@ -76,8 +70,8 @@ curl -s -X POST https://api.github.com/repos/OWNER/REPO/pulls \
 
 ## Pushing code: `gh_push.py`
 
-One commit with any number of files, through the API. Works in and out of the
-sandbox. Load the connector first, in the same shell block.
+One commit with any number of files, through the API, without a clone.
+Load the connector first, in the same shell block.
 
 ```bash
 GH=/jarvis/agent/skills/github/gh_push.py
@@ -102,8 +96,8 @@ PR with the API call above (`head` = that branch). Only the files you pass are
 written: to change two files, put just those two (at their paths) in a folder
 and push it — the rest of the repo stays as it is.
 
-`git push` with the token in the URL (`https://x-access-token:${GITHUB_TOKEN}@github.com/…`)
-works only outside the sandbox, where the variable holds the real token.
+When you need the history, use `git` with the token in the URL:
+`https://x-access-token:${GITHUB_TOKEN}@github.com/OWNER/REPO.git`.
 
 ---
 
@@ -122,5 +116,4 @@ works only outside the sandbox, where the variable holds the real token.
 
 - Fine-grained tokens scope to specific repos — if a request returns 404 or 403, the token may not cover that repo.
 - The Search API is rate-limited to 30 req/min. Regular endpoints: 5000 req/hour.
-- `gh` CLI works for API commands (`GH_TOKEN=${GITHUB_TOKEN} gh pr list --repo OWNER/REPO`), not for
-  the ones that run `git` (`gh repo clone`, `gh pr checkout`).
+- `gh` CLI works too: `GH_TOKEN=${GITHUB_TOKEN} gh pr list --repo OWNER/REPO`.

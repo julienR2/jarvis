@@ -21,7 +21,6 @@ import { pushForConversation } from '../push.js'
 import { config } from '../config.js'
 import { transcribeFile } from '../stt.js'
 import { hasInternalSecret } from '../security.js'
-import { AGENT_SANDBOX, maskedVars } from '../agent-sandbox.js'
 import type { CronRow, WebhookRow, ConvRow } from '../types.js'
 import { afterRoutineWrite, chatOf, checkRoutineRefs, routineOfThread, setParent } from '../threads.js'
 import { addTopicDoc, closeTab, emitTabs, getTab, listTabs, listTopicDocs, openTab, removeTopicDoc } from '../tabs.js'
@@ -915,36 +914,10 @@ export async function internalRoutes(app: FastifyInstance) {
         ...(notes.length && { note: notes.join(' ') }),
       }
     }
-    // In the agent's sandbox, a masked secret is already in the agent's
-    // environment as a placeholder that only works toward the connector's
-    // hosts (agent-sandbox.ts). Its value is never handed out here.
-    const masked = AGENT_SANDBOX ? maskedVars() : null
-    const maskedName = (key: string) => masked?.get(`${conn.id}/${key}`)?.name
     const hidden = (f: ConnectorField) =>
-      (conn.hideValues && (SECRETS_SWAP ? isSecretField(conn, f) : (f.type ?? 'password') === 'password')) || !!maskedName(f.key)
+      conn.hideValues && (SECRETS_SWAP ? isSecretField(conn, f) : (f.type ?? 'password') === 'password')
     const env: Record<string, string> = {}
     for (const f of conn.fields) if (!hidden(f)) env[f.key] = f.value
-    const inEnv = conn.fields.filter((f) => maskedName(f.key)).map((f) => ({ key: f.key, variable: maskedName(f.key)! }))
-    if (inEnv.length) {
-      return {
-        id: conn.id,
-        name: conn.name,
-        description: conn.description,
-        access: 'masked',
-        fields: conn.fields.map((f) => {
-          const v = maskedName(f.key)
-          return v ? { key: f.key, label: f.label, variable: v } : { key: f.key, label: f.label, value: f.value }
-        }),
-        env,
-        hosts: conn.hosts,
-        note:
-          'Secret values are already in your environment, under the variables listed (' +
-          inEnv.map((m) => `$${m.variable}`).join(', ') +
-          '). They hold a placeholder: use them as you would the value, in a header or a request body, and the ' +
-          `sandbox's proxy puts the real value in — only on requests to ${conn.hosts.join(', ')}. ` +
-          'Printing one shows the placeholder; that is expected.',
-      }
-    }
     return {
       id: conn.id,
       name: conn.name,
@@ -983,14 +956,11 @@ export async function internalRoutes(app: FastifyInstance) {
 
   // PATCH /connectors/:id — the agent adds or changes a field, or sets the
   // proxy, on a connector whose values it already reads (agentUpdateConnector).
-  // Hidden or masked values: refused — that connector is the person's to change.
+  // Hidden values: refused — that connector is the person's to change.
   app.patch<{ Params: { id: string } }>('/connectors/:id', async (req, reply) => {
     if (!checkSecret(req, reply)) return
     const conn = getConnector(req.params.id)
     if (!conn) return reply.code(404).send({ error: 'Unknown connector' })
-    if (AGENT_SANDBOX && [...maskedVars().keys()].some((k) => k.startsWith(`${conn.id}/`))) {
-      return reply.code(403).send({ error: 'This connector\'s secrets are masked: only the user changes it, in Settings → Connectors.' })
-    }
     try {
       const updated = agentUpdateConnector(conn.id, (req.body ?? {}) as AgentConnectorInput)!
       console.log(`[internal] connector "${conn.id}" changed by the agent`)
