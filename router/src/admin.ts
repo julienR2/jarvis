@@ -18,41 +18,48 @@ export function claimForDefault(registry: Registry, email: string): void {
 }
 
 /**
- * Tells whether a request comes from the owner: its Bearer credential is a
- * session of the default install, which is the one to say so (GET /me). /me
- * takes API keys too, hence the check on the shape: a key is never a JWT.
+ * The admin a request comes from, if it is one's: its Bearer credential is a
+ * session of an account that has the flag, which that account's own backend is
+ * the one to confirm (GET /me). /me takes API keys too, hence the check on the
+ * shape: a key is never a JWT.
+ *
+ * `accountOf`: whose an email is. `backendOf`: where that account answers.
  */
-export function adminCheck(registry: Registry, defaultBackend: string): (req: http.IncomingMessage) => Promise<boolean> {
+export function adminCheck(
+  registry: Registry,
+  accountOf: (email: string) => Account | undefined,
+  backendOf: (account: Account) => Promise<string | undefined>,
+): (req: http.IncomingMessage) => Promise<Account | undefined> {
   // Hashes of tokens recently vouched for, and until when that holds.
   const vouched = new Map<string, number>()
 
   return async (req) => {
     const token = bearerOf(req)
-    if (!token || !JWT_SHAPE.test(token)) return false
-    // Someone else's session is not for the default install to see.
-    const isOthers = (email: string | undefined) => (registry.byEmail(email ?? '')?.id ?? DEFAULT_ID) !== DEFAULT_ID
-    if (isOthers(claimedEmail(token))) return false
+    if (!token || !JWT_SHAPE.test(token)) return undefined
+    const account = accountOf(claimedEmail(token) ?? '')
+    if (!account?.admin) return undefined
 
-    const key = createHash('sha256').update(token).digest('base64url')
-    if ((vouched.get(key) ?? 0) > Date.now()) return true
+    const key = createHash('sha256').update(`${account.id} ${token}`).digest('base64url')
+    if ((vouched.get(key) ?? 0) > Date.now()) return account
     const asked = Date.now()
     try {
       const client = req.headers['x-forwarded-for'] as string | undefined
-      const res = await fetch(`${defaultBackend}/api/auth/me`, {
+      const res = await fetch(`${await backendOf(account)}/api/auth/me`, {
         // The client's address: the backend's rate limit counts against it, not us.
         headers: { authorization: `Bearer ${token}`, ...(client ? { 'x-forwarded-for': client } : {}) },
         signal: AbortSignal.timeout(5000),
       })
       const { email } = parseJson(Buffer.from(await res.arrayBuffer()))
-      if (res.status !== 200 || typeof email !== 'string' || !email || isOthers(email)) return false
-      claimForDefault(registry, email)
+      // Looked up again: the account may have been deleted meanwhile.
+      if (res.status !== 200 || typeof email !== 'string' || !email || accountOf(email)?.id !== account.id) return undefined
+      if (account.id === DEFAULT_ID) claimForDefault(registry, email)
     } catch (err) {
       console.error(`[router] admin check: ${(err as Error).message}`)
-      return false
+      return undefined
     }
     for (const [old, until] of vouched) if (until <= asked) vouched.delete(old)
     vouched.set(key, asked + ADMIN_FOR)
-    return true
+    return account
   }
 }
 
@@ -60,14 +67,15 @@ export interface AccountRoutes {
   registry: Registry
   invites: Invites
   maxAccounts: number
-  isAdmin(req: http.IncomingMessage): Promise<boolean>
+  adminOf(req: http.IncomingMessage): Promise<Account | undefined>
   /** Unregisters an account and stops it. */
   remove(account: Account): Promise<void>
 }
 
-/** /api/accounts and /api/accounts/…, except /me: for the owner, and a 404 to anyone else. */
+/** /api/accounts and /api/accounts/…, except /me: for an admin, and a 404 to anyone else. */
 export async function accountRoutes(req: http.IncomingMessage, res: http.ServerResponse, path: string, on: AccountRoutes): Promise<void> {
-  if (!(await on.isAdmin(req))) return notFound(res)
+  const admin = await on.adminOf(req)
+  if (!admin) return notFound(res)
   const what = `${req.method} ${path}`
   const others = on.registry.all().filter((a) => a.id !== DEFAULT_ID)
 
@@ -94,6 +102,8 @@ export async function accountRoutes(req: http.IncomingMessage, res: http.ServerR
   const [, accountId] = /^DELETE \/api\/accounts\/([^/]+)$/.exec(what) ?? []
   const account = others.find((a) => a.id === accountId)
   if (!account) return notFound(res)
+  // So there is always an admin left: whoever deletes the others.
+  if (account.id === admin.id) return send(res, 409, { error: 'You cannot remove your own account' })
   await on.remove(account)
   res.writeHead(204).end()
 }

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import http from 'node:http'
 import net, { type AddressInfo } from 'node:net'
@@ -951,4 +952,43 @@ test('a WebSocket on an apps hostname follows the name too', async () => {
   assert.equal(await open('jarvis.example'), 'main')
   assert.equal(await open('nobody.apps.example.org'), '404')
   assert.equal(await open(samHost, '/ws'), '404')
+})
+
+const KIM = jwt({ id: 1, email: 'kim@example.com' })
+const makeAdmin = (dataDir: string, email: string) =>
+  spawnSync(process.execPath, [join(import.meta.dirname, '../src/make-admin.ts'), email], { env: { ROUTER_DATA: dataDir }, encoding: 'utf8' })
+
+test('an account with the flag is an admin, by a session its own backend accepts', async () => {
+  const { main, pool, r, invite, signup } = await byInvitation(2)
+  for (const email of ['sam@example.com', 'kim@example.com']) assert.equal((await signup(email, (await invite()).token)).status, 200)
+  assert.equal(makeAdmin(r.config.dataDir, 'nobody@example.com').status, 1)
+  assert.equal(makeAdmin(r.config.dataDir, 'julia@example.com').status, 1) // the default's, which has no flag to set
+  assert.equal(makeAdmin(r.config.dataDir, 'Sam@example.com').status, 0)
+  assert.equal((await call(r.url, 'GET', '/api/accounts', { token: SAM })).status, 404) // read at the start
+  const again = await router({ ...r.config })
+  const [spare, other] = pool
+  spare.owns.push(KEY)
+  for (const b of [main, spare, other]) b.seen.length = 0
+
+  const as = (token: string, method = 'GET', path = '', body?: unknown) => call(again.url, method, `/api/accounts${path}`, { token, body })
+  assert.equal((await as(SAM, 'GET', '/me')).json.admin, true)
+  assert.equal((await as(SAM, 'POST', '/invites', {})).status, 201)
+  assert.deepEqual(spare.seen.map((s) => s.url), ['/api/auth/me']) // asked once
+  assert.equal(main.seen.length, 0)
+
+  assert.equal((await as(KIM)).status, 404)
+  assert.equal((await as(KIM, 'GET', '/me')).json.admin, false)
+  assert.equal(other.seen.length, 0)
+  assert.equal((await as(KEY)).status, 404) // sam's own API key
+  assert.equal((await as(KEY, 'GET', '/me')).json.admin, false)
+  assert.equal((await as(`${SAM.slice(0, -4)}AAAA`)).status, 404) // forged: sam's backend refuses it
+  assert.equal((await as(JULIA)).status, 200) // the default's user still is one
+
+  const { accounts } = (await as(SAM)).json
+  const idOf = (email: string) => accounts.find((a: any) => a.email === email).id
+  const own = await as(SAM, 'DELETE', `/${idOf('sam@example.com')}`)
+  assert.deepEqual([own.status, own.json], [409, { error: 'You cannot remove your own account' }])
+  assert.equal((await as(SAM, 'DELETE', `/${idOf('kim@example.com')}`)).status, 204)
+  assert.equal((await as(JULIA, 'DELETE', `/${idOf('sam@example.com')}`)).status, 204)
+  assert.equal((await as(SAM)).status, 404) // at once, vouched for or not
 })

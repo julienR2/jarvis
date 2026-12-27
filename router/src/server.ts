@@ -67,10 +67,13 @@ export function createRouter(cfg: Config): http.Server {
   const launcher: Launcher = cfg.launcherSocket
     ? socketLauncher(cfg.launcherSocket, cfg.defaultBackend, cfg.accountUrl)
     : staticLauncher(cfg.pool, registry, cfg.defaultBackend)
-  const DEFAULT: Account = { id: DEFAULT_ID, email: '', backend: DEFAULT_ID }
+  /** The account a request falls back to. Its own user is an admin. */
+  const DEFAULT: Account = { id: DEFAULT_ID, email: '', backend: DEFAULT_ID, admin: true }
+  /** The registry also lists the emails that log in to the default. */
+  const orDefault = (found: Account | undefined) => (found && found.id !== DEFAULT_ID ? found : DEFAULT)
   const owners = openOwners(cfg.dataDir)
   const invites = openInvites(cfg.dataDir)
-  const isAdmin = adminCheck(registry, cfg.defaultBackend)
+  const adminOf = adminCheck(registry, (email) => orDefault(registry.byEmail(email)), targetOf)
   const defaultLabel = cfg.defaultAppsLabel ?? 'home'
   const others = () => registry.all().filter((a) => a.id !== DEFAULT_ID)
 
@@ -97,20 +100,20 @@ export function createRouter(cfg: Config): http.Server {
       ? [inUrl, bearer, cookies.jarvis_app, cookies.jarvis_session]
       : [bearer, inUrl, cookies.jarvis_session, cookies.jarvis_app]
     const signed = registry.verify(cookies[ACCOUNT_COOKIE])
-    const byCookie = (signed && registry.byId(signed)) || DEFAULT
+    const byCookie = orDefault(signed ? registry.byId(signed) : undefined)
     for (const credential of credentials) {
       if (!credential) continue
       const kind = kindOf(credential)
       if (kind) {
         if (!others().length) return DEFAULT
         const owner = await owners.find(kind, credential, [DEFAULT, ...others()], launcher.addressOf, req.headers['x-forwarded-for'] as string | undefined)
-        if (typeof owner === 'object') return registry.byId(owner.id) ?? DEFAULT
+        if (typeof owner === 'object') return orDefault(registry.byId(owner.id))
         // A cookie also rides on requests that need no credential: let those through.
         if (owner === 'nobody' && (credential === bearer || credential === inUrl)) return kind === 'key' ? 401 : 404
         return byCookie
       }
       if (!JWT_SHAPE.test(credential)) continue
-      return registry.byEmail(claimedEmail(credential) ?? '') ?? DEFAULT
+      return orDefault(registry.byEmail(claimedEmail(credential) ?? ''))
     }
     return byCookie
   }
@@ -139,7 +142,7 @@ export function createRouter(cfg: Config): http.Server {
     const label = account.id === DEFAULT_ID ? defaultLabel : account.id
     send(res, 200, {
       id: account.id,
-      admin: account.id === DEFAULT_ID && (await isAdmin(req)),
+      admin: !!account.admin && !!(await adminOf(req)),
       appsOrigin: cfg.appsDomain ? `${protoOf(req)}://${label}${appsSuffix}` : null,
     }, { 'cache-control': 'no-store' })
   }
@@ -191,7 +194,7 @@ export function createRouter(cfg: Config): http.Server {
    */
   async function hook(req: http.IncomingMessage, res: http.ServerResponse, id: string): Promise<void> {
     const owner = owners.recall(id)
-    if (typeof owner === 'object') return forward(req, res, registry.byId(owner.id) ?? DEFAULT)
+    if (typeof owner === 'object') return forward(req, res, orDefault(registry.byId(owner.id)))
     // Known to be nobody's: still the default's to refuse, it may have just been enabled there.
     const done = owner || !others().length ? undefined : owners.startSearch()
     if (!done) return forward(req, res, DEFAULT)
@@ -232,7 +235,7 @@ export function createRouter(cfg: Config): http.Server {
     if (!body) return
     const raw = parseJson(body).email
     const email = typeof raw === 'string' ? raw.toLowerCase() : ''
-    const account = registry.byEmail(email) ?? DEFAULT
+    const account = orDefault(registry.byEmail(email))
     await forward(req, res, account, {
       body,
       onStatus(status) {
@@ -348,7 +351,7 @@ export function createRouter(cfg: Config): http.Server {
     if (req.method === 'POST' && at.path === '/api/auth/login') return login(req, res)
     const asksWho = req.method === 'GET' && at.path === '/api/accounts/me'
     if (!asksWho && OWN_ROUTES.exec(at.path)?.[0].toLowerCase() === '/api/accounts') {
-      return accountRoutes(req, res, at.path, { registry, invites, maxAccounts: cfg.maxAccounts, isAdmin, remove })
+      return accountRoutes(req, res, at.path, { registry, invites, maxAccounts: cfg.maxAccounts, adminOf, remove })
     }
     const called = req.method === 'POST' && HOOK.exec(at.path)
     if (called) return hook(req, res, called[1])

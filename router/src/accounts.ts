@@ -7,6 +7,8 @@ export interface Account {
   id: string
   email: string
   backend: string
+  /** Manages invitations and accounts. Absent: no. */
+  admin?: boolean
   /** Unix seconds. Absent on entries older than this field. */
   createdAt?: number
 }
@@ -36,6 +38,8 @@ export interface Registry {
   byId(id: string): Account | undefined
   /** Records and persists. Throws if the email is already taken. */
   add(account: Account): void
+  /** Lets an account manage the others, and persists. */
+  makeAdmin(id: string): void
   /** Forgets the account, its email included, and persists. */
   remove(id: string): void
   /** The value of the account cookie for this id. */
@@ -82,6 +86,7 @@ export function openRegistry(dir: string): Registry {
       if (accounts.some((a) => a.email === email)) throw new Error('email already registered')
       save([...accounts, { ...account, email, createdAt: now() }])
     },
+    makeAdmin: (id) => save(accounts.map((a) => (a.id === id ? { ...a, admin: true } : a))),
     remove: (id) => save(accounts.filter((a) => a.id !== id)),
     sign: (id) => `${id}.${mac(id).toString('base64url')}`,
     verify(value) {
