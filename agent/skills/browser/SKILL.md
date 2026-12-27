@@ -18,8 +18,8 @@ a page needing a logged-in session. Don't burn three retries on the headless one
 
 ## If the headful browser isn't there
 
-It's optional and may not be running — `mcp__browser__*` tools simply won't exist.
-Don't improvise a workaround; tell the user it needs starting:
+It may not be running — `mcp__browser__*` tools simply won't exist. Don't improvise a
+workaround; tell the user. If they run the server themselves, it may just need starting:
 
 ```
 docker compose --profile browser up -d
@@ -48,7 +48,7 @@ you can, then a **new conversation** once it's gone.
    they're solving.
 4. When they say it's done, carry on from the same tab. Cookies and session are intact.
 
-The profile persists in `agent/data/browser-profile/`, so a cleared challenge usually
+The profile persists across restarts, so a cleared challenge usually
 holds for days and the profile keeps getting more credible with age.
 
 ## Gotchas

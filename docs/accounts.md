@@ -9,8 +9,8 @@ install").
 ```
 browser → frontend → router ──┬─ jarvis-backend            the original install
                               │
-             jarvis-accounts  ├─ acct-<id>:3005 ── engine, playwright   network of <id>
-             (shared network) ├─ acct-<id>:3005 ── engine, playwright   network of <id>
+             jarvis-accounts  ├─ acct-<id>:3005 ── engine, browsers     network of <id>
+             (shared network) ├─ acct-<id>:3005 ── engine, browsers     network of <id>
                               └─ stt:9000
 ```
 
@@ -20,7 +20,9 @@ Off by default: without the steps below there is no router and nothing here runs
 
 1. The main stack has run once (images, backend dependencies, `frontend/dist`), and
    one deploy included the engine (`docker compose run --rm deploy --engine`): it
-   fills the engine dependencies accounts use.
+   fills the engine dependencies accounts use. Accounts never pull an image: if the
+   install does not run the browser of Settings → Browser, get it once with
+   `docker compose --profile browser pull chromium browser-mcp`.
 2. `accounts/account.sh release` exports the last commit and creates the
    `jarvis-accounts` network.
 3. Install the launcher, `~/.config/systemd/user/jarvis-launcher.service`, with the
@@ -210,6 +212,7 @@ launcher, `systemctl --user restart jarvis-launcher`.
 | Dependencies: `jarvis_backend-node-modules`, `jarvis_deploy-engine-node-modules` | `state/`, `home/`: CLI state, what the agent installs. Engine only |
 | `agent/CLAUDE.md`, `settings.json`, `mcp.json` | `workspace/`, `uploads/`: files, memory, apps |
 | Shipped skills and rules, copied at each start | `skills/`: those copies plus personal skills |
+| | `browser/`: profile of the browser in Settings, logged in to sites. `chromium` only |
 | | `ca/`, `trust/`: its certificate authority. Egress only; the public part, engine too |
 
 `stt` and the built frontend are shared too. The checkout's `.env` and the owner's personal skills, rules
@@ -227,6 +230,8 @@ on the Skills page is undone at the next start.
 | backend | 512 MB | 1 | 256 | `ACCOUNT_BACKEND_{MEM,CPUS,PIDS}` |
 | engine | 2 GB, 4 open sessions | 2 | 512 | `ACCOUNT_ENGINE_{MEM,CPUS,PIDS,SESSIONS}` |
 | playwright | 1.5 GB | 1 | 512 | `ACCOUNT_PLAYWRIGHT_{MEM,CPUS,PIDS}` |
+| chromium | 1.5 GB | 2 | 1024 | `ACCOUNT_CHROMIUM_{MEM,CPUS,PIDS}` |
+| browser-mcp | 384 MB | 1 | 128 | |
 | egress | 192 MB | 1 | 64 | |
 | gateway | 128 MB | 1 | 64 | |
 
@@ -246,7 +251,8 @@ and `m` or `g`; a comment takes a line of its own. Anything else in the file and
 account does not start; the error names the line. No container mounts the file, so an
 account cannot change its own.
 
-These are ceilings; an idle account uses about 300 MB. Other settings:
+These are ceilings; an idle account uses about 850 MB, 500 of them for
+`chromium` and `browser-mcp`. Other settings:
 `ACCOUNTS_ROOT` (default `~/.local/state/jarvis-accounts`), `ACCOUNTS_SUBNETS`
 (default `10.213`, one /24 per account: Docker's own pools are nearly used up on
 a busy host), `ACCOUNTS_NETWORK`, `ACCOUNTS_STT_URL` (a container on that network, or
@@ -284,6 +290,26 @@ proxy trust those without a login.
 
 Backends share a network, so one can call another's HTTP API, where it is refused
 without that account's own session or secret. The agent does not run there.
+
+## The browser in Settings
+
+Each account has its own `chromium`, seen and driven from Settings → Browser and by the
+agent through `browser-mcp`, as on the original install. It starts with the account and
+goes out through `egress`, whose refusals also cover its own `localhost`.
+
+- **The profile** (`browser/`) holds the cookies of the person's sites. Only `chromium`
+  mounts it. That protects the files, not the sessions: the agent drives this browser,
+  so it can use every site the person signed in to, and read its cookies through it.
+- **DevTools** (9222) listens on `localhost` in the network namespace `chromium` and
+  `browser-mcp` share. The engine reaches `browser-mcp` on 8931. It also reaches the
+  live view on 3000, which asks for a password that only the backend is given
+  (`ACCOUNTS_ROOT/<id>/browser-password`, made at the first start).
+- **No `seccomp:unconfined`.** The image always starts Chromium with `--no-sandbox`, so
+  that setting would only offer more of the kernel to a hostile page. The container is
+  the sandbox: Docker's default seccomp profile, five capabilities for the image's own
+  start-up script, none for Chromium, which runs as uid 1000 and cannot gain any. A page
+  that breaks out of Chromium's renderer gets this container: the profile, and what the
+  account's network offers without a password, as the agent has (the model gateway).
 
 ## Model keys
 
@@ -327,7 +353,7 @@ secret is bound to.
 ```
 engine ──(placeholder)──> egress:3130 ──(real value)──> api.github.com
                                └──(as it is)──────────> every other host
-backend, gateway, playwright ──> egress:3128 ─────────> any host, never changed
+backend, gateway, browsers ──> egress:3128 ───────────> any host, never changed
 ```
 
 `CONNECTOR_SECRETS=swap`, set for the backend in `accounts/compose.yml`, turns this on.
@@ -395,8 +421,8 @@ with nothing to approve. Switched off there, it is not put in at all.
   tell apps apart: any app can use any connector that has one.
 - **A secret the agent could read before.** Replace it if that matters.
 
-Placeholders do nothing in the separate browser (`playwright`), which goes out by the
-port that changes nothing.
+Placeholders do nothing in the separate browsers (`playwright`, `chromium`), which go out
+by the port that changes nothing.
 
 ### Its certificates
 
@@ -428,8 +454,6 @@ connector, which host, never the value.
   on the host (above).
 - No disk quota. `ACCOUNTS_ROOT` is not in any backup set up here.
 - The account cap is the router's: the launcher itself would start any number.
-- The watchable browser (`chromium`, `browser-mcp`): deferred, it costs a few
-  hundred MB per account and an unconfined seccomp profile.
 - Around connectors: a card in the chat to type a secret into, keeping one from
   routines, a person's approval before what cannot be undone (a payment, a push), and
   logging in to a website without giving the agent the password.

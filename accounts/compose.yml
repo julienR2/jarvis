@@ -16,10 +16,11 @@
 #   trust/      its public certificate      egress; engine read-only
 #   state/      CLI state, sessions         engine only
 #   workspace/  the agent's files, memory   backend and engine
-#   uploads/    workspace/uploads           backend, engine and playwright
+#   uploads/    workspace/uploads           backend, engine, playwright, browser-mcp
 #   skills/     shipped + personal          backend; engine read-only
 #   rules/      shipped                     engine read-only
 #   home/       the agent's home            engine only
+#   browser/    the watchable browser's profile, logged in to sites   chromium only
 #
 # No env_file anywhere: the checkout's .env is the owner's. A JWT or internal
 # secret taken from it would make two backends accept each other's sessions.
@@ -103,7 +104,7 @@ services:
       # The backend too: the agent can have it call any URL, by pointing a
       # connector's proxy there.
       <<: *proxy
-      NO_PROXY: &backend-direct 'localhost,127.0.0.1,backend,engine,${ACCOUNT_STT_HOST:-stt}'
+      NO_PROXY: &backend-direct 'localhost,127.0.0.1,backend,engine,chromium,${ACCOUNT_STT_HOST:-stt}'
       no_proxy: *backend-direct
       PORT: 3005
       DB_PATH: /jarvis/agent/data/jarvis.db
@@ -116,6 +117,8 @@ services:
       # The agent gets placeholders for connectors' secrets, egress the real ones.
       CONNECTOR_SECRETS: swap
       STT_URL: ${ACCOUNTS_STT_URL:-http://stt:9000}
+      BROWSER_URL: http://chromium:3000
+      BROWSER_PASSWORD: &browser-password ${ACCOUNT_BROWSER_PASSWORD:?}
       TZ: ${ACCOUNT_TZ:-UTC}
     networks:
       private:
@@ -153,7 +156,7 @@ services:
       - ${ACCOUNT_DATA:?}/home:/home/node
     environment:
       <<: *swap-proxy
-      NO_PROXY: &engine-direct 'localhost,127.0.0.1,::1,backend,engine,playwright,gateway'
+      NO_PROXY: &engine-direct 'localhost,127.0.0.1,::1,backend,engine,playwright,chromium,gateway'
       no_proxy: *engine-direct
       # git over ssh, through the same proxy: ssh has no variable for one.
       GIT_SSH_COMMAND: ssh -o 'ProxyCommand=socat - PROXY:egress:%h:%p,proxyport=3128'
@@ -197,6 +200,66 @@ services:
     memswap_limit: ${ACCOUNT_PLAYWRIGHT_MEM:-1536m}
     cpus: ${ACCOUNT_PLAYWRIGHT_CPUS:-1}
     pids_limit: ${ACCOUNT_PLAYWRIGHT_PIDS:-512}
+
+  # The browser the person watches in Settings → Browser and the agent drives; the
+  # main docker-compose.yml explains the pair.
+  #
+  # No seccomp:unconfined, unlike there: this image always starts Chromium with
+  # --no-sandbox, so it would open the kernel to a hostile page and buy nothing.
+  # The container is the sandbox: default seccomp profile, no way to gain rights.
+  chromium:
+    <<: *service
+    image: lscr.io/linuxserver/chromium:latest
+    # Its own /init must be process 1.
+    init: false
+    restart: on-failure
+    # /init is root: it hands /config to uid 1000, starts everything but nginx as
+    # that user, and stops it (KILL: without it the profile is cut off mid-write).
+    cap_add: [ CHOWN, DAC_OVERRIDE, SETUID, SETGID, KILL ]
+    environment:
+      PUID: 1000
+      PGID: 1000
+      TZ: ${TZ:-UTC}
+      CUSTOM_USER: jarvis
+      # Not a formality here: the engine reaches port 3000 too, and that page can
+      # start programs next to the profile. Only the backend is told it.
+      PASSWORD: *browser-password
+      # DevTools listens on localhost, for browser-mcp. <-loopback>: a page asking
+      # for localhost goes to the proxy too, and is refused, instead of reaching it.
+      CHROME_CLI: '--remote-debugging-port=9222 --proxy-server=http://egress:3128 --proxy-bypass-list=<-loopback>'
+    volumes:
+      - ${ACCOUNT_DATA:?}/browser:/config
+    networks: [ private ]
+    # Counts in mem_limit.
+    shm_size: 1gb
+    mem_limit: ${ACCOUNT_CHROMIUM_MEM:-1536m}
+    memswap_limit: ${ACCOUNT_CHROMIUM_MEM:-1536m}
+    cpus: ${ACCOUNT_CHROMIUM_CPUS:-2}
+    pids_limit: ${ACCOUNT_CHROMIUM_PIDS:-1024}
+
+  # What the agent drives it through, as chromium:8931.
+  browser-mcp:
+    <<: *service
+    image: mcr.microsoft.com/playwright/mcp
+    network_mode: 'service:chromium'
+    user: '1000:1000'
+    init: false
+    # The watchdog exits to rejoin a chromium that restarted.
+    restart: on-failure
+    entrypoint: [ /usr/bin/tini, -s, --, node, /watchdog.mjs ]
+    command: [ --headless, --browser, chromium, --no-sandbox, --port, '8931', --host, 0.0.0.0, --allowed-hosts, '*',
+      --cdp-endpoint, 'http://localhost:9222', --output-dir, /uploads ]
+    working_dir: /uploads
+    environment:
+      HOME: /tmp
+    volumes:
+      - ${ACCOUNT_DATA:?}/uploads:/uploads
+      - ${ACCOUNT_RELEASE:?}/scripts/browser-mcp-watchdog.mjs:/watchdog.mjs:ro
+    depends_on: [ chromium ]
+    mem_limit: 384m
+    memswap_limit: 384m
+    cpus: 1
+    pids_limit: 128
 
   # Puts the account's model keys on the engine's model calls, so the engine holds
   # none. See gateway.mjs. Not on `out`: it leaves through egress like the rest, or

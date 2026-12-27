@@ -68,6 +68,7 @@ compose() {
   ACCOUNT_ID=$ID ACCOUNT_DATA=$DATA ACCOUNTS_NETWORK=$NETWORK \
   ACCOUNTS_STT_URL=$STT_URL ACCOUNT_STT_HOST=$(sed -E 's#^[a-z]+://([^:/]+).*#\1#' <<< "$STT_URL") \
   ACCOUNT_TZ=$(timezone) \
+  ACCOUNT_BROWSER_PASSWORD=$(cat "$DATA/browser-password" 2>/dev/null || echo unset) \
   ACCOUNT_SUBNET="$SUBNETS.$(cat "$DATA/subnet").0/24" \
     docker compose --env-file /dev/null --progress quiet \
       -p "$PREFIX$ID" -f "$REPO/accounts/compose.yml" "$@"
@@ -131,7 +132,11 @@ prepare() {
   [ -n "$RELEASE" ] || die 'no release yet: run account.sh release'
   # Docker would create it, owned by root.
   [ -d "$REPO/frontend/dist" ] || die 'the frontend is not built yet'
-  mkdir -p "$DATA"/{data/{engine,gateway,swap},ca,trust/chromium,state,workspace/apps,uploads,skills,rules,home}
+  mkdir -p "$DATA"/{data/{engine,gateway,swap},ca,trust/chromium,state,workspace/apps,uploads,skills,rules,home,browser}
+  # Between the backend and the watchable browser; nobody types it.
+  if [ ! -s "$DATA/browser-password" ]; then
+    od -An -N16 -tx1 /dev/urandom | tr -d ' \n' > "$DATA/browser-password"
+  fi
   if [ ! -f "$DATA/subnet" ]; then
     (
       flock 8
