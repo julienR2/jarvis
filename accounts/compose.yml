@@ -30,7 +30,9 @@ x-service: &service
   # here: `npm install` in two accounts would write the same volume at once.
   pull_policy: never
   init: true
-  restart: 'no'
+  # After a crash and after a reboot, so that routines run. `account.sh down` stops
+  # it for good: Docker remembers, which is why the launcher starts nothing itself.
+  restart: unless-stopped
   # Read by `account.sh release`, which keeps a release in use.
   labels: { jarvis.release: '${ACCOUNT_RELEASE_NAME:?}' }
   cap_drop: [ ALL ]
@@ -114,7 +116,7 @@ services:
       # The agent gets placeholders for connectors' secrets, egress the real ones.
       CONNECTOR_SECRETS: swap
       STT_URL: ${ACCOUNTS_STT_URL:-http://stt:9000}
-      TZ: ${TZ:-UTC}
+      TZ: ${ACCOUNT_TZ:-UTC}
     networks:
       private:
         aliases: [ backend ]
@@ -162,7 +164,7 @@ services:
       # As the backend: gives the agent the tool that asks where a secret may go.
       CONNECTOR_SECRETS: swap
       PORT: 3010
-      TZ: ${TZ:-UTC}
+      TZ: ${ACCOUNT_TZ:-UTC}
       CLAUDE_TELEMETRY: ${CLAUDE_TELEMETRY:-false}
       # Each open conversation is a process of a few hundred MB.
       ENGINE_MAX_SESSIONS: ${ACCOUNT_ENGINE_SESSIONS:-4}
@@ -205,7 +207,6 @@ services:
     command: [ node, /gateway.mjs ]
     user: '1000:1000'
     read_only: true
-    restart: on-failure
     environment: *proxy
     volumes:
       - ${JARVIS_REPO:?}/accounts/gateway.mjs:/gateway.mjs:ro
@@ -226,8 +227,6 @@ services:
     command: [ node, /egress.mjs ]
     user: '1000:1000'
     read_only: true
-    # An account whose proxy crashed looks healthy, and its agent is cut off.
-    restart: on-failure
     environment:
       SWAP_SECRETS: /run/swap/credentials.json
       SWAP_CA: /run/ca

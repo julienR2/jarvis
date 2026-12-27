@@ -31,11 +31,21 @@ die() { echo "error: $*" >&2; exit 1; }
 # One command at a time per account. Released when the script exits.
 lock() { exec 9>"$ROOT/.$1.lock"; flock -w 120 9 || die 'busy'; }
 
+# The time zone of the install: TZ in the checkout's .env, where the main stack
+# takes its own. The one thing read from there. Not from our environment first: the
+# launcher's and a shell's differ, and routines would move with whoever started it.
+timezone() {
+  local tz
+  tz=$(sed -nE "s/^[[:space:]]*(export[[:space:]]+)?TZ=[\"']?([A-Za-z0-9_+\/-]*).*/\2/p" "$REPO/.env" 2>/dev/null | tail -n 1) || true
+  echo "${tz:-${TZ:-UTC}}"
+}
+
 # --env-file: Compose would otherwise read a .env from the current directory.
 compose() {
   JARVIS_REPO=$REPO ACCOUNT_RELEASE=${RELEASE:-/none} ACCOUNT_RELEASE_NAME=$(basename "${RELEASE:-none}") \
   ACCOUNT_ID=$ID ACCOUNT_DATA=$DATA ACCOUNTS_NETWORK=$NETWORK \
   ACCOUNTS_STT_URL=$STT_URL ACCOUNT_STT_HOST=$(sed -E 's#^[a-z]+://([^:/]+).*#\1#' <<< "$STT_URL") \
+  ACCOUNT_TZ=$(timezone) \
   ACCOUNT_SUBNET="$SUBNETS.$(cat "$DATA/subnet").0/24" \
     docker compose --env-file /dev/null --progress quiet \
       -p "$PREFIX$ID" -f "$REPO/accounts/compose.yml" "$@"
