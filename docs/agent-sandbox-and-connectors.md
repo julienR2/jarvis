@@ -2,7 +2,8 @@
 
 Status: design, not started. Written 2026-12-04, after a first attempt was
 rolled back (see "What the first attempt taught us"). In account stacks the
-second problem has a simpler answer since: "Connector secrets" in `accounts.md`.
+second problem is solved since, by the fallback of section 2 (our own proxy):
+"Connector secrets" in `accounts.md`.
 
 Two problems, one design:
 

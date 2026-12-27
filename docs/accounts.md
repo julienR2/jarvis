@@ -171,6 +171,7 @@ launcher, `systemctl --user restart jarvis-launcher`.
 | Dependencies: `jarvis_backend-node-modules`, `jarvis_deploy-engine-node-modules` | `state/`, `home/`: CLI state, what the agent installs. Engine only |
 | `agent/CLAUDE.md`, `settings.json`, `mcp.json` | `workspace/`, `uploads/`: files, memory, apps |
 | Shipped skills and rules, copied at each start | `skills/`: those copies plus personal skills |
+| | `ca/`, `trust/`: its certificate authority. Egress only; the public part, engine too |
 
 `stt` and the built frontend are shared too. The checkout's `.env` and the owner's personal skills, rules
 and data are never mounted.
@@ -187,7 +188,8 @@ on the Skills page is undone at the next start.
 | backend | 512 MB | 1 | 256 | `ACCOUNT_BACKEND_{MEM,CPUS,PIDS}` |
 | engine | 2 GB, 4 open sessions | 2 | 512 | `ACCOUNT_ENGINE_{MEM,CPUS,PIDS,SESSIONS}` |
 | playwright | 1.5 GB | 1 | 512 | `ACCOUNT_PLAYWRIGHT_{MEM,CPUS,PIDS}` |
-| egress, gateway | 128 MB each | 1 | 64 | |
+| egress | 192 MB | 1 | 64 | |
+| gateway | 128 MB | 1 | 64 | |
 
 These are ceilings; an idle account uses about 300 MB. Other settings:
 `ACCOUNTS_ROOT` (default `~/.local/state/jarvis-accounts`), `ACCOUNTS_SUBNETS`
@@ -205,6 +207,7 @@ address of the host on them. The one way out is the account's `egress` container
 (`accounts/egress.mjs`), an HTTP proxy that resolves each name itself, refuses any
 address that is not public, and connects to the address it checked. The backend goes
 through it too, because the agent can have it call any URL (a connector's proxy).
+It holds connectors' secrets as well: "Connector secrets" below.
 
 - **Works**: anything that honours `HTTPS_PROXY`, which is set for the agent: the
   Claude CLI, curl, git over https, npm, pip, Python's `urllib`, Node, Chromium. git
@@ -257,39 +260,88 @@ Limits:
 
 ## Connector secrets
 
-The agent uses a connector without reading its secret: it calls the service through
-the backend's proxy (`/api/connectors/<id>/proxy/…`), which adds the credential.
-`CONNECTOR_SECRETS=proxy`, set for the backend in `accounts/compose.yml`, turns this on
-for every connector, whatever its "Jarvis's access" setting. The original install does
-not set it: there, that setting decides.
+The agent gets a placeholder where a connector's secret would be, and uses it like
+the real one: `$GITHUB_TOKEN` in a header, as the password of `git` over https. The
+account's way out puts the real value on the request, only towards the hosts that
+secret is bound to.
 
-- **Secret** is every field, unless its type is Text or Email. Those two are secret as
-  well when the proxy sends them as the credential, or when they are a URL with a
-  password in it. A token typed as Text is readable.
-- **Usable**: HTTP APIs that take the credential in a header, a cookie or a URL
-  parameter, once the proxy is set up in Settings → Connectors ("Also serve it through
-  the proxy").
-- **Not usable by the agent**: anything else. Mail over IMAP or SMTP, git over https,
-  basic auth, a login with a password (PocketBase). The agent is told, and tells the
-  person.
-- **Changes**: only the person changes a connector that holds a secret. The agent can
-  still fill in and set up one that holds none.
-- The proxy sends the credential under the base URL only, redirects included, and
-  removes it from the headers and errors it returns.
+```
+engine ──(placeholder)──> egress:3130 ──(real value)──> api.github.com
+                               └──(as it is)──────────> every other host
+backend, gateway, playwright ──> egress:3128 ─────────> any host, never changed
+```
 
-Limits:
+`CONNECTOR_SECRETS=swap`, set for the backend in `accounts/compose.yml`, turns this on.
+The original install does not set it: there, the agent reads the values, unless a
+connector hides them.
 
-- The agent can do through the proxy whatever the credential allows.
-- What a service answers is passed on as it is. One that repeats the credential in the
-  body of a response, or hands out others (an API that creates tokens), gives it to the
-  agent.
-- The agent can set up a connector that has no secret yet. Check its URL before typing
-  one in.
-- The proxy does not tell apps apart: any app of the account can use any connector that
-  has a proxy.
-- An app opened on the interface's own origin can read the session, and with it every
-  connector. "Apps on a hostname per account" avoids that.
-- A secret stored before was readable by the agent. Replace it if that matters.
+**Where a secret may go**, the first of:
+
+1. the hosts set on the connector ("Where its secrets may go");
+2. those of the service it is named after (`backend/src/connector-hosts.ts`);
+3. the hosts of its own `https://` addresses, on port 443. Not for a password (a
+   website's login), unless the service is in that list.
+
+**A secret with no host is readable**, as on the original install: mail (IMAP, SMTP),
+website logins, keys that sign, SSH, a value with a space or shorter than 8 characters.
+The API says which: `readable: true` on a field for the agent, `swap.readable` on a
+connector for the interface.
+
+**Which fields**: every one, unless its type is Text or Email. An account id typed as a
+password gets a placeholder too, and is refused in a URL: make it Text.
+
+**How it is put in**: in header values and inside HTTP Basic. In the query string only
+if the connector's proxy sends it there; in a small JSON or form body only for
+PocketBase. Only on TLS to port 443, when the address asked for, the TLS server name
+and the `Host` header all name the same bound host.
+
+**Changes**: only the person changes a connector that holds a secret, readable or not:
+its address can say where the secret goes. A change applies to the next request.
+
+A connector set to hide its values gives the agent none, not even a placeholder: it is
+used through the backend's proxy (`/api/connectors/<id>/proxy/…`), as generated apps do.
+There the backend adds the credential itself, under the base URL only.
+
+### What this does not protect
+
+- **Use.** The agent can do with a placeholder all that the secret allows on its service.
+- **A service that gives the value back.** Real values in an answer are turned back into
+  placeholders, but one that comes back compressed all the same, encoded, or in a
+  WebSocket message is not seen. The backend's proxy only removes them from headers.
+  Do not bind a secret to a host that repeats what it is sent. The same goes for a
+  service that hands out new credentials (an API that creates tokens, a login).
+- **Readable secrets**, by definition.
+- **A placeholder sent to a host nothing is bound to** is not seen: that traffic is a
+  tunnel. It arrives as it is, worthless. On a host bound to another secret, or over
+  `http://`, it is a 403 that names the connector.
+- **An address the agent wrote.** It can set up a connector that has no secret yet.
+  Check its addresses before typing one in.
+- **Apps on the interface's own origin** can read the session, and with it every
+  connector. "Apps on a hostname per account" avoids that. The backend's proxy does not
+  tell apps apart: any app can use any connector that has one.
+- **A secret the agent could read before.** Replace it if that matters.
+
+Placeholders do nothing in the separate browser (`playwright`), which goes out by the
+port that changes nothing.
+
+### Its certificates
+
+To put a value in, `egress` opens the TLS of bound hosts, and only those, with
+certificates it makes. Their authority is the account's own, made at the first start:
+
+- `ca/ca.pem`, key included: mounted in `egress` only.
+- `trust/`: the public certificate, alone and with the public roots. Read-only in the
+  engine, whose variables (`accounts/compose.yml`) tell curl, git, Python, Node, npm and
+  pip about it, and a policy file tells Chromium.
+
+A program with its own list of authorities (Java, some Python packages) says that the
+certificate of a bound host is self-signed or not trusted; other hosts work. Point it at
+`/run/trust/bundle.crt`.
+
+To replace the authority: `account.sh down <id>`, delete `ca/ca.pem`, `account.sh up <id>`.
+
+`docker logs <project>-egress-1` says each time a secret is put in or refused: which
+connector, which host, never the value.
 
 ## Not done yet
 
