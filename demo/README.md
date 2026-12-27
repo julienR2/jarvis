@@ -24,7 +24,7 @@ and the demo is gone, with no trace anywhere else in the repo.
 | Its own | `instance/agent`: SQLite DB, conversations, connectors, crons, memory, uploads |
 | Its own | `.env` — fresh JWT and internal secrets, its own admin account |
 | Its own | ports (5273 / 3105) and Docker network |
-| Borrowed | your `CLAUDE_CODE_OAUTH_TOKEN`, so the demo boots into a working chat |
+| Borrowed | the `CLAUDE_CODE_OAUTH_TOKEN` of your root `.env` if there is one, saved on the demo's first start; without it, the wizard asks |
 
 Connector credentials live in the database, not in the code, so the demo starts
 with none. That is the whole privacy argument: a fresh DB cannot leak a

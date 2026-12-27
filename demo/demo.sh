@@ -51,7 +51,8 @@ seed() {
       echo "JWT_SECRET=$(rand)"
       echo "INTERNAL_SECRET=$(rand)"
       # Borrowed so the demo boots straight into a usable chat instead of the
-      # token step of the wizard. It is your subscription either way.
+      # token step of the wizard. Read on the first start only
+      # (backend/src/model-access-migration.ts). It is your subscription either way.
       echo "CLAUDE_CODE_OAUTH_TOKEN=$(from_env CLAUDE_CODE_OAUTH_TOKEN)"
       echo "TZ=$(from_env TZ)"
       echo 'ADMIN_EMAIL=demo@jarvis.local'

@@ -164,9 +164,9 @@ docker compose logs backend | grep setup
 
 It's there so an instance reachable from the internet before you've finished setting it up can't be claimed by someone else. Set `SETUP_CODE` in `.env` to pin your own instead.
 
-Your Claude credentials aren't frozen at setup: Settings → Connection changes them at any time, and can point Jarvis at OpenRouter or any Anthropic-compatible gateway instead. Both are verified before they're saved, and take effect on your next message without a restart. If you go the gateway route, read [Models and providers](#models-and-providers) first — not every model can run the agent.
+Your Claude credentials aren't frozen at setup: Settings → Connection changes them at any time, and can add OpenRouter. Both are verified before they're saved, and take effect on your next message without a restart. If you go the OpenRouter route, read [Models and providers](#models-and-providers) first — not every model can run the agent.
 
-No `.env` file is needed. To pre-seed values instead — a headless install, or handing off a pre-configured instance — copy `.env.example` to `.env` and fill in what you want (OAuth token, admin credentials, timezone).
+No `.env` file is needed. To pre-seed values instead — a headless install, or handing off a pre-configured instance — copy `.env.example` to `.env` and fill in what you want (admin credentials, timezone). Model keys go in Settings instead.
 
 ## Guardrails
 
@@ -193,8 +193,8 @@ Found a vulnerability? See [SECURITY.md](SECURITY.md).
 
 ## Models and providers
 
-Settings → Connection holds the agent's two providers, Anthropic and an
-OpenAI-compatible gateway. Either can be the default for new chats, each carries
+Settings → Connection holds the agent's two providers, a Claude subscription and
+OpenRouter. Either can be the default for new chats, each carries
 its own starting model, and a key is verified with a real test message before it
 is saved.
 
@@ -205,7 +205,7 @@ is saved.
   </picture>
 </p>
 
-Both providers are configured at once, and the **shape of the model id decides where a message goes**: a namespaced id (`openai/gpt-5.6`) goes to the gateway, a bare one (`claude-opus-5`) to Anthropic. That is per-conversation, so a chat on GPT and a chat on Claude can run side by side. The engine and the model picker apply the same rule, so they cannot disagree.
+Both providers are configured at once, and the **shape of the model id decides where a message goes**: a namespaced id (`openai/gpt-5.6`) goes to OpenRouter, a bare one (`claude-opus-5`) to Anthropic. That is per-conversation, so a chat on GPT and a chat on Claude can run side by side. The engine and the model picker apply the same rule, so they cannot disagree.
 
 If you point Jarvis at OpenRouter, the model list is filtered, and **the interesting-looking model you wanted may not be there**. To run the agent, a text model must:
 
