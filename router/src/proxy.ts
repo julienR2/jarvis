@@ -7,7 +7,9 @@ import { ACCOUNT_COOKIE } from './accounts.ts'
 // Per-connection headers, not forwarded. Transfer-Encoding is absent on
 // purpose: Node has already de-chunked what we read and, seeing the header,
 // re-chunks what we write.
-const HOP = new Set(['connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'proxy-connection', 'te', 'trailer', 'upgrade', 'expect'])
+// x-internal-secret: the agent's, for its own backend, which it calls directly. From
+// outside it is never legitimate, and a stolen one must open nothing.
+const HOP = new Set(['connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'proxy-connection', 'te', 'trailer', 'upgrade', 'expect', 'x-internal-secret'])
 const OURS = new RegExp(`^\\s*${ACCOUNT_COOKIE}\\s*=`, 'i')
 
 export const STARTING = { error: 'Jarvis is starting, try again in a moment' }

@@ -660,6 +660,8 @@ export function connectEvents(
  */
 export function withMediaToken(url?: string): string {
   if (!url) return ''
+  // Only this origin's own API: on any other URL the token would go to whoever serves it.
+  if (!url.startsWith('/api/')) return url
   if (!url.startsWith('/api/uploads/files/') && !url.includes('/proxy/')) return url
   const token = getToken()
   if (!token) return url
