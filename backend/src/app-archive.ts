@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, cpSync, statSync } from 'fs'
 import { dirname, extname, join } from 'path'
 import { config } from './config.js'
+import { resolveInside } from './safe-path.js'
 
 // A private conversation's uploads (routes/uploads.ts), and where they are
 // archived: beside the database, never in the agent's workspace.
@@ -88,7 +89,8 @@ function appDirName(conversationId: string, appPath?: string | null): string {
 /** `<kind>/<dirName>` → `<kind>-archive/<dirName>`; no-op when there is nothing there. */
 function archiveDir(kind: 'apps' | 'uploads' | 'private-uploads', dirName: string, base = config.workspaceDir): void {
   const dir = join(base, kind, dirName)
-  if (!existsSync(dir)) return
+  // Not through a link the agent planted: it would bring here what it leads to.
+  if (!resolveInside(join(base, kind), dir)) return
 
   const archiveRoot = join(base, `${kind}-archive`)
   mkdirSync(archiveRoot, { recursive: true })

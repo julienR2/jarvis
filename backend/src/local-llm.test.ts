@@ -280,9 +280,9 @@ test('text files go inline, a zip gives up its text, anything else is named not 
   const dir = mkdtempSync(join(tmpdir(), 'local-llm-'))
   const txt = join(dir, 'a.txt')
   writeFileSync(txt, '﻿hello\n')
-  assert.equal(inlineAttachment({ originalName: 'notes.txt', mimetype: 'text/plain', path: txt }), '<file name="notes.txt">\nhello\n</file>')
+  assert.equal(inlineAttachment({ originalName: 'notes.txt', mimetype: 'text/plain' }, txt), '<file name="notes.txt">\nhello\n</file>')
 
-  const zipped = inlineAttachment({ originalName: 'export.zip', mimetype: 'application/zip', path: FIXTURE_ZIP })
+  const zipped = inlineAttachment({ originalName: 'export.zip', mimetype: 'application/zip' }, FIXTURE_ZIP)
   assert.match(zipped, /<file name="export.zip › _chat.txt">/)
   assert.match(zipped, /On se retrouve à 18h devant la gare/)
   assert.match(zipped, /👍/)
@@ -290,8 +290,8 @@ test('text files go inline, a zip gives up its text, anything else is named not 
 
   const png = join(dir, 'p.png')
   writeFileSync(png, Buffer.from([0x89, 0x50]))
-  assert.match(inlineAttachment({ originalName: 'p.png', mimetype: 'image/png', path: png }), /can only read text/)
-  assert.match(inlineAttachment({ originalName: 'gone.txt', mimetype: 'text/plain', path: join(dir, 'nope') }), /no longer on disk/)
+  assert.match(inlineAttachment({ originalName: 'p.png', mimetype: 'image/png' }, png), /can only read text/)
+  assert.match(inlineAttachment({ originalName: 'gone.txt', mimetype: 'text/plain' }, join(dir, 'nope')), /no longer on disk/)
 })
 
 // ── Privacy ─────────────────────────────────────────────────────────────────

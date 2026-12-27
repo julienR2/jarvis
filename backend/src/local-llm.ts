@@ -609,7 +609,6 @@ const MAX_TEXT_BYTES = 4 * 1024 * 1024
 export interface InlineFile {
   originalName: string
   mimetype: string
-  path: string
 }
 
 /**
@@ -618,17 +617,20 @@ export interface InlineFile {
  * (a WhatsApp export arrives as one on iOS, `_chat.txt` inside), and anything
  * else as a line saying it is there and can't be read — better than the model
  * pretending to have seen a photo.
+ *
+ * `path` is where the file really is, checked by the caller (attachmentFile in
+ * routes/uploads.ts): the one a message carries may point anywhere.
  */
-export function inlineAttachment(file: InlineFile): string {
+export function inlineAttachment(file: InlineFile, path: string | null): string {
   const label = `${file.originalName} (${file.mimetype})`
-  if (!existsSync(file.path)) return `[Attached file ${label}: no longer on disk]`
-  const size = statSync(file.path).size
-  const ext = extname(file.originalName || file.path).toLowerCase()
+  if (!path || !existsSync(path)) return `[Attached file ${label}: no longer on disk]`
+  const size = statSync(path).size
+  const ext = extname(file.originalName || path).toLowerCase()
 
   if (ext === '.zip' || file.mimetype === 'application/zip' || file.mimetype === 'application/x-zip-compressed') {
     if (size > 64 * 1024 * 1024) return `[Attached archive ${label}: too large to open]`
     try {
-      const entries = textEntriesOfZip(readFileSync(file.path), { exts: TEXT_EXT, maxBytes: MAX_TEXT_BYTES })
+      const entries = textEntriesOfZip(readFileSync(path), { exts: TEXT_EXT, maxBytes: MAX_TEXT_BYTES })
       if (!entries.length) return `[Attached archive ${label}: it holds no text files the local model can read]`
       return entries
         .map((e) => fence(`${file.originalName} › ${e.name}`, e.text))
@@ -643,7 +645,7 @@ export function inlineAttachment(file: InlineFile): string {
   if (size > MAX_TEXT_BYTES) {
     return `[Attached file ${label}: ${Math.round(size / 1024)} KB, far beyond what the local model can read at once]`
   }
-  return fence(file.originalName, readFileSync(file.path, 'utf8'))
+  return fence(file.originalName, readFileSync(path, 'utf8'))
 }
 
 function fence(name: string, text: string): string {

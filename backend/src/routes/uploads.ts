@@ -1,11 +1,12 @@
 import type { FastifyInstance } from 'fastify'
 import type { MultipartFile } from '@fastify/multipart'
 import { randomUUID } from 'crypto'
-import { mkdirSync, createWriteStream, renameSync, cpSync, rmSync, existsSync } from 'fs'
-import { join, extname, dirname, basename, resolve, sep } from 'path'
+import { mkdirSync, createWriteStream, renameSync, cpSync, rmSync, statSync } from 'fs'
+import { join, extname, dirname, basename, sep } from 'path'
 import { pipeline } from 'stream/promises'
 import { config } from '../config.js'
 import { isPrivateConversation } from '../private.js'
+import { resolveInside } from '../safe-path.js'
 
 const UPLOADS_DIR = join(config.workspaceDir, 'uploads')
 
@@ -34,6 +35,24 @@ interface StoredFile {
   path: string
 }
 
+/** The real path of `path` if it is a file inside `root`, links resolved. */
+function fileInside(root: string, path: unknown): string | null {
+  const real = typeof path === 'string' ? resolveInside(root, path) : null
+  return real && statSync(real).isFile() ? real : null
+}
+
+/** An attachment as the agent may give one: a file of its workspace, and nothing else this backend sees. */
+export const workspaceFile = (path: unknown): string | null => fileInside(config.workspaceDir, path)
+
+/**
+ * Where a message's attachment really is: in the workspace, or in private storage
+ * if its path says so, which the agent's cannot (routes/internal.ts). Null for
+ * anything else, or once it is gone. Asked at each read: what is at a path of the
+ * workspace can change after the message.
+ */
+export const attachmentFile = (path: string): string | null =>
+  workspaceFile(path) ?? (path?.startsWith(PRIVATE_UPLOADS_DIR + sep) ? fileInside(PRIVATE_UPLOADS_DIR, path) : null)
+
 /**
  * Move a private conversation's attachments out of the agent's workspace.
  *
@@ -45,8 +64,8 @@ interface StoredFile {
  */
 export function privatizeAttachments<T extends StoredFile>(conversationId: string, attachments: T[]): T[] {
   return attachments.map((a) => {
-    const from = resolve(a.path)
-    if (!from.startsWith(UPLOADS_DIR + sep) || !existsSync(from)) return a
+    const from = fileInside(UPLOADS_DIR, a.path)
+    if (!from) return a
     const dir = join(PRIVATE_UPLOADS_DIR, conversationId)
     mkdirSync(dir, { recursive: true, mode: 0o700 })
     const name = basename(from)

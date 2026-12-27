@@ -7,7 +7,7 @@ import { getDb, uuid, normalizeEffort } from '../db.js'
 import { activeRuns, finishRun, getRun, runStatus, stopRunsFor } from '../runs.js'
 import { appAcceptsShares } from '../app-archive.js'
 import { ensureAppToken, rotateAppToken } from '../app-tokens.js'
-import { UPLOADS_DIR, privatizeAttachments } from './uploads.js'
+import { UPLOADS_DIR, attachmentFile, privatizeAttachments } from './uploads.js'
 import {
   sendMessage,
   streamConversation,
@@ -793,7 +793,7 @@ function localSystemPrompt(): string {
 /** A person's turn as the local model reads it: the files, the passage replied to, then what they said. */
 function localUserText(content: string, attachments: Attachment[], replyTo?: ReplyTo, transcribed = false): string {
   const parts: string[] = []
-  for (const a of attachments) parts.push(inlineAttachment(a))
+  for (const a of attachments) parts.push(inlineAttachment(a, attachmentFile(a.path)))
   if (replyTo?.text) {
     parts.push(`Replying to this passage:\n${replyTo.text.split('\n').map((l) => `> ${l}`).join('\n')}`)
   }

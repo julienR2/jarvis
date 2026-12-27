@@ -1,5 +1,5 @@
 import { realpathSync } from 'fs'
-import { sep } from 'path'
+import { resolve, sep } from 'path'
 
 /**
  * The real path of `path`, if it exists and still lies inside `root` once
@@ -11,10 +11,13 @@ import { sep } from 'path'
  * `/jarvis/agent/data/secrets.json` dangles in its own container and resolves
  * to the real file in the backend's. Any route serving files from the
  * workspace (apps, uploads) has to resolve before it reads.
+ *
+ * `root` itself must be no link either: the agent can replace `uploads` with one.
  */
 export function resolveInside(root: string, path: string): string | null {
   try {
     const realRoot = realpathSync(root)
+    if (realRoot !== resolve(root)) return null
     const real = realpathSync(path)
     return real === realRoot || real.startsWith(realRoot + sep) ? real : null
   } catch {

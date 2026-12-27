@@ -31,6 +31,7 @@ import { appChatOf, registerApp } from '../app-chat.js'
 import { handleNotifyCall } from '../notify.js'
 import { query as queryLaunches } from '../launches.js'
 import { LAUNCHER_DIR } from './launcher.js'
+import { workspaceFile } from './uploads.js'
 
 export function checkSecret(req: any, reply: any): boolean {
   if (!hasInternalSecret(req)) {
@@ -536,6 +537,9 @@ export async function internalRoutes(app: FastifyInstance) {
 
       if (!content?.trim() && !attachments?.length) {
         return reply.code(400).send({ error: 'Empty message' })
+      }
+      if (attachments && !(Array.isArray(attachments) && attachments.every((a) => workspaceFile(a?.path)))) {
+        return reply.code(400).send({ error: 'Each attachment needs the path of a file in the workspace' })
       }
 
       const id = processMessage(
