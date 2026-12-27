@@ -219,7 +219,7 @@ services:
     environment:
       PUID: 1000
       PGID: 1000
-      TZ: ${TZ:-UTC}
+      TZ: ${ACCOUNT_TZ:-UTC}
       CUSTOM_USER: jarvis
       # Not a formality here: the engine reaches port 3000 too, and that page can
       # start programs next to the profile. Only the backend is told it.
