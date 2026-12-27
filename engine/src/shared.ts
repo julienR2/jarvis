@@ -140,6 +140,8 @@ export function providerConfig(): ProviderConfig {
 // (list connections, find actions, execute one) over every app connected in
 // the One account. The key goes to that server's env, not the agent's own
 // (though the agent, running as the same user, can read that process's env).
+// In an account stack it is a placeholder: the account's way out, which that
+// server goes through like any other program here, puts the real key on.
 // Read fresh per spawn, like the provider config, so plugging or
 // unplugging applies to the next session. See backend/src/one.ts.
 export function oneMcpServer(): { command: string; args: string[]; env: Record<string, string> } | null {

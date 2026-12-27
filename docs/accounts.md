@@ -254,7 +254,7 @@ Limits:
   Replace it if that matters.
 - `OPENROUTER_API_KEY` is not set for the agent, so the media skill (images, video)
   does not work in an account.
-- One's key and the internal secret are still readable by the agent.
+- The internal secret is still readable by the agent.
 - Claude Code makes a few calls of its own to `api.anthropic.com` (feature flags,
   telemetry), not through the gateway. They carry the placeholder and are refused.
 
@@ -313,6 +313,9 @@ its address can say where the secret goes. A change applies to the next request.
 A connector set to hide its values gives the agent none, not even a placeholder: it is
 used through the backend's proxy (`/api/connectors/<id>/proxy/…`), as generated apps do.
 There the backend adds the credential itself, under the base URL only.
+
+**One's key** (Capabilities → One) goes the same way, bound to `api.withone.ai`,
+with nothing to approve. Switched off there, it is not put in at all.
 
 ### What this does not protect
 

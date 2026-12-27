@@ -11,11 +11,15 @@
  * routes/one.ts and in the engine's `oneMcpServer`. Removing the key — or
  * switching it off — unplugs it without touching anything else.
  *
- * State is two entries in secrets.json: `oneApiKey` and `oneEnabled`.
+ * State is two entries in secrets.json: `oneApiKey` and `oneEnabled`. In an account
+ * stack a third, `onePlaceholder`: what the engine is given instead of the key.
  */
+import { makePlaceholder, syncSwapSecrets } from './connector-swap.js'
 import { readSecrets, writeSecrets } from './secrets.js'
 
-const API_BASE = 'https://api.withone.ai/v1'
+/** The only host One's MCP server calls too, with the key in an `x-one-secret` header. */
+const API_HOST = 'api.withone.ai'
+const API_BASE = `https://${API_HOST}/v1`
 
 export interface OneSettings {
   key: string | null
@@ -33,10 +37,30 @@ export function saveOneSettings(patch: { key?: string | null; enabled?: boolean 
   const s = readSecrets()
   if (patch.key !== undefined) {
     if (patch.key) s.oneApiKey = patch.key
-    else delete s.oneApiKey
+    else {
+      delete s.oneApiKey
+      delete s.onePlaceholder
+    }
   }
   if (patch.enabled !== undefined) s.oneEnabled = patch.enabled
   writeSecrets(s)
+  syncSwapSecrets()
+}
+
+/**
+ * The key, for the account's way out to put on the agent's calls to One
+ * (syncSwapSecrets). Its placeholder is made the first time, then kept when the key
+ * is replaced: a running session goes on with the new one. Nothing while One is off.
+ */
+export function oneSwapEntries(): object[] {
+  const { key, enabled } = oneSettings()
+  if (!key) return []
+  let placeholder = readSecrets().onePlaceholder
+  if (typeof placeholder !== 'string') {
+    placeholder = makePlaceholder(key)
+    writeSecrets({ ...readSecrets(), onePlaceholder: placeholder })
+  }
+  return enabled ? [{ connector: 'one', field: 'API_KEY', placeholder, value: key, hosts: [API_HOST] }] : []
 }
 
 /** Whether the agent should see One right now. */

@@ -11,7 +11,7 @@
 #   data/       database, secrets.json      backend only
 #   data/engine the engine's credentials    engine read-only (backend/src/secrets.ts)
 #   data/gateway the model keys             gateway read-only (same)
-#   data/swap   the connectors' secrets     egress read-only (connector-swap.ts)
+#   data/swap   connectors' secrets, One's  egress read-only (connector-swap.ts)
 #   ca/         a certificate authority     egress only
 #   trust/      its public certificate      egress; engine read-only
 #   state/      CLI state, sessions         engine only

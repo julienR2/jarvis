@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { Readable } from 'node:stream'
 import { extractRequestToken, type Identity } from '../request-auth.js'
 import { conversationByAppToken } from '../app-tokens.js'
+import { SECRETS_SWAP } from '../secrets.js'
 import { hasInternalSecret } from '../security.js'
 import { SERVICES } from '../connector-hosts.js'
 import { answerProposal, getProposal } from '../connector-proposals.js'
@@ -16,7 +17,6 @@ import {
   getConnectorValues,
   proxyTarget,
   redactCredential,
-  SECRETS_SWAP,
   underBase,
 } from '../connectors.js'
 

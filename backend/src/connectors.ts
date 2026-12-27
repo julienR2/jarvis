@@ -1,5 +1,6 @@
 import { syncSwapSecrets } from './connector-swap.js'
 import { getDb } from './db.js'
+import { SECRETS_SWAP } from './secrets.js'
 import type { ConnectorRow } from './types.js'
 
 // ── Connector model ──────────────────────────────────────────────────────────
@@ -58,15 +59,6 @@ export interface ConnectorInput {
 }
 
 // ── Secrets kept from the agent ──────────────────────────────────────────────
-
-/**
- * Account stacks (accounts/compose.yml): the agent gets a placeholder in place of
- * each secret that can be used that way (connector-swap.ts). Unset, it gets the
- * values. Either way, a connector set to hide its values gives none.
- */
-export const SECRETS_SWAP = process.env.CONNECTOR_SECRETS === 'swap'
-// A misspelt value would hand out every secret.
-if (process.env.CONNECTOR_SECRETS && !SECRETS_SWAP) throw new Error('CONNECTOR_SECRETS can only be "swap", or unset')
 
 /** The values the proxy puts on a request. */
 const injectedFields = (p?: ConnectorProxy) =>

@@ -15,9 +15,10 @@
 import { randomInt } from 'crypto'
 import { dirname, join } from 'path'
 import { knownService } from './connector-hosts.js'
-import { getAllConnectors, isSecretField, SECRETS_SWAP, type Connector, type ConnectorField } from './connectors.js'
+import { getAllConnectors, isSecretField, type Connector, type ConnectorField } from './connectors.js'
 import { getDb } from './db.js'
-import { mirror, SECRETS_PATH } from './secrets.js'
+import { oneSwapEntries } from './one.js'
+import { mirror, SECRETS_PATH, SECRETS_SWAP } from './secrets.js'
 
 const SWAP_CREDENTIALS_PATH = join(dirname(SECRETS_PATH), 'swap', 'credentials.json')
 
@@ -128,7 +129,7 @@ function placeholderOf(connectorId: string, f: ConnectorField): string {
 
 // ── What the way out is given ────────────────────────────────────────────────
 
-/** Rewrites its file. At start, and after every change to a connector. */
+/** Rewrites its file. At start, and after every change to a connector or to the One key. */
 export function syncSwapSecrets(): void {
   if (!SECRETS_SWAP) return
   const entries = getAllConnectors().flatMap((conn) => {
@@ -143,5 +144,5 @@ export function syncSwapSecrets(): void {
       body: !!knownService(conn.id)?.body,
     }))
   })
-  mirror('swap', SWAP_CREDENTIALS_PATH, entries)
+  mirror('swap', SWAP_CREDENTIALS_PATH, [...entries, ...oneSwapEntries()])
 }

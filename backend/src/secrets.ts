@@ -20,6 +20,9 @@ import { dirname, join } from 'path'
  * mounted only in the container that puts them on the engine's calls
  * (accounts/gateway.mjs). The engine is told which routes are connected.
  *
+ * With CONNECTOR_SECRETS=swap (same stacks), the One key is a placeholder there, as
+ * connectors' secrets are (connector-swap.ts).
+ *
  * The mirror is a file in a directory of its own (`agent/data/engine/`), which
  * compose mounts read-only into the engine. A directory rather than the file,
  * because the write below is a rename and a file bind mount would stay pinned
@@ -33,6 +36,16 @@ export const ENGINE_CREDENTIALS_PATH =
 /** Whether model keys are kept out of the engine, in the gateway. */
 export const MODEL_GATEWAY = !!process.env.MODEL_GATEWAY_URL
 const GATEWAY_CREDENTIALS_PATH = join(dirname(SECRETS_PATH), 'gateway', 'credentials.json')
+
+/**
+ * Account stacks (accounts/compose.yml): the agent gets a placeholder in place of
+ * each connector secret that can be used that way (connector-swap.ts), and of the
+ * One key. Unset, it gets the values. Either way, a connector set to hide its values
+ * gives none.
+ */
+export const SECRETS_SWAP = process.env.CONNECTOR_SECRETS === 'swap'
+// A misspelt value would hand out every secret.
+if (process.env.CONNECTOR_SECRETS && !SECRETS_SWAP) throw new Error('CONNECTOR_SECRETS can only be "swap", or unset')
 
 export function readSecrets(): Record<string, unknown> {
   try {
@@ -78,7 +91,8 @@ export function syncEngineCredentials(): void {
           providerConnected: !!(model.providerBaseUrl && model.providerAuthToken),
         }
       : model),
-    oneApiKey: str(s.oneApiKey),
+    // None until its placeholder is made (one.ts), rather than the key.
+    oneApiKey: str(s.oneApiKey) && str(SECRETS_SWAP ? s.onePlaceholder : s.oneApiKey),
     oneEnabled: s.oneEnabled !== false,
   })
 }
@@ -98,10 +112,14 @@ export function mirror(reader: string, path: string, creds: object): void {
 }
 
 /**
- * Keep the mirror current when secrets.json is edited by hand on the host.
- * Polling, because inotify does not see through every bind mount.
+ * Keep the mirror current when secrets.json is edited by hand on the host, and
+ * whatever else `onChange` writes from it. Polling, because inotify does not see
+ * through every bind mount.
  */
-export function watchSecrets(): void {
+export function watchSecrets(onChange: () => void): void {
   syncEngineCredentials()
-  watchFile(SECRETS_PATH, { interval: 2000 }, () => syncEngineCredentials())
+  watchFile(SECRETS_PATH, { interval: 2000 }, () => {
+    syncEngineCredentials()
+    onChange()
+  })
 }

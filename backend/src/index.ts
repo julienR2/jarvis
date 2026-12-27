@@ -353,7 +353,7 @@ startArchivePurge()
 
 // The engine reads its credentials from a mirror of secrets.json, not the file
 // itself (see secrets.ts). Written now so a fresh engine finds it.
-watchSecrets()
+watchSecrets(syncSwapSecrets)
 
 // ── Start ────────────────────────────────────────────────────────────────────
 

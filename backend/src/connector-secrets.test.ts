@@ -14,7 +14,8 @@ const { createConnector, deleteConnector, getConnector, proxyTarget, updateConne
 const { makePlaceholder, syncSwapSecrets } = await import('./connector-swap.js')
 const { config } = await import('./config.js')
 const { getDb, uuid } = await import('./db.js')
-const { SECRETS_PATH } = await import('./secrets.js')
+const { ENGINE_CREDENTIALS_PATH, readSecrets, SECRETS_PATH, writeSecrets } = await import('./secrets.js')
+const { saveOneSettings } = await import('./one.js')
 const MIRROR = join(dirname(SECRETS_PATH), 'swap', 'credentials.json')
 
 const app = await connectorApp()
@@ -126,6 +127,32 @@ test('a row from before, and one with a proxy: placeholders too, made when first
   assert.match(entry(id)[0].placeholder, /^xoxp-\d{10}-jvs\w{13,}$/)
   assert.equal((await reads(id)).env.SLACK_USER_TOKEN, entry(id)[0].placeholder)
   assert.equal((await reads(id)).access, 'values')
+})
+
+test("One's key: the engine gets a placeholder, the way out the key for One's API alone", () => {
+  const key = `sk_test_${'Real0'.repeat(8)}`
+  const engine = () => readFileSync(ENGINE_CREDENTIALS_PATH, 'utf8')
+  const given = () => JSON.parse(engine()).oneApiKey
+  // Saved before the account had this: withheld until there is a placeholder.
+  writeSecrets({ ...readSecrets(), oneApiKey: key })
+  assert.equal(given(), undefined)
+  syncSwapSecrets()
+  const placeholder = given()
+  assert.match(placeholder, /^sk_test_jvs[A-Za-z0-9]{37}$/)
+  assert.ok(!engine().includes(key))
+  assert.deepEqual(entry('one'), [{ connector: 'one', field: 'API_KEY', placeholder, value: key, hosts: ['api.withone.ai'] }])
+
+  saveOneSettings({ enabled: false })
+  assert.deepEqual(entry('one'), [])
+  saveOneSettings({ key: `${key}2`, enabled: true })
+  assert.equal(given(), placeholder)
+  assert.equal(entry('one')[0].value, `${key}2`)
+  saveOneSettings({ key: null })
+  assert.equal(given(), undefined)
+  assert.deepEqual(entry('one'), [])
+  saveOneSettings({ key })
+  assert.notEqual(given(), placeholder)
+  saveOneSettings({ key: null })
 })
 
 test('bound by the person first, then by what is known, then by its own https address', async () => {

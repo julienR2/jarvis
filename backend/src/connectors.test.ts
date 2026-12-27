@@ -1,8 +1,11 @@
 // Unit tests for what the agent may change on a connector. Run: npm --prefix backend test
 import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { getDb, initDb, uuid } from './db.js'
 import { agentUpdateConnector, createConnector, getConnector, updateConnector } from './connectors.js'
+import { saveOneSettings } from './one.js'
+import { ENGINE_CREDENTIALS_PATH, readSecrets } from './secrets.js'
 import { agent, connectorApp } from './__fixtures__/connector-app.js'
 
 initDb()
@@ -112,4 +115,12 @@ test('the agent reads the values, or the way to the proxy when they are hidden',
   assert.equal((await patch(open.id)).statusCode, 200)
   assert.equal(getConnector(open.id)!.fields[1].value, 'pw2')
   assert.equal((await patch(hidden.id)).statusCode, 403)
+})
+
+test("without CONNECTOR_SECRETS the engine is given One's key itself", () => {
+  const key = `sk_test_${'Real0'.repeat(8)}`
+  saveOneSettings({ key })
+  assert.equal(JSON.parse(readFileSync(ENGINE_CREDENTIALS_PATH, 'utf8')).oneApiKey, key)
+  assert.equal(readSecrets().onePlaceholder, undefined)
+  saveOneSettings({ key: null })
 })
