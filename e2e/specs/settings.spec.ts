@@ -148,6 +148,34 @@ test.describe('settings', () => {
     await expect(page.getByRole('button', { name: 'Credential field' })).toContainText('API key')
   })
 
+  test('customize › a host Jarvis proposes for a key, shown in full and approved as shown', async ({ page }) => {
+    // The stack runs without CONNECTOR_SECRETS=swap: the backend's part is
+    // connector-proposals.test.ts, this is what the page makes of its answers.
+    const hosts = [`${'long-name.'.repeat(8)}acme.example`, 'uploads.acme.example']
+    let proposal: object | null = { hosts, reason: 'To read your orders' }
+    const connector = () => ({
+      id: 'acme', name: 'Acme', description: '', icon: 'Plug', created_at: 0, updated_at: 0,
+      fields: [{ key: 'API_KEY', label: 'API key', type: 'password' }, { key: 'PASSWORD', label: 'Password', type: 'password' }],
+      swap: { readable: ['PASSWORD'], pending: ['API_KEY'], hosts: [], proposal },
+    })
+    await page.route('**/api/connectors', (route) => route.fulfill({ json: [connector()] }))
+    const answers: unknown[] = []
+    await page.route('**/api/connectors/acme/hosts/*', (route) => {
+      answers.push([route.request().url().split('/').pop(), route.request().postDataJSON()])
+      proposal = null
+      return route.fulfill({ json: { ok: true } })
+    })
+    await page.goto('settings/customize?tab=connectors')
+    const request = page.getByTestId('hosts-request')
+    await expect(request).toContainText(`Send the key of Acme only to ${hosts.join(', ')}?`)
+    await expect(request).toContainText('Jarvis says: “To read your orders”')
+    await expect(page.getByText('Password: Jarvis can read this one')).toBeVisible()
+    await request.getByRole('button', { name: 'Approve' }).click()
+    await expect(request).toHaveCount(0)
+    await expect(page.getByText(/^Not usable yet/)).toBeVisible()
+    expect(answers).toEqual([['approve', { hosts }]])
+  })
+
   test('customize › a connector\'s hosts: suggested from its name and address, set by the person', async ({ page }) => {
     const name = `GitHub ${Date.now()}`
     await page.goto('settings/customize?tab=connectors')

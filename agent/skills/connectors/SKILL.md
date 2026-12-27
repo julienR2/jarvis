@@ -68,6 +68,21 @@ A field marked `"readable": true` is the real value, because it cannot be put in
 on the way out (a mailbox password, a signing key). Do not repeat it in the chat
 or send it anywhere but to its service. The answer's `note` says which is which.
 
+A field marked `"pending": true` has no value at all: nobody said yet where that
+secret may be sent. Find in the service's own documentation which host its API
+takes the key on, and call your `propose_hosts` tool (connector id, hosts, a short
+reason). It shows the user the hosts, to approve in one tap, and waits. Then read
+the connector again. Use it too when a service needs one more host than `hosts`.
+Without that tool, propose with curl, and ask them to approve it in Settings →
+Connectors:
+
+```bash
+curl -s -X POST -H "X-Internal-Secret: $INTERNAL_SECRET" -H "Content-Type: application/json" \
+  "$BACKEND_URL/internal/connectors/<id>/hosts" -d '{ "hosts": ["api.example.com"], "reason": "…" }'
+```
+
+Never ask for the value in the chat instead.
+
 If a placeholder is refused where it should work, tell the user: in Settings →
 Connectors they can check where that connector's secrets may go.
 

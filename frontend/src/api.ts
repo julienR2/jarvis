@@ -527,6 +527,9 @@ export const api = {
     request<ConnectorDetail>('POST', '/connectors', def),
   updateConnector: (id: string, def: ConnectorInput) =>
     request<ConnectorDetail>('PATCH', `/connectors/${id}`, def),
+  /** Answer the hosts Jarvis proposes, as they were shown. Refused (409) if they changed since. */
+  answerHosts: (id: string, hosts: string[], answer: 'approve' | 'refuse') =>
+    request<{ ok: true }>('POST', `/connectors/${id}/hosts/${answer}`, { hosts }),
   deleteConnector: (id: string) => request<{ ok: boolean }>('DELETE', `/connectors/${id}`),
 
   // One (withone.ai) — managed connectors
@@ -835,6 +838,9 @@ export function questionsOf(q: PendingQuestion): AskQuestion[] {
  */
 export const REVIEW_TOOL = 'mcp__jarvis__review_text'
 
+/** Hosts proposed for a connector's secrets. The card shows what the backend holds (HostsRequest). */
+export const HOSTS_TOOL = 'mcp__jarvis__propose_hosts'
+
 export interface ReviewDraft {
   text: string
   /** A few words on what it is and where it goes, when Jarvis gave them. */
@@ -867,6 +873,7 @@ export function describePending(q: PendingQuestion): string {
   if (questions.length) return questions.map((x) => x.question).join(' · ')
   const review = reviewOf(q)
   if (review) return `Review before sending: ${review.note || (review.to && `to ${review.to}`) || review.text.trim().split('\n')[0]}`
+  if (q.tool_name === HOSTS_TOOL) return `Where may the key of "${q.input.connector}" be sent?`
   const input = q.input as Record<string, unknown>
   const detail =
     typeof input.description === 'string' ? input.description
@@ -1153,6 +1160,16 @@ export interface ConnectorInfo {
   hideValues?: boolean
   /** Where its secrets may be sent; in the agent's sandbox they are masked toward these. */
   hosts?: string[]
+  /** Only where Jarvis holds placeholders for the secrets (CONNECTOR_SECRETS=swap). */
+  swap?: {
+    /** Keys of the secrets it reads all the same: they cannot be put in on the way out. */
+    readable: string[]
+    /** Keys of those with nowhere to go yet: it gets nothing of them. */
+    pending: string[]
+    hosts: string[]
+    /** Hosts it proposes, waiting for an answer. */
+    proposal: { hosts: string[]; reason: string } | null
+  }
   created_at: number
   updated_at: number
 }

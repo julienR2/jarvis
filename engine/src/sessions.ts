@@ -743,6 +743,7 @@ function toolLabel(name: string, input: any): string {
   }
 
   if (name === REVIEW_TOOL) return input?.note ? `Text for you to review: ${input.note}` : 'Text for you to review'
+  if (name === HOSTS_TOOL) return 'Asking where a key may be sent'
 
   // MCP tools arrive as mcp__<server>__<action>.
   const mcp = /^mcp__([^_]+(?:_[^_]+)*?)__(.+)$/.exec(name)
@@ -1179,15 +1180,18 @@ function parkAsk(
 
 /** The tool's full name as the CLI reports it — the backend and UI key on it. */
 export const REVIEW_TOOL = 'mcp__jarvis__review_text'
+/** Asks where a connector's secret may be sent; same. */
+const HOSTS_TOOL = 'mcp__jarvis__propose_hosts'
 /** The notify tool: it leaves its own line (the outcome), so its call gets none. */
 const NOTIFY_TOOL = 'mcp__jarvis__notify'
 
 /**
  * Jarvis's own tools, served in-process: review_text, a text the person is
- * about to send or publish, shown in the chat to edit and approve; and notify,
- * the model asking for a badge or a push (backend notify.ts).
+ * about to send or publish, shown in the chat to edit and approve; notify, the
+ * model asking for a badge or a push (backend notify.ts); and, where connectors'
+ * secrets are placeholders, propose_hosts (backend connector-proposals.ts).
  *
- * It parks itself rather than going through canUseTool: in `auto` permission
+ * review_text parks itself rather than going through canUseTool: in `auto` permission
  * mode the classifier may wave an MCP call through without asking, and this
  * call is worthless unanswered. So it is pre-approved, and the handler raises
  * the same `ask` a question does and waits on its answer — the person's
@@ -1254,8 +1258,52 @@ function jarvisServer(sess: Session) {
           return { content: [{ type: 'text' as const, text }] }
         },
       ),
+      ...(process.env.CONNECTOR_SECRETS === 'swap' ? [hostsTool(sess)] : []),
     ],
   })
+}
+
+/**
+ * Records the proposal with the backend, then waits for the person. Their answer
+ * here binds nothing: the card approves with their own session, which the engine,
+ * next to the agent, never holds. So the model is told to look, not that it worked.
+ */
+const hostsTool = (sess: Session) =>
+  tool(
+    'propose_hosts',
+    'Ask the user where a connector\'s secret may be sent, when GET /internal/connectors/<id> says it is `pending`, ' +
+      'or when its service also needs a host that is not in `hosts`. They approve or refuse in one tap.',
+    {
+      connector: z.string().min(1).describe('The connector\'s id.'),
+      hosts: z.array(z.string()).min(1).max(5).describe('Full host names the service\'s own documentation gives, e.g. ["api.example.com"].'),
+      reason: z.string().max(200).optional().describe('One short sentence, in their language: what it is needed for.'),
+    },
+    async (args, extra) => {
+      const text = await callProposeHosts(args).then(
+        async (refused) => {
+          if (refused) return `Not asked: ${refused}`
+          const signal = (extra as { signal?: AbortSignal } | undefined)?.signal ?? new AbortController().signal
+          const answer = await parkAsk(sess, HOSTS_TOOL, args, null, signal)
+          const said = answer.behavior === 'allow' ? 'The user answered.' : answer.message || 'The user refused.'
+          return `${said}\n\nRead the connector again: \`hosts\` says where its secrets may go now. Do not propose a refused host again unless they ask.`
+        },
+        (err: Error) => `Not asked: ${err.message}`,
+      )
+      return { content: [{ type: 'text' as const, text }] }
+    },
+  )
+
+/** Null once recorded, or why it was not. */
+async function callProposeHosts(args: { connector: string; hosts: string[]; reason?: string }): Promise<string | null> {
+  const backend = process.env.BACKEND_URL || 'http://backend:3005'
+  const res = await fetch(`${backend}/internal/connectors/${encodeURIComponent(args.connector)}/hosts`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Internal-Secret': internalSecret() ?? '' },
+    body: JSON.stringify({ hosts: args.hosts, reason: args.reason }),
+  })
+  if (res.ok) return null
+  const body = (await res.json().catch(() => ({}))) as { error?: string }
+  return body.error ?? `the backend answered ${res.status}`
 }
 
 /** Hand a notify call to the backend, which knows the chat's mode. */

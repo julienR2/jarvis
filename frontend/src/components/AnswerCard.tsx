@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Check, MessageCircleQuestion, PencilLine, ShieldCheck, X } from 'lucide-react'
-import { api, describePending, questionsOf, reviewOf, type AskQuestion, type Attachment, type PendingQuestion } from '../api'
+import { api, HOSTS_TOOL, describePending, questionsOf, reviewOf, type AskQuestion, type Attachment, type PendingQuestion } from '../api'
+import { HostsAnswer } from './HostsRequest'
 import { useChatStore } from '../stores/chatStore'
 import { clearReviewEdit, getReviewEdit } from '../lib/reviewEdits'
 
@@ -57,6 +58,8 @@ export default function AnswerCard({
       )}
       {questions.length > 0 ? (
         <CompactQuestions questions={questions} busy={busy} onAnswer={(answers) => send({ answers })} onOpen={onOpen} />
+      ) : question.tool_name === HOSTS_TOOL ? (
+        <HostsAnswer question={question} onDecide={(behavior, message) => send({ behavior, message })} />
       ) : (
         <Approval question={question} busy={busy} onDecide={(behavior, message) => send({ behavior, message })} compact={compact} />
       )}

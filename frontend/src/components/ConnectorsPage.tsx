@@ -24,6 +24,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { api, type ConnectorInfo, type ConnectorDetail, type ConnectorInput, type OneStatus } from '../api'
+import HostsRequest from './HostsRequest'
 import { OneKeyForm } from './OnePanel'
 
 const ICON_MAP: Record<string, LucideIcon> = {
@@ -150,6 +151,7 @@ export default function ConnectorsPanel() {
             connector={c}
             onEdit={() => startEdit(c.id)}
             onDelete={() => remove(c.id)}
+            onChanged={load}
           />
         ))}
         <button
@@ -224,12 +226,16 @@ function ConnectorCard({
   connector,
   onEdit,
   onDelete,
+  onChanged,
 }: {
   connector: ConnectorInfo
   onEdit: () => void
   onDelete: () => void
+  onChanged: () => void
 }) {
   const fieldCount = connector.fields.length
+  const swap = connector.swap
+  const readable = connector.fields.filter((f) => swap?.readable.includes(f.key))
   return (
     <div className='bg-surface border border-border rounded-xl px-4 py-4 flex flex-col gap-3'>
       <div className='flex items-start gap-3'>
@@ -258,8 +264,21 @@ function ConnectorCard({
           <p className='text-xs text-text-muted mt-0.5'>
             {connector.description || `${fieldCount} field${fieldCount === 1 ? '' : 's'}`}
           </p>
+          {readable.map((f) => (
+            <p key={f.key} className='mt-1 flex items-center gap-1 text-[11px] text-text-muted'>
+              <Eye size={11} className='shrink-0' /> {f.label}: Jarvis can read this one
+            </p>
+          ))}
         </div>
       </div>
+
+      {swap?.proposal ? (
+        <HostsRequest connector={connector} onAnswered={onChanged} onChanged={onChanged} />
+      ) : !!swap?.pending.length && (
+        <p className='text-xs text-text-muted'>
+          Not usable yet: Jarvis will ask where its key may go the first time it needs it.
+        </p>
+      )}
 
       <div className='flex items-center gap-2'>
         <button

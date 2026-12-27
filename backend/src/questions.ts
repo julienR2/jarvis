@@ -80,6 +80,13 @@ interface AskQuestion {
  */
 export const REVIEW_TOOL = 'mcp__jarvis__review_text'
 
+/**
+ * Its other tool that waits: hosts proposed for a connector's secrets. What the
+ * person sees and approves is the proposal the backend holds, not this input
+ * (connector-proposals.ts). The answer that comes back here only resumes the turn.
+ */
+export const HOSTS_TOOL = 'mcp__jarvis__propose_hosts'
+
 /** A review_text draft: the text, and what goes out with it. */
 export interface ReviewDraft {
   text: string
@@ -125,6 +132,7 @@ export function describePending(q: Pick<PendingQuestion, 'tool_name' | 'input'>)
   }
   const review = reviewOf(q)
   if (review) return `Review before sending: ${review.note || (review.to && `to ${review.to}`) || firstLine(review.text)}`
+  if (q.tool_name === HOSTS_TOOL) return `Where may the key of "${q.input.connector}" be sent?`
   const input = q.input as Record<string, unknown>
   const detail =
     typeof input.description === 'string' ? input.description

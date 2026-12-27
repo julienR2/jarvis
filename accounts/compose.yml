@@ -159,6 +159,8 @@ services:
       WORKSPACE_DIR: /jarvis/agent/workspace
       BACKEND_URL: http://backend:3005
       MODEL_GATEWAY_URL: *model-gateway
+      # As the backend: gives the agent the tool that asks where a secret may go.
+      CONNECTOR_SECRETS: swap
       PORT: 3010
       TZ: ${TZ:-UTC}
       CLAUDE_TELEMETRY: ${CLAUDE_TELEMETRY:-false}
