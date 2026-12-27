@@ -44,9 +44,7 @@ Returns `fields` (with values) and a flat `env` map keyed by field key.
 
 ### Kinds of access
 
-Each connector has an `access`. The user sets it in Settings → Connectors, except
-on an install that keeps every secret from you: there, a connector that holds one
-is always `proxy` or `none`.
+Each connector has an `access`, which the user sets in Settings → Connectors.
 
 - **`values`** — you read the values and use them yourself, as below.
 - **`proxy`** — the secret values are **withheld from you on purpose**. Secret
@@ -55,9 +53,23 @@ is always `proxy` or `none`.
   backend's proxy instead, which adds the credential — see [Proxy](#proxy).
   Never try to find the value another way, and never ask the user to paste it
   into the chat: keeping it out of your reach is the whole point.
-- **`none`** — withheld in the same way, and there is no proxy to go through:
-  you cannot use this connector, whatever its own skill says. Tell the user, with
-  what the answer's `note` says they can do.
+
+### Placeholders
+
+On some installs a secret field comes back with `"placeholder": true`: its
+`value` (and its entry in `env`) is a stand-in, not the real secret. Use it
+exactly as you would the real one — in a header, as the password of basic auth
+or of git. The real value is put in on the way out, on HTTPS requests to the
+connector's `hosts` only. Anywhere else it does nothing: another host, a page in
+the browser, plain `http://`. Sent to another host that a secret is bound to, it
+is refused with a 403 that says where it works.
+
+A field marked `"readable": true` is the real value, because it cannot be put in
+on the way out (a mailbox password, a signing key). Do not repeat it in the chat
+or send it anywhere but to its service. The answer's `note` says which is which.
+
+If a placeholder is refused where it should work, tell the user: in Settings →
+Connectors they can check where that connector's secrets may go.
 
 ### Masked secrets (the agent's sandbox)
 
