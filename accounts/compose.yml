@@ -11,6 +11,9 @@
 #   data/       database, secrets.json      backend only
 #   data/engine the engine's credentials    engine read-only (backend/src/secrets.ts)
 #   data/gateway the model keys             gateway read-only (same)
+#   data/swap   the connectors' secrets     egress read-only (connector-swap.ts)
+#   ca/         a certificate authority     egress only
+#   trust/      its public certificate      egress; engine read-only
 #   state/      CLI state, sessions         engine only
 #   workspace/  the agent's files, memory   backend and engine
 #   uploads/    workspace/uploads           backend, engine and playwright
@@ -38,7 +41,7 @@ x-service: &service
       max-size: '10m'
       max-file: '3'
 
-# The way out (egress below). Lower case too: curl reads http_proxy only that way.
+# The way out (egress below), as it is. Lower case too: curl reads http_proxy only that way.
 # Node's fetch and http ignore all of them without NODE_USE_ENV_PROXY.
 x-proxy: &proxy
   HTTP_PROXY: http://egress:3128
@@ -46,6 +49,22 @@ x-proxy: &proxy
   http_proxy: http://egress:3128
   https_proxy: http://egress:3128
   NODE_USE_ENV_PROXY: '1'
+
+# The engine's: also puts the connectors' secrets on requests to their hosts
+# (swap.mjs). That takes opening the TLS of those hosts, with certificates of the
+# account's own authority, which each program has its own way of being told about.
+# NODE_EXTRA_CA_CERTS adds to the public roots, the others replace them.
+x-swap-proxy: &swap-proxy
+  HTTP_PROXY: http://egress:3130
+  HTTPS_PROXY: http://egress:3130
+  http_proxy: http://egress:3130
+  https_proxy: http://egress:3130
+  NODE_USE_ENV_PROXY: '1'
+  NODE_EXTRA_CA_CERTS: /run/trust/ca.crt
+  SSL_CERT_FILE: &roots /run/trust/bundle.crt
+  CURL_CA_BUNDLE: *roots
+  REQUESTS_CA_BUNDLE: *roots
+  GIT_SSL_CAINFO: *roots
 
 # The gateway below. Set, the backend writes the model keys for it and not for the
 # engine, and the engine sends its model calls to it.
@@ -92,8 +111,8 @@ services:
       ENGINE_URL: http://engine:3010
       BACKEND_URL: http://backend:3005
       MODEL_GATEWAY_URL: *model-gateway
-      # The agent uses connectors through the backend's proxy, without their secrets.
-      CONNECTOR_SECRETS: proxy
+      # The agent gets placeholders for connectors' secrets, egress the real ones.
+      CONNECTOR_SECRETS: swap
       STT_URL: ${ACCOUNTS_STT_URL:-http://stt:9000}
       TZ: ${TZ:-UTC}
     networks:
@@ -127,9 +146,11 @@ services:
       - ${ACCOUNT_RELEASE:?}/agent/settings.json:/jarvis/agent/settings.json:ro
       - ${ACCOUNT_RELEASE:?}/agent/mcp.json:/jarvis/agent/mcp.json:ro
       - ${ACCOUNT_DATA:?}/data/engine:/run/jarvis:ro
+      - ${ACCOUNT_DATA:?}/trust:/run/trust:ro
+      - ${ACCOUNT_DATA:?}/trust/chromium:/etc/chromium/policies/managed:ro
       - ${ACCOUNT_DATA:?}/home:/home/node
     environment:
-      <<: *proxy
+      <<: *swap-proxy
       NO_PROXY: &engine-direct 'localhost,127.0.0.1,::1,backend,engine,playwright,gateway'
       no_proxy: *engine-direct
       # git over ssh, through the same proxy: ssh has no variable for one.
@@ -144,6 +165,8 @@ services:
       # Each open conversation is a process of a few hundred MB.
       ENGINE_MAX_SESSIONS: ${ACCOUNT_ENGINE_SESSIONS:-4}
     networks: [ private ]
+    # Without the roots it writes, curl and git refuse every site.
+    depends_on: { egress: { condition: service_healthy } }
     healthcheck:
       <<: *health
       test: [ CMD, curl, -fsS, -m, '2', -o, /dev/null, 'http://127.0.0.1:3010/health' ]
@@ -193,6 +216,8 @@ services:
 
   # What the others reach the internet through: public addresses only. See
   # egress.mjs. One per account, so no container is on two accounts' networks.
+  # The only one that holds connectors' secrets, besides the backend, and the key
+  # of the account's certificate authority.
   egress:
     <<: *service
     image: node:25
@@ -201,12 +226,29 @@ services:
     read_only: true
     # An account whose proxy crashed looks healthy, and its agent is cut off.
     restart: on-failure
+    environment:
+      SWAP_SECRETS: /run/swap/credentials.json
+      SWAP_CA: /run/ca
+      SWAP_TRUST: /run/trust
     volumes:
-      # From the checkout, like this file: the two change together.
+      # From the checkout, like this file: they change together.
       - ${JARVIS_REPO:?}/accounts/egress.mjs:/egress.mjs:ro
+      - ${JARVIS_REPO:?}/accounts/swap.mjs:/swap.mjs:ro
+      - ${ACCOUNT_DATA:?}/data/swap:/run/swap:ro
+      - ${ACCOUNT_DATA:?}/ca:/run/ca
+      - ${ACCOUNT_DATA:?}/trust:/run/trust
     networks: [ private, out ]
-    mem_limit: 128m
-    memswap_limit: 128m
+    # What a connection may hold in the kernel counts in mem_limit too, and Linux's
+    # own 6 MB, times a hundred downloads, gets the container killed.
+    sysctls:
+      net.ipv4.tcp_rmem: 4096 65536 262144
+      net.ipv4.tcp_wmem: 4096 16384 131072
+    # It listens once the certificates are written. Any answer will do.
+    healthcheck:
+      <<: *health
+      test: [ CMD, curl, -s, -m, '2', -o, /dev/null, 'http://127.0.0.1:3128/' ]
+    mem_limit: 192m
+    memswap_limit: 192m
     cpus: 1
     pids_limit: 64
 

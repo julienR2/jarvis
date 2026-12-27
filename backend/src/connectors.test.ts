@@ -1,7 +1,7 @@
 // Unit tests for what the agent may change on a connector. Run: npm --prefix backend test
 import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { initDb, uuid } from './db.js'
+import { getDb, initDb, uuid } from './db.js'
 import { agentUpdateConnector, createConnector, getConnector, updateConnector } from './connectors.js'
 import { maskedVars } from './agent-sandbox.js'
 import { agent, connectorApp } from './__fixtures__/connector-app.js'
@@ -89,6 +89,16 @@ test('the agent reads the values, or the way to the proxy when they are hidden',
   assert.deepEqual([noProxy.access, noProxy.proxy, noProxy.env], ['proxy', undefined, { BASE_URL: 'http://svc.test' }])
   updateConnector(hidden.id, { proxy: { baseUrlField: 'BASE_URL' } })
   assert.match((await get(`/internal/connectors/${hidden.id}`)).proxy, new RegExp(`/api/connectors/${hidden.id}/proxy/$`))
+
+  // Nothing of the swap: not in the answers, the person's included, nor on disk.
+  const github = createConnector({ name: `GitHub ${uuid().slice(0, 8)}`, fields: [{ label: 'Token', value: 'ghp_plain' }], hosts: ['api.github.com'] })
+  assert.deepEqual(await get(`/internal/connectors/${github.id}`), {
+    id: github.id, name: github.name, description: '', access: 'values',
+    fields: [{ key: 'TOKEN', label: 'Token', value: 'ghp_plain' }], env: { TOKEN: 'ghp_plain' },
+  })
+  const person = await app.inject({ url: `/api/connectors/${github.id}`, headers: { authorization: 'Bearer test-person' } })
+  assert.deepEqual(person.json(), JSON.parse(JSON.stringify(getConnector(github.id))))
+  assert.equal((getDb().prepare('SELECT COUNT(*) AS n FROM connector_placeholders WHERE connector_id = ?').get(github.id) as any).n, 0)
 
   const listed = await get('/internal/connectors')
   assert.deepEqual([open, hidden].map((c) => listed.find((x: any) => x.id === c.id).access), ['values', 'proxy'])

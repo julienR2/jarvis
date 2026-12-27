@@ -37,6 +37,7 @@ import { dictationRoutes } from './routes/dictation.js'
 import { pushRoutes } from './routes/push.js'
 import { appRoutes } from './routes/apps.js'
 import { internalRoutes } from './routes/internal.js'
+import { syncSwapSecrets } from './connector-swap.js'
 import { connectorRoutes } from './routes/connectors.js'
 import { oneRoutes } from './routes/one.js'
 import { skillRoutes, internalSkillRoutes, commandRoutes } from './routes/skills.js'
@@ -201,6 +202,9 @@ if (config.adminEmail && config.adminPassword) {
 
 // Throwaway instances (the stack e2e/ starts) begin with something to look at.
 if (process.env.SEED_FIXTURES === '1') seedFixtures()
+
+// What the account's way out puts on the agent's requests (accounts).
+syncSwapSecrets()
 
 // Quiet runs closed before their messages were stamped as such.
 markQuietMessages()

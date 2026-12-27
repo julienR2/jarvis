@@ -83,8 +83,8 @@ export function syncEngineCredentials(): void {
   })
 }
 
-function mirror(reader: string, path: string, creds: Record<string, unknown>): void {
-  for (const k of Object.keys(creds)) if (creds[k] === undefined) delete creds[k]
+/** Writes one reader's file, if what it holds changed. */
+export function mirror(reader: string, path: string, creds: object): void {
   let current = ''
   try {
     current = readFileSync(path, 'utf8')

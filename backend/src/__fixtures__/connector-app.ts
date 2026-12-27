@@ -12,7 +12,9 @@ export async function connectorApp() {
   initDb()
   const app = Fastify()
   await app.register(jwt, { secret: config.jwtSecret })
-  app.decorate('authenticate', async (_req: any, reply: any) => { reply.code(401).send({ error: 'Unauthorized' }) })
+  app.decorate('authenticate', async (req: any, reply: any) => {
+    if (req.headers.authorization !== 'Bearer test-person') reply.code(401).send({ error: 'Unauthorized' })
+  })
   await app.register(internalRoutes, { prefix: '/internal' })
   await app.register(connectorRoutes, { prefix: '/api/connectors' })
   return app

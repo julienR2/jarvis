@@ -3,6 +3,7 @@ import { randomUUID } from 'crypto'
 import { mkdirSync } from 'fs'
 import { dirname } from 'path'
 import { config } from './config.js'
+import { knownService } from './connector-hosts.js'
 import type { EffortLevel } from './types.js'
 
 let db: Database.Database
@@ -815,6 +816,15 @@ export function initDb(): void {
     addedHosts = true
   } catch { /* already exists */ }
   if (addedHosts) backfillConnectorHosts(db)
+  // What the agent holds in place of a secret it may use (connector-swap.ts).
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS connector_placeholders (
+      connector_id TEXT NOT NULL REFERENCES connectors(id) ON DELETE CASCADE,
+      field_key TEXT NOT NULL,
+      placeholder TEXT NOT NULL UNIQUE,
+      PRIMARY KEY (connector_id, field_key)
+    )
+  `)
 }
 
 // Before connectors had `hosts`, the agent's sandbox guessed them: well-known
@@ -822,18 +832,6 @@ export function initDb(): void {
 // …URL or …HOST. Kept only to fill the column once, so nothing that was masked
 // stops being masked.
 function backfillConnectorHosts(db: Database.Database): void {
-  const known: Array<[RegExp, string[]]> = [
-    [/github/, ['api.github.com', 'github.com', 'uploads.github.com']],
-    [/slack/, ['slack.com']],
-    [/linear/, ['api.linear.app']],
-    [/notion/, ['api.notion.com']],
-    [/elevenlabs/, ['api.elevenlabs.io']],
-    [/imagerouter/, ['api.imagerouter.io']],
-    [/fathom/, ['api.fathom.ai']],
-    [/brevo/, ['api.brevo.com']],
-    [/posthog/, ['us.posthog.com', 'eu.posthog.com', 'app.posthog.com']],
-    [/lunch-?money/, ['dev.lunchmoney.app']],
-  ]
   const hostOf = (value: string): string | null => {
     const v = value.trim()
     if (!v) return null
@@ -847,7 +845,7 @@ function backfillConnectorHosts(db: Database.Database): void {
   const set = db.prepare('UPDATE connectors SET hosts_json = ? WHERE id = ?')
   for (const row of rows) {
     const hosts = new Set<string>()
-    for (const [re, list] of known) if (re.test(row.id)) list.forEach((h) => hosts.add(h))
+    knownService(row.id)?.hosts?.forEach((h) => hosts.add(h))
     let fields: Array<{ key: string; value: string; type?: string }> = []
     try { fields = JSON.parse(row.fields_json) } catch { /* */ }
     for (const f of fields) {

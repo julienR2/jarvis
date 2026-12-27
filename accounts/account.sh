@@ -99,7 +99,7 @@ prepare() {
   [ -n "$RELEASE" ] || die 'no release yet: run account.sh release'
   # Docker would create it, owned by root.
   [ -d "$REPO/frontend/dist" ] || die 'the frontend is not built yet'
-  mkdir -p "$DATA"/{data/{engine,gateway},state,workspace/apps,uploads,skills,rules,home}
+  mkdir -p "$DATA"/{data/{engine,gateway,swap},ca,trust/chromium,state,workspace/apps,uploads,skills,rules,home}
   if [ ! -f "$DATA/subnet" ]; then
     (
       flock 8

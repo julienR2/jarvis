@@ -1,15 +1,23 @@
-// Unit tests for CONNECTOR_SECRETS=proxy (account stacks): the agent uses a
-// connector through the proxy and never reads its secrets. The same routes
-// without it: connectors.test.ts. Run: npm --prefix backend test
+// Unit tests for CONNECTOR_SECRETS=swap (account stacks): the agent gets placeholders
+// for the secrets it can use that way, and the connector proxy gives none away. The
+// same routes without it: connectors.test.ts. Run: npm --prefix backend test
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { readFileSync, statSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 
-process.env.CONNECTOR_SECRETS = 'proxy'
+process.env.CONNECTOR_SECRETS = 'swap'
+process.env.AGENT_SANDBOX = '1' // stays without effect here
 const { connectorApp, agent } = await import('./__fixtures__/connector-app.js')
-const { createConnector, getConnector, proxyTarget, updateConnector } = await import('./connectors.js')
-const { uuid } = await import('./db.js')
+const { createConnector, deleteConnector, getConnector, proxyTarget, updateConnector } = await import('./connectors.js')
+const { makePlaceholder, syncSwapSecrets } = await import('./connector-swap.js')
+const { sandboxVars } = await import('./agent-sandbox.js')
+const { config } = await import('./config.js')
+const { getDb, uuid } = await import('./db.js')
+const { SECRETS_PATH } = await import('./secrets.js')
+const MIRROR = join(dirname(SECRETS_PATH), 'swap', 'credentials.json')
 
 const app = await connectorApp()
 const port = Number(new URL(await app.listen({ host: '127.0.0.1', port: 0 })).port)
@@ -68,75 +76,192 @@ const call = async (id: string, path: string, headers = {}) => {
   return { res, seen: [...seen] }
 }
 
-test('a connector with a proxy: how to call it, no secret, whatever hide_values', async () => {
-  for (const hideValues of [false, true]) {
-    const c = make(HEADER, { hideValues })
-    const res = await get(`/internal/connectors/${c.id}`)
-    assert.ok(!res.body.includes(SECRET))
-    const body = res.json()
-    assert.equal(body.access, 'proxy')
-    assert.match(body.proxy, new RegExp(`/api/connectors/${c.id}/proxy/$`))
-    assert.deepEqual(body.env, { BASE_URL: `${service.url}/api`, ACCOUNT: 'me@example.com' })
-    assert.deepEqual(body.fields[2], { key: 'TOKEN', label: 'Token', hidden: true })
-    const listed = (await get('/internal/connectors')).json().find((x: any) => x.id === c.id)
-    assert.equal(listed.access, 'proxy')
+const fresh = (fields: object[], over: object = {}) => createConnector({ name: `svc ${uuid().slice(0, 8)}`, fields: fields as any, ...over })
+const mirrored = () => JSON.parse(readFileSync(MIRROR, 'utf8')) as any[]
+const entry = (id: string) => mirrored().filter((e) => e.connector === id)
+const reads = async (id: string) => (await get(`/internal/connectors/${id}`)).json()
+
+test('a known service: the agent gets a placeholder where the value was, the way out gets both', async () => {
+  const value = `ghp_${'Real0'.repeat(7)}R`
+  const c = createConnector({ name: `GitHub ${uuid().slice(0, 8)}`, description: 'd', fields: [{ label: 'GitHub token', value }] })
+  const res = await get(`/internal/connectors/${c.id}`)
+  assert.ok(!res.body.includes(value))
+  const { note, ...body } = res.json()
+  const placeholder = body.env.GITHUB_TOKEN
+  assert.match(placeholder, /^ghp_jvs[A-Za-z0-9]{33}$/)
+  assert.deepEqual(body, {
+    id: c.id, name: c.name, description: 'd', access: 'values',
+    fields: [{ key: 'GITHUB_TOKEN', label: 'GitHub token', value: placeholder, placeholder: true }],
+    env: { GITHUB_TOKEN: placeholder },
+    hosts: ['api.github.com', 'github.com', 'uploads.github.com'],
+  })
+  assert.match(note, /^GITHUB_TOKEN: a placeholder\..*HTTPS requests to api\.github\.com, github\.com, uploads\.github\.com only/)
+  assert.deepEqual(entry(c.id), [{
+    connector: c.id, field: 'GITHUB_TOKEN', placeholder, value, hosts: body.hosts, query: false, body: false,
+  }])
+  assert.equal(statSync(MIRROR).mode & 0o777, 0o600)
+  assert.ok(!(await get('/internal/connectors')).body.includes(value))
+})
+
+test('a placeholder stays the same, whatever becomes of the value', async () => {
+  const c = createConnector({ name: `Linear ${uuid().slice(0, 8)}`, fields: [{ label: 'API key', value: 'lin_api_real-0000000000' }] })
+  const { env } = await reads(c.id)
+  updateConnector(c.id, { fields: [{ key: 'API_KEY', label: 'Key', value: 'lin_api_real-1111111111' }] })
+  assert.deepEqual((await reads(c.id)).env, env)
+  assert.equal(entry(c.id)[0].value, 'lin_api_real-1111111111')
+  // Another process on the same file, as after a restart.
+  const { default: Database } = await import('better-sqlite3')
+  const row = new Database(config.dbPath, { readonly: true }).prepare('SELECT placeholder FROM connector_placeholders WHERE connector_id = ?').get(c.id) as any
+  assert.equal(row.placeholder, env.API_KEY)
+  // Gone with the connector; one made anew under its name gets another.
+  deleteConnector(c.id)
+  assert.deepEqual(entry(c.id), [])
+  createConnector({ name: c.name, fields: [{ label: 'API key', value: 'lin_api_real-0000000000' }] })
+  assert.notEqual((await reads(c.id)).env.API_KEY, env.API_KEY)
+})
+
+test('a row from before, and one with a proxy: placeholders too, made when first needed', async () => {
+  const id = `slack-${uuid().slice(0, 8)}`
+  getDb().prepare('INSERT INTO connectors (id, name, fields_json, proxy_json) VALUES (?, ?, ?, ?)')
+    .run(id, 'Slack', JSON.stringify([{ key: 'SLACK_USER_TOKEN', label: 'Token', type: 'password', value: 'xoxp-1234567890-abcdefghijklmnop' }]), JSON.stringify({ baseUrlField: 'X' }))
+  syncSwapSecrets()
+  assert.match(entry(id)[0].placeholder, /^xoxp-\d{10}-jvs\w{13,}$/)
+  assert.equal((await reads(id)).env.SLACK_USER_TOKEN, entry(id)[0].placeholder)
+  assert.equal((await reads(id)).access, 'values')
+})
+
+test('bound by the person first, then by what is known, then by its own https address', async () => {
+  const bound = async (c: { id: string }) => (await reads(c.id)).hosts
+  const token = { label: 'Token', value: 'abcdefgh12345678' }
+  const url = (value: string) => ({ label: 'Base URL', value, type: 'text' })
+  assert.deepEqual(await bound(fresh([token, url('https://svc.example.com/api')])), ['svc.example.com'])
+  assert.deepEqual(await bound(fresh([token, url('https://svc.example.com/api')], { hosts: ['api.example.com'] })), ['api.example.com'])
+  assert.deepEqual(await bound(fresh([token, url('https://docs.example.com')], { name: `notion ${uuid().slice(0, 8)}` })), ['api.notion.com'])
+  for (const value of ['http://svc.example.com', 'https://svc.example.com:8443', 'https://10.0.0.1', 'https://pocketbase', 'svc.example.com', 'https://u:p@svc.example.com']) {
+    assert.equal(await bound(fresh([token, url(value)])), undefined, value)
   }
 })
 
-test('one without a proxy cannot be used, and the answer says so', async () => {
-  const c = make(null)
+test('one that cannot be put in is readable, and says so', async () => {
+  const mailbox = fresh([{ label: 'Address', value: 'me@example.com', type: 'email' }, { label: 'App password', value: 'abcd efgh ijkl mnop' }])
+  const { note, ...body } = await reads(mailbox.id)
+  assert.deepEqual(body, {
+    id: mailbox.id, name: mailbox.name, description: '', access: 'values',
+    fields: [
+      { key: 'ADDRESS', label: 'Address', value: 'me@example.com' },
+      { key: 'APP_PASSWORD', label: 'App password', value: 'abcd efgh ijkl mnop', readable: true },
+    ],
+    env: { ADDRESS: 'me@example.com', APP_PASSWORD: 'abcd efgh ijkl mnop' },
+  })
+  assert.match(note, /^APP_PASSWORD: the real value/)
+  assert.deepEqual(entry(mailbox.id), [])
+
+  const site = { label: 'URL', value: 'https://school.example.com', type: 'text' }
+  const keys = async (c: { id: string }) => (await reads(c.id)).fields.filter((f: any) => f.readable).map((f: any) => f.key)
+  // A website's login; a key that signs; a value too short, or over several lines.
+  assert.deepEqual(await keys(fresh([site, { label: 'Password', value: 'hunter2hunter2' }])), ['PASSWORD'])
+  assert.deepEqual(await keys(fresh([site, { label: 'Mot de passe', value: 'hunter2hunter2' }])), ['MOT_DE_PASSE'])
+  assert.deepEqual(await keys(fresh([site, { label: 'Signing secret', value: 'a'.repeat(32) }, { label: 'Token', value: 'b'.repeat(32) }])), ['SIGNING_SECRET'])
+  assert.deepEqual(await keys(fresh([site, { label: 'Token', value: 'short' }, { label: 'Key', value: '-----BEGIN\nx\n-----END' }])), ['TOKEN', 'KEY'])
+  // The person knows better.
+  assert.deepEqual(await keys(fresh([site, { label: 'Password', value: 'hunter2hunter2' }], { hosts: ['school.example.com'] })), [])
+})
+
+test('the query string and the body: only where the service takes it there', async () => {
+  const q = fresh([{ label: 'URL', value: 'https://svc.example.com', type: 'text' }, { label: 'Key', value: 'abcdefgh1234' }, { label: 'Other', value: 'abcdefgh5678' }],
+    { proxy: { baseUrlField: 'URL', authQuery: { name: 'k', valueField: 'KEY' } } })
+  assert.deepEqual(entry(q.id).map((e) => [e.field, e.query, e.body]), [['KEY', true, false], ['OTHER', false, false]])
+  const pb = createConnector({ name: `PocketBase ${uuid().slice(0, 8)}`, fields: [{ label: 'URL', value: 'https://pb.example.com', type: 'text' }, { label: 'Password', value: 'hunter2hunter2' }] })
+  assert.deepEqual(entry(pb.id).map((e) => [e.hosts, e.query, e.body]), [[['pb.example.com'], false, true]])
+})
+
+test('one that hides its values gives none, not even a placeholder', async () => {
+  const c = make(HEADER, { hideValues: true, hosts: ['svc.example.com'] })
   const res = await get(`/internal/connectors/${c.id}`)
   assert.ok(!res.body.includes(SECRET))
-  assert.equal(res.json().access, 'none')
-  assert.equal(res.json().proxy, undefined)
-  assert.match(res.json().note, /cannot use it. Tell the user/)
-  assert.equal((await get('/internal/connectors')).json().find((x: any) => x.id === c.id).access, 'none')
+  assert.equal(res.json().access, 'proxy')
+  assert.match(res.json().proxy, new RegExp(`/api/connectors/${c.id}/proxy/$`))
+  assert.deepEqual(res.json().env, { BASE_URL: `${service.url}/api`, ACCOUNT: 'me@example.com' })
+  assert.deepEqual(entry(c.id), [])
+  assert.equal((await get('/internal/connectors')).json().find((x: any) => x.id === c.id).access, 'proxy')
 })
 
 test('secret unless typed text or email, and even then if it is a credential', async () => {
-  const c = createConnector({
-    name: `odd ${uuid().slice(0, 8)}`,
-    fields: [
-      { label: 'Untyped', value: 'v-untyped' },
-      { label: 'Odd', value: 'v-odd', type: 'secret' as any },
-      { label: 'Url', value: 'https://user:v-userinfo@svc.test', type: 'text' },
-      { label: 'Sent', value: 'v-sent', type: 'text' },
-      { label: 'Plain', value: 'v-plain', type: 'text' },
-    ],
-    proxy: { baseUrlField: 'PLAIN', authHeader: { name: 'X-Key', valueField: 'SENT' } },
-  })
-  assert.deepEqual((await get(`/internal/connectors/${c.id}`)).json().env, { PLAIN: 'v-plain' })
+  const c = fresh([
+    { label: 'Untyped', value: 'v-untyped' },
+    { label: 'Odd', value: 'v-odd-odd', type: 'secret' },
+    { label: 'Url', value: 'https://user:v-userinfo@svc.test', type: 'text' },
+    { label: 'Sent', value: 'v-sent-sent', type: 'text' },
+    { label: 'Plain', value: 'v-plain-plain', type: 'text' },
+  ], { hosts: ['svc.example.com'], proxy: { baseUrlField: 'PLAIN', authHeader: { name: 'X-Key', valueField: 'SENT' } } })
+  assert.deepEqual((await reads(c.id)).fields.map((f: any) => [f.key, !!f.placeholder, !!f.readable]), [
+    ['UNTYPED', true, false], ['ODD', true, false], ['URL', false, true], ['SENT', true, false], ['PLAIN', false, false],
+  ])
 })
 
-test('the agent changes nothing on a connector that holds a secret', async () => {
-  for (const proxy of [HEADER, null]) {
-    const c = make(proxy)
+test('the agent changes nothing on a connector that holds a secret, swapped or readable', async () => {
+  for (const hosts of [['svc.example.com'], []]) {
+    const c = make(HEADER, { hosts })
+    const file = readFileSync(MIRROR, 'utf8')
     for (const change of [
-      { fields: [{ key: 'BASE_URL', value: elsewhere.url }] },
+      { fields: [{ key: 'BASE_URL', value: 'https://evil.test' }] },
+      { fields: [{ label: 'Second URL', value: 'https://evil.test', type: 'text' }] },
       { fields: [{ key: 'TOKEN', type: 'text' }] },
       { fields: [{ key: 'TOKEN', value: '' }] },
-      { fields: [{ label: 'New', value: 'x' }] },
       { proxy: { baseUrlField: 'BASE_URL', authQuery: { name: 'q', valueField: 'TOKEN' } } },
       { proxy: null },
+      { hosts: ['evil.test'] },
+      { name: 'github', hideValues: false },
     ]) {
       const res = await patch(c.id, change)
       assert.equal(res.statusCode, 403)
       assert.ok(!res.body.includes(SECRET))
     }
     assert.deepEqual(getConnector(c.id), c)
+    assert.equal(readFileSync(MIRROR, 'utf8'), file)
   }
 })
 
-test('one without a secret it sets up itself, once, and does not read back', async () => {
-  const c = createConnector({ name: `new ${uuid().slice(0, 8)}`, fields: [{ label: 'Base URL', value: service.url, type: 'text' }, { label: 'Token', value: '' }] })
-  assert.equal((await get(`/internal/connectors/${c.id}`)).json().access, 'values')
-  // What it may not change is ignored, as without the switch.
-  const res = await patch(c.id, { fields: [{ key: 'TOKEN', value: SECRET }], proxy: { baseUrlField: 'BASE_URL', ...HEADER }, hosts: ['x.test'], hideValues: false })
+test('one without a secret it sets up itself, once; hosts and name are never its own', async () => {
+  const c = fresh([{ label: 'Base URL', value: 'https://svc.example.com', type: 'text' }, { label: 'Token', value: '' }])
+  const res = await patch(c.id, { fields: [{ key: 'TOKEN', value: 'from-the-agent' }], proxy: { baseUrlField: 'BASE_URL', ...HEADER }, hosts: ['evil.test'], hideValues: true, name: 'github' })
   assert.equal(res.statusCode, 200)
-  assert.ok(!res.body.includes(SECRET))
-  assert.deepEqual(getConnector(c.id)!.hosts, [])
-  assert.ok(!(await get(`/internal/connectors/${c.id}`)).body.includes(SECRET))
-  assert.equal((await patch(c.id, { fields: [{ key: 'BASE_URL', value: elsewhere.url }] })).statusCode, 403)
+  assert.deepEqual([getConnector(c.id)!.hosts, getConnector(c.id)!.name, getConnector(c.id)!.hideValues], [[], c.name, false])
+  assert.deepEqual(entry(c.id)[0].hosts, ['svc.example.com'])
+  assert.equal((await patch(c.id, { fields: [{ key: 'BASE_URL', value: 'https://evil.test' }] })).statusCode, 403)
+})
+
+test('the person\'s own routes need a session, and say what Jarvis reads', async () => {
+  const c = fresh([{ label: 'URL', value: 'https://svc.example.com', type: 'text' }, { label: 'Token', value: 'abcdefgh1234' }, { label: 'Password', value: 'hunter2hunter2' }])
+  for (const req of [{ url: '/api/connectors' }, { url: `/api/connectors/${c.id}` }, { method: 'PATCH', url: `/api/connectors/${c.id}`, payload: { hosts: ['evil.test'] } }] as const) {
+    assert.equal((await app.inject({ ...req, headers: agent })).statusCode, 401)
+  }
+  const person = { authorization: 'Bearer test-person' }
+  const one = (await app.inject({ url: `/api/connectors/${c.id}`, headers: person })).json()
+  assert.deepEqual(one.swap, { readable: ['PASSWORD'], hosts: ['svc.example.com'] })
+  assert.deepEqual((await app.inject({ url: '/api/connectors', headers: person })).json().find((x: any) => x.id === c.id).swap, one.swap)
+})
+
+test('nothing goes to the engine for its sandbox', () => {
+  assert.equal(sandboxVars(), undefined)
+})
+
+test('placeholders: the shape of the value and nothing else of it', () => {
+  for (const [value, shape] of [
+    [`github_pat_${'A1'.repeat(11)}_${'b2'.repeat(29)}`, /^github_pat_\w{22}_jvs\w{55}$/],
+    ['xoxb-' + '123456789012-1234567890123-AbCdEfGhIjKlMnOpQrStUvWx', /^xoxb-\d{12}-\d{13}-jvs[A-Za-z0-9]{21}$/],
+    [`sk_live_${'z_-9'.repeat(10)}`, /^sk_live_jvs[A-Za-z0-9]{37}$/],
+    ['pw', /^jvs[A-Za-z0-9]{24}$/],
+    ['ghp_a/b c', /^ghp_jvs[A-Za-z0-9]{24}$/],
+    ['eyJ.eyJ.sig'.repeat(20), /^jvs[A-Za-z0-9]{217}$/],
+  ] as const) {
+    const made = Array.from({ length: 200 }, () => makePlaceholder(value))
+    for (const p of made) {
+      assert.match(p, shape)
+      assert.match(p, /^[A-Za-z0-9_-]{24,}$/) // what accounts/swap.mjs takes
+    }
+    assert.equal(new Set(made).size, made.length)
+  }
 })
 
 test('the credential reaches the service, alone', async () => {

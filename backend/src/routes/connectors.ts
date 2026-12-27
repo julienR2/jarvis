@@ -3,7 +3,8 @@ import { Readable } from 'node:stream'
 import { extractRequestToken } from '../request-auth.js'
 import { conversationByAppToken } from '../app-tokens.js'
 import { hasInternalSecret } from '../security.js'
-import type { ConnectorInput } from '../connectors.js'
+import { swapState } from '../connector-swap.js'
+import type { Connector, ConnectorInput } from '../connectors.js'
 import {
   getAllConnectors,
   getConnector,
@@ -13,17 +14,24 @@ import {
   getConnectorValues,
   proxyTarget,
   redactCredential,
-  SECRETS_VIA_PROXY,
+  SECRETS_SWAP,
   underBase,
 } from '../connectors.js'
 
 export async function connectorRoutes(app: FastifyInstance) {
   const auth = { onRequest: [app.authenticate] }
 
+  // For the person: which secrets Jarvis reads, and where the others may go.
+  const withSwap = (c: Connector) => {
+    if (!SECRETS_SWAP) return c
+    const { readable, hosts } = swapState(c)
+    return { ...c, swap: { readable, hosts } }
+  }
+
   // GET / — list all connectors (without field values)
   app.get('/', auth, async () => {
     return getAllConnectors().map((c) => ({
-      ...c,
+      ...withSwap(c),
       fields: c.fields.map(({ key, label, type }) => ({ key, label, type })),
     }))
   })
@@ -32,13 +40,13 @@ export async function connectorRoutes(app: FastifyInstance) {
   app.get<{ Params: { id: string } }>('/:id', auth, async (req, reply) => {
     const conn = getConnector(req.params.id)
     if (!conn) return reply.code(404).send({ error: 'Unknown connector' })
-    return conn
+    return withSwap(conn)
   })
 
   // POST / — create a connector
   app.post('/', auth, async (req, reply) => {
     try {
-      return reply.code(201).send(createConnector((req.body ?? {}) as ConnectorInput))
+      return reply.code(201).send(withSwap(createConnector((req.body ?? {}) as ConnectorInput)))
     } catch (err: any) {
       return reply.code(400).send({ error: err?.message ?? 'Invalid connector' })
     }
@@ -49,7 +57,7 @@ export async function connectorRoutes(app: FastifyInstance) {
     try {
       const updated = updateConnector(req.params.id, (req.body ?? {}) as ConnectorInput)
       if (!updated) return reply.code(404).send({ error: 'Unknown connector' })
-      return updated
+      return withSwap(updated)
     } catch (err: any) {
       return reply.code(400).send({ error: err?.message ?? 'Invalid connector' })
     }
@@ -98,7 +106,7 @@ export async function connectorRoutes(app: FastifyInstance) {
     }
     const qs = url.search
     const base = baseUrl.replace(/\/$/, '')
-    const target = SECRETS_VIA_PROXY ? proxyTarget(base, req.url, qs) : `${base}/${path}${qs}`
+    const target = SECRETS_SWAP ? proxyTarget(base, req.url, qs) : `${base}/${path}${qs}`
     if (!target) return reply.code(400).send({ error: `Not a path under ${conn.proxy.baseUrlField}` })
 
     // The caller's headers go upstream (an API wants its Accept, its version
@@ -113,7 +121,7 @@ export async function connectorRoutes(app: FastifyInstance) {
     if (conn.proxy.authHeader) {
       const v = values[conn.proxy.authHeader.valueField]
       // The caller's own, in lower case, would be sent along with it.
-      if (v && SECRETS_VIA_PROXY) delete headers[conn.proxy.authHeader.name.toLowerCase()]
+      if (v && SECRETS_SWAP) delete headers[conn.proxy.authHeader.name.toLowerCase()]
       if (v) headers[conn.proxy.authHeader.name] = `${conn.proxy.authHeader.prefix ?? ''}${v}`
     }
     if (conn.proxy.cookieField) {
@@ -156,7 +164,7 @@ export async function connectorRoutes(app: FastifyInstance) {
         const location = upstream.headers.get('location')
         if (upstream.status < 300 || upstream.status >= 400 || !location || hop >= 5) break
         const to = new URL(location, next)
-        if (to.origin !== origin || (SECRETS_VIA_PROXY && !underBase(base, to))) break // handed back as-is, credential not sent
+        if (to.origin !== origin || (SECRETS_SWAP && !underBase(base, to))) break // handed back as-is, credential not sent
         next = to.toString()
         // 303 (and, by convention, 301/302 after a POST) turn into a GET.
         if (upstream.status === 303 || ((upstream.status === 301 || upstream.status === 302) && method === 'POST')) {
@@ -166,7 +174,7 @@ export async function connectorRoutes(app: FastifyInstance) {
       }
     } catch (err: any) {
       // The message can quote the URL or the header it could not use, credential included.
-      return reply.code(502).send({ error: 'Upstream unreachable', message: SECRETS_VIA_PROXY ? err?.cause?.code : err?.message })
+      return reply.code(502).send({ error: 'Upstream unreachable', message: SECRETS_SWAP ? err?.cause?.code : err?.message })
     }
 
     reply.code(upstream.status)
@@ -176,7 +184,7 @@ export async function connectorRoutes(app: FastifyInstance) {
     for (const h of ['content-type', 'content-length', 'content-disposition', 'last-modified', 'etag', 'cache-control', 'link', 'location']) {
       if (h === 'content-length' && compressed) continue
       const v = upstream.headers.get(h)
-      if (v) reply.header(h, SECRETS_VIA_PROXY && h !== 'content-length' ? redactCredential(conn, v) : v)
+      if (v) reply.header(h, SECRETS_SWAP && h !== 'content-length' ? redactCredential(conn, v) : v)
     }
     if (!upstream.body) return reply.send()
     return reply.send(Readable.fromWeb(upstream.body as any))

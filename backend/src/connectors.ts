@@ -1,3 +1,4 @@
+import { syncSwapSecrets } from './connector-swap.js'
 import { getDb } from './db.js'
 import type { ConnectorRow } from './types.js'
 
@@ -60,18 +61,20 @@ export interface ConnectorInput {
 // ── Secrets kept from the agent ──────────────────────────────────────────────
 
 /**
- * Account stacks (accounts/compose.yml): the agent never gets a connector's
- * secrets, whatever its `hideValues`. It calls the service through the proxy, or
- * not at all. Unset, each connector's own setting decides.
+ * Account stacks (accounts/compose.yml): the agent gets a placeholder in place of
+ * each secret that can be used that way (connector-swap.ts). Unset, it gets the
+ * values. Either way, a connector set to hide its values gives none.
  */
-export const SECRETS_VIA_PROXY = process.env.CONNECTOR_SECRETS === 'proxy'
+export const SECRETS_SWAP = process.env.CONNECTOR_SECRETS === 'swap'
+// A misspelt value would hand out every secret.
+if (process.env.CONNECTOR_SECRETS && !SECRETS_SWAP) throw new Error('CONNECTOR_SECRETS can only be "swap", or unset')
 
 /** The values the proxy puts on a request. */
 const injectedFields = (p?: ConnectorProxy) =>
   [p?.authHeader?.valueField, p?.cookieField?.valueField, p?.authQuery?.valueField].filter((k): k is string => !!k)
 
 /**
- * With SECRETS_VIA_PROXY: everything is secret unless its type says otherwise —
+ * With SECRETS_SWAP: everything is secret unless its type says otherwise —
  * and even then when the proxy sends it as the credential, or it is a URL with a
  * password in it.
  */
@@ -80,14 +83,7 @@ export function isSecretField(conn: Connector, f: ConnectorField): boolean {
   return injectedFields(conn.proxy).includes(f.key) || /^[a-z][a-z0-9+.-]*:\/\/[^/?#]*@/i.test(f.value)
 }
 
-const holdsSecret = (conn: Connector) => conn.fields.some((f) => f.value && isSecretField(conn, f))
-
-/** What the agent can do with a connector. `none`: it holds a secret and has no proxy to be used through. */
-export function agentAccess(conn: Connector): 'values' | 'proxy' | 'none' {
-  if (!SECRETS_VIA_PROXY) return conn.hideValues ? 'proxy' : 'values'
-  if (!holdsSecret(conn)) return 'values'
-  return conn.proxy && conn.fields.some((f) => f.key === conn.proxy!.baseUrlField && f.value) ? 'proxy' : 'none'
-}
+export const holdsSecret = (conn: Connector) => conn.fields.some((f) => f.value && isSecretField(conn, f))
 
 /** Whether `url` is the connector's service: same origin, under the base URL's path. */
 export function underBase(base: string, url: URL): boolean {
@@ -253,6 +249,7 @@ export function createConnector(input: ConnectorInput): Connector {
     input.hideValues ? 1 : 0,
     JSON.stringify(hosts),
   )
+  syncSwapSecrets()
   return getConnector(id)!
 }
 
@@ -278,6 +275,7 @@ export function updateConnector(id: string, input: ConnectorInput): Connector | 
     JSON.stringify(hosts),
     id,
   )
+  syncSwapSecrets()
   return getConnector(id)!
 }
 
@@ -297,13 +295,14 @@ export interface AgentConnectorInput {
  * whether the values are hidden and where its secrets may go (`hosts`) stay
  * the person's too.
  *
- * With SECRETS_VIA_PROXY, holding a secret is the same as hiding it.
+ * With SECRETS_SWAP, one that holds a secret is the person's to change: a URL
+ * can say where the secret goes, even one the agent reads today.
  */
 export function agentUpdateConnector(id: string, input: AgentConnectorInput): Connector | null {
   const existing = getConnector(id)
   if (!existing) return null
   if (existing.hideValues) throw new Error('This connector hides its values from you: only the user changes it, in Settings → Connectors.')
-  if (SECRETS_VIA_PROXY && holdsSecret(existing)) throw new Error('This connector holds a secret, which is kept from you: only the user changes it, in Settings → Connectors.')
+  if (SECRETS_SWAP && holdsSecret(existing)) throw new Error('This connector holds a secret: only the user changes it, in Settings → Connectors.')
 
   const fields = existing.fields.map((f) => ({ ...f }))
   for (const f of input.fields ?? []) {
@@ -337,7 +336,9 @@ export function agentUpdateConnector(id: string, input: AgentConnectorInput): Co
 }
 
 export function deleteConnector(id: string): boolean {
-  return getDb().prepare('DELETE FROM connectors WHERE id = ?').run(id).changes > 0
+  const deleted = getDb().prepare('DELETE FROM connectors WHERE id = ?').run(id).changes > 0
+  syncSwapSecrets()
+  return deleted
 }
 
 // Flat { key: value } map for a connector — used by the proxy handler and the

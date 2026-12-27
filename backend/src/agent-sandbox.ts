@@ -17,9 +17,10 @@
 // readable ("values") until an adapter or a broker takes it over.
 
 import type { Connector } from './connectors.js'
-import { getAllConnectors } from './connectors.js'
+import { getAllConnectors, SECRETS_SWAP } from './connectors.js'
 
-export const AGENT_SANDBOX = process.env.AGENT_SANDBOX === '1'
+/** Not with SECRETS_SWAP: it would send the values to the engine. */
+export const AGENT_SANDBOX = process.env.AGENT_SANDBOX === '1' && !SECRETS_SWAP
 
 export interface MaskedVar {
   name: string

@@ -8,7 +8,8 @@ import { readFileSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import { getDb, uuid, normalizeEffort } from '../db.js'
 import { processMessage, type Attachment } from './conversations.js'
-import { agentAccess, agentUpdateConnector, getAllConnectors, getConnector, isSecretField, SECRETS_VIA_PROXY, type AgentConnectorInput, type ConnectorField } from '../connectors.js'
+import { swapState } from '../connector-swap.js'
+import { agentUpdateConnector, getAllConnectors, getConnector, holdsSecret, isSecretField, SECRETS_SWAP, type AgentConnectorInput, type ConnectorField } from '../connectors.js'
 import { listOneConnections, oneActive } from '../one.js'
 import { archiveAppDir } from '../app-archive.js'
 import { schedule, rescheduleAll, fireCron } from '../crons.js'
@@ -844,8 +845,7 @@ export async function internalRoutes(app: FastifyInstance) {
       hasProxy: !!c.proxy,
       // 'values': read them with GET /connectors/:id. 'proxy': the secret ones
       // are withheld; call the service through the proxy, which adds them.
-      // 'none': withheld, and no proxy to call.
-      access: agentAccess(c),
+      access: c.hideValues ? 'proxy' : 'values',
       fields: c.fields.map(({ key, label }) => ({ key, label })),
     }))
     if (!oneActive()) return own
@@ -874,29 +874,37 @@ export async function internalRoutes(app: FastifyInstance) {
   // A connector set to hide its values from Jarvis keeps its secret fields
   // here: they come back as `hidden`, left out of `env`, and the answer says
   // how to reach the service instead — through the proxy, which attaches them.
+  //
+  // With SECRETS_SWAP the answer has the same shape, so that skills and scripts
+  // use it unchanged: `value` and `env` hold a placeholder where one can be used.
   app.get<{ Params: { id: string } }>('/connectors/:id', async (req, reply) => {
     if (!checkSecret(req, reply)) return
     const conn = getConnector(req.params.id)
     if (!conn) return reply.code(404).send({ error: 'Unknown connector' })
-    if (SECRETS_VIA_PROXY) {
-      const access = agentAccess(conn)
-      const secret = (f: ConnectorField) => !!f.value && isSecretField(conn, f)
+    if (SECRETS_SWAP && !conn.hideValues) {
+      const { placeholders, readable, hosts } = swapState(conn)
+      const value = (f: { key: string; value: string }) => placeholders.get(f.key) ?? f.value
+      const notes = [
+        placeholders.size && `${[...placeholders.keys()].join(', ')}: a placeholder. Use it as you would the value: in a header, or as the password of basic auth or git. ` +
+          `The real one is put in on the way out, on HTTPS requests to ${hosts.join(', ')} only; it does nothing anywhere else, in a browser page included. ` +
+          'If it is refused where it should work, the user can check this connector in Settings → Connectors: where its secrets may go, and Text as the type of what is no secret (an account id).',
+        readable.length && `${readable.join(', ')}: the real value, which you can read, because it cannot be put in on the way out. Do not repeat it in the chat or send it anywhere but to its service.`,
+      ].filter(Boolean)
       return {
         id: conn.id,
         name: conn.name,
         description: conn.description,
-        access,
-        fields: conn.fields.map((f) =>
-          secret(f) ? { key: f.key, label: f.label, hidden: true } : { key: f.key, label: f.label, value: f.value },
-        ),
-        env: Object.fromEntries(conn.fields.filter((f) => !secret(f)).map((f) => [f.key, f.value])),
-        ...(access === 'proxy' && {
-          proxy: `${config.internalUrl}/api/connectors/${conn.id}/proxy/`,
-          note: 'Secret values are withheld. Call the service through `proxy` + the API path (GET, POST, PUT, PATCH or DELETE), with the X-Internal-Secret header; the credential is added for you. It is only added where the user set it up: a service that wants it elsewhere (a login body, basic auth) cannot be used here. Tell the user if so.',
-        }),
-        ...(access === 'none' && {
-          note: 'Secret values are withheld and this connector has no proxy set up, so you cannot use it. Tell the user. If the service is an HTTP API that takes its key in a header, a cookie or a URL parameter, they can set up its proxy in Settings → Connectors. Mail (IMAP, SMTP), git and services that need a login with a password cannot be used here.',
-        }),
+        access: 'values',
+        fields: conn.fields.map((f) => ({
+          key: f.key,
+          label: f.label,
+          value: value(f),
+          ...(placeholders.has(f.key) && { placeholder: true }),
+          ...(readable.includes(f.key) && { readable: true }),
+        })),
+        env: Object.fromEntries(conn.fields.map((f) => [f.key, value(f)])),
+        ...(placeholders.size && { hosts }),
+        ...(notes.length && { note: notes.join(' ') }),
       }
     }
     // In the agent's sandbox, a masked secret is already in the agent's
@@ -904,8 +912,8 @@ export async function internalRoutes(app: FastifyInstance) {
     // hosts (agent-sandbox.ts). Its value is never handed out here.
     const masked = AGENT_SANDBOX ? maskedVars() : null
     const maskedName = (key: string) => masked?.get(`${conn.id}/${key}`)?.name
-    const hidden = (f: { key: string; type?: string }) =>
-      (conn.hideValues && (f.type ?? 'password') === 'password') || !!maskedName(f.key)
+    const hidden = (f: ConnectorField) =>
+      (conn.hideValues && (SECRETS_SWAP ? isSecretField(conn, f) : (f.type ?? 'password') === 'password')) || !!maskedName(f.key)
     const env: Record<string, string> = {}
     for (const f of conn.fields) if (!hidden(f)) env[f.key] = f.value
     const inEnv = conn.fields.filter((f) => maskedName(f.key)).map((f) => ({ key: f.key, variable: maskedName(f.key)! }))
@@ -967,7 +975,7 @@ export async function internalRoutes(app: FastifyInstance) {
         proxy: updated.proxy ?? null,
       }
     } catch (err: any) {
-      return reply.code(conn.hideValues || agentAccess(conn) !== 'values' ? 403 : 400).send({ error: err?.message ?? 'Invalid change' })
+      return reply.code(conn.hideValues || (SECRETS_SWAP && holdsSecret(conn)) ? 403 : 400).send({ error: err?.message ?? 'Invalid change' })
     }
   })
 
