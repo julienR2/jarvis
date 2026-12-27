@@ -19,10 +19,13 @@ Uses the **`gmail`** connector → sets `$GMAIL_ADDRESS`, `$GMAIL_APP_PASSWORD`.
 
 ## Read / Search emails (IMAP via curl)
 
+Keep the `${HTTPS_PROXY:+…}` line: some installs only reach the mail server through that proxy, and elsewhere it expands to nothing.
+
 ### List latest emails in INBOX
 
 ```bash
-curl -s --url "imaps://imap.gmail.com:993/INBOX" \
+curl -s ${HTTPS_PROXY:+--proxytunnel -x "$HTTPS_PROXY"} \
+  --url "imaps://imap.gmail.com:993/INBOX" \
   --user "${GMAIL_ADDRESS}:${GMAIL_APP_PASSWORD}" \
   -X "FETCH 1:10 (ENVELOPE)"
 ```
@@ -30,7 +33,8 @@ curl -s --url "imaps://imap.gmail.com:993/INBOX" \
 ### Search unread emails
 
 ```bash
-curl -s --url "imaps://imap.gmail.com:993/INBOX" \
+curl -s ${HTTPS_PROXY:+--proxytunnel -x "$HTTPS_PROXY"} \
+  --url "imaps://imap.gmail.com:993/INBOX" \
   --user "${GMAIL_ADDRESS}:${GMAIL_APP_PASSWORD}" \
   -X 'SEARCH UNSEEN'
 ```
@@ -38,7 +42,8 @@ curl -s --url "imaps://imap.gmail.com:993/INBOX" \
 ### Fetch a specific message by UID
 
 ```bash
-curl -s --url "imaps://imap.gmail.com:993/INBOX;UID=<uid>" \
+curl -s ${HTTPS_PROXY:+--proxytunnel -x "$HTTPS_PROXY"} \
+  --url "imaps://imap.gmail.com:993/INBOX;UID=<uid>" \
   --user "${GMAIL_ADDRESS}:${GMAIL_APP_PASSWORD}" \
   -X "UID FETCH <uid> (BODY[])"
 ```
@@ -49,13 +54,17 @@ curl -s --url "imaps://imap.gmail.com:993/INBOX;UID=<uid>" \
 
 For anything beyond simple listing, use Python (available in the container):
 
+Connect with the classes of `mailnet.py` (next to this file), not `imaplib`/`smtplib` directly: it goes through the proxy where one is needed.
+
 ```python
-import email, imaplib
+import email, os, ssl, sys
+sys.path.insert(0, os.path.join(os.environ["CLAUDE_CONFIG_DIR"], "skills/gmail"))
+import mailnet
 
 GMAIL = "${GMAIL_ADDRESS}"
 APP_PW = "${GMAIL_APP_PASSWORD}"
 
-mail = imaplib.IMAP4_SSL("imap.gmail.com")
+mail = mailnet.IMAP4_SSL("imap.gmail.com", ssl_context=ssl.create_default_context())
 mail.login(GMAIL, APP_PW)
 mail.select("INBOX")
 
@@ -78,8 +87,10 @@ Run with: `python3 /tmp/gmail_read.py`
 ## Send email (SMTP via Python)
 
 ```python
-import smtplib
+import os, ssl, sys
 from email.mime.text import MIMEText
+sys.path.insert(0, os.path.join(os.environ["CLAUDE_CONFIG_DIR"], "skills/gmail"))
+import mailnet
 
 GMAIL = "${GMAIL_ADDRESS}"
 APP_PW = "${GMAIL_APP_PASSWORD}"
@@ -89,8 +100,8 @@ msg["Subject"] = "Subject here"
 msg["From"] = GMAIL
 msg["To"] = "recipient@example.com"
 
-with smtplib.SMTP("smtp.gmail.com", 587) as smtp:
-    smtp.starttls()
+with mailnet.SMTP("smtp.gmail.com", 587) as smtp:  # for port 465: mailnet.SMTP_SSL, no starttls
+    smtp.starttls(context=ssl.create_default_context())
     smtp.login(GMAIL, APP_PW)
     smtp.send_message(msg)
 ```

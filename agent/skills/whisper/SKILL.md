@@ -6,35 +6,29 @@ allowed-tools: Bash, Read, Write
 
 # Whisper Skill — Local Speech-to-Text
 
-Transcribe audio files with the self-hosted speech-to-text service that ships with Jarvis. It runs entirely on the local Docker network — no external API, no API key, nothing leaves the box. Prefer this when the user explicitly asks for Whisper or wants private/local transcription; otherwise the `elevenlabs` skill is the cloud alternative (it adds speaker labels and timestamps).
+Transcribe audio files with the self-hosted speech-to-text service that ships with Jarvis. It runs on the machine Jarvis runs on — no external API, no API key of its own, nothing leaves the box. Prefer this when the user explicitly asks for Whisper or wants private/local transcription; otherwise the `elevenlabs` skill is the cloud alternative (it adds speaker labels and timestamps).
 
-The name is historical: the service used to be Whisper, and now runs NVIDIA Parakeet v3, which is faster and more accurate on this CPU. It keeps Whisper's `/asr` endpoint.
-
-## Service
-
-- **Base URL:** `http://stt:9000` (internal Docker DNS — reachable directly from this agent)
-- **Model:** NVIDIA Parakeet TDT 0.6B v3 (sherpa-onnx, CPU)
-- **Languages:** 25 European ones, English and French among them — detected automatically, per piece of audio
-- **Auth:** none
+The name is historical: the service used to be Whisper, and now runs NVIDIA Parakeet v3, which is faster and more accurate on this CPU.
 
 ## Transcribe an audio file
 
+Go through the backend, which passes the file to the service (not reachable directly on every install):
+
 ```bash
-curl -s -X POST "http://stt:9000/asr?output=txt" \
-  -F "audio_file=@/path/to/audio.m4a"
+curl -s -X POST "$BACKEND_URL/internal/transcribe" \
+  -H "X-Internal-Secret: $INTERNAL_SECRET" \
+  -F 'audio_file=@"/path/to/audio.m4a"'
 ```
 
-The plain-text transcript is returned in the response body. The path of a shared/attached file is given to you in the prompt (under `[Attached file: ...]`) — pass that exact path to `audio_file`.
-
-### Options
-
-- `output=txt` — plain text (default); `output=json` gives `{ "text": "…" }`
+The answer is JSON: `{"transcript": "…"}`, or `{"error": "…"}` on failure. The path of a shared/attached file is given to you in the prompt (under `[Attached file: ...]`) — pass that exact path to `audio_file`.
 
 There is no translation, forced language, timestamps or subtitle output. For subtitles or speaker labels, use the `elevenlabs` skill.
 
 ## Notes
 
-- Supported formats: mp3, wav, m4a, ogg, flac, webm, mp4 and more (ffmpeg-backed).
-- Long recordings are fine: they are cut at pauses and transcribed piece by piece.
+- Model: NVIDIA Parakeet TDT 0.6B v3, on CPU. 25 European languages, English and French among them, detected automatically.
+- Supported formats: mp3, wav, m4a, ogg, flac, webm, mp4 and more (ffmpeg-backed). Long recordings are cut at pauses and transcribed piece by piece.
+- Limits: 100 MB per file, and a request fails if it takes more than 5 minutes. For a big file or several hours of audio, split it first and transcribe the parts in order:
+  `ffmpeg -i in.mp4 -vn -ac 1 -b:a 48k -f segment -segment_time 1800 part%03d.mp3`
 - This is the same engine the backend uses for voice input.
-- `stt:9000` is only reachable from inside Jarvis. Code that runs elsewhere (a phone, a watch, a device) transcribes through Jarvis's public `POST /api/conversations/audio` with an API key — `jarvis-api` skill.
+- `/internal` only answers from inside Jarvis. Code that runs elsewhere (a phone, a watch, a device) transcribes through Jarvis's public `POST /api/conversations/audio` with an API key — `jarvis-api` skill.
