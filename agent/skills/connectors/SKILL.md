@@ -84,7 +84,7 @@ curl -s -X POST -H "X-Internal-Secret: $INTERNAL_SECRET" -H "Content-Type: appli
 Never ask for the value in the chat instead.
 
 If a placeholder is refused where it should work, tell the user: in Settings →
-Connectors they can check where that connector's secrets may go.
+Connectors, the connector's card says where its key is sent.
 
 ### Masked secrets (the agent's sandbox)
 
@@ -223,10 +223,11 @@ and `copyparty` for files).
 
 ## Adding / editing a connector
 
-Through the UI: **Settings → Connectors → Add connector** — name it, pick an icon
-(or paste a logo image URL), then add label + value fields. Editing opens the
-same modal. The machine key for each field is derived from its label
-automatically; existing keys are preserved.
+Through the UI: **Settings → Connectors → Add connector** — name it, then add
+label + value rows. For a service it knows (GitHub, Slack, Linear, Gmail…), the
+form already has the right rows. Editing opens the same form; everything else
+(icon, proxy, where its secrets may go) is under **Advanced**. The machine key for
+each field is derived from its label automatically; existing keys are preserved.
 
 **Creating** a connector is the user's: `/api/connectors` needs a user session,
 which you never hold. When a service needs credentials that aren't there, tell

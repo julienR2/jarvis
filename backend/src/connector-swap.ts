@@ -47,7 +47,8 @@ function ownHosts(conn: Connector): string[] {
 /** Whether a field's value can be put in at all. If not, the agent reads it. */
 function swappable(conn: Connector, f: ConnectorField): boolean {
   if (!VALUE.test(f.value) || /^[a-z][a-z0-9+.-]*:\/\//i.test(f.value)) return false
-  return conn.hosts.length > 0 || !(SIGNS.test(f.key) || (!knownService(conn.id) && LOGIN.test(f.key)))
+  const service = knownService(conn.id)
+  return conn.hosts.length > 0 || !(SIGNS.test(f.key) || ((!service || service.mail) && LOGIN.test(f.key)))
 }
 
 /** Where a connector's secrets may go. Empty: nowhere yet. */

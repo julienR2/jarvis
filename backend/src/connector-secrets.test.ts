@@ -163,6 +163,9 @@ test('one that cannot be put in is readable, and says so', async () => {
   assert.deepEqual(await keys(fresh([site, { label: 'Mot de passe', value: 'hunter2hunter2' }])), ['MOT_DE_PASSE'])
   assert.deepEqual(await keys(fresh([site, { label: 'Signing secret', value: 'a'.repeat(32) }, { label: 'Token', value: 'b'.repeat(32) }])), ['SIGNING_SECRET'])
   assert.deepEqual(await keys(fresh([site, { label: 'Token', value: 'short' }, { label: 'Key', value: '-----BEGIN\nx\n-----END' }])), ['TOKEN', 'KEY'])
+  // A service of the list, but a mailbox: its password is not sent over HTTP.
+  const gmail = createConnector({ name: `Gmail ${uuid().slice(0, 8)}`, fields: [{ label: 'Gmail app password', value: 'abcdefghijklmnop' }] })
+  assert.deepEqual(await keys(gmail), ['GMAIL_APP_PASSWORD'])
   // The person knows better.
   assert.deepEqual(await keys(fresh([site, { label: 'Password', value: 'hunter2hunter2' }], { hosts: ['school.example.com'] })), [])
 })

@@ -3,6 +3,7 @@ import { Readable } from 'node:stream'
 import { extractRequestToken, type Identity } from '../request-auth.js'
 import { conversationByAppToken } from '../app-tokens.js'
 import { hasInternalSecret } from '../security.js'
+import { SERVICES } from '../connector-hosts.js'
 import { answerProposal, getProposal } from '../connector-proposals.js'
 import { swapState } from '../connector-swap.js'
 import type { Connector, ConnectorInput } from '../connectors.js'
@@ -37,6 +38,11 @@ export async function connectorRoutes(app: FastifyInstance) {
       fields: c.fields.map(({ key, label, type }) => ({ key, label, type })),
     }))
   })
+
+  // GET /_services — what the form fills in for a service it recognises. No
+  // connector's id has an underscore.
+  app.get('/_services', auth, async () =>
+    SERVICES.map(({ match, fields, hosts = [] }) => ({ match: match.source, fields, hosts })))
 
   // GET /:id — single connector with current field values (for editing)
   app.get<{ Params: { id: string } }>('/:id', auth, async (req, reply) => {

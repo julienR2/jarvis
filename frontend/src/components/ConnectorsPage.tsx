@@ -12,6 +12,9 @@ import {
   Plug,
   X,
   Plus,
+  ChevronRight,
+  Lock,
+  LockOpen,
   Trash2,
   MessageSquare,
   HardDrive,
@@ -23,7 +26,7 @@ import {
   Bot,
   type LucideIcon,
 } from 'lucide-react'
-import { api, type ConnectorInfo, type ConnectorDetail, type ConnectorInput, type OneStatus } from '../api'
+import { api, type ConnectorInfo, type ConnectorDetail, type ConnectorInput, type KnownService, type OneStatus } from '../api'
 import HostsRequest from './HostsRequest'
 import { OneKeyForm } from './OnePanel'
 
@@ -46,12 +49,33 @@ function IconComponent({ name, size = 20 }: { name: string; size?: number }) {
   return <Icon size={size} />
 }
 
-// A field row in the modal. `uid` is client-only: it lets the proxy settings
+// A field row in the form. `uid` is client-only: it lets the proxy settings
 // point at a row before the row has a key.
-type FieldRow = { uid: number; key?: string; label: string; value: string; type: 'text' | 'password' | 'email' }
+type FieldRow = {
+  uid: number
+  key?: string
+  label: string
+  value: string
+  /** Unset until the person or the service says: `typeOf` goes by what is typed. */
+  type?: 'text' | 'password' | 'email'
+  /** Filled in for a service we know, and not touched since. */
+  suggested?: boolean
+}
 
 let nextUid = 1
-const blankRow = (): FieldRow => ({ uid: nextUid++, label: '', value: '', type: 'password' })
+const blankRow = (): FieldRow => ({ uid: nextUid++, label: '', value: '' })
+
+/** Secret, unless it reads as a web address or an email — and is not called a password. */
+function typeOf(row: FieldRow): NonNullable<FieldRow['type']> {
+  if (row.type) return row.type
+  if (/pass|pwd|mdp|secret|token|key/i.test(row.label)) return 'password'
+  const v = row.value.trim()
+  const url = /^https?:\/\/[^\s/?#@]+([/?#]\S*)?$/i // not one with a password in it (user:pass@)
+  return url.test(v) || /^[^\s@:/]+@[^\s@:/]+\.[a-z]{2,}$/i.test(v) ? 'text' : 'password'
+}
+
+/** The backend's (connectors.ts): what the connector's id will be. */
+const slugify = (name: string) => name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
 
 // The backend's key derivation (connectors.ts), so new rows get the key they
 // will be saved under and the proxy can refer to them.
@@ -70,29 +94,11 @@ function assignKeys(rows: FieldRow[]): Map<number, string> {
   return out
 }
 
-// Where well-known services take their keys: a suggestion for a connector's
-// hosts, which the person confirms (never set on their behalf).
-const KNOWN_HOSTS: Array<[RegExp, string[]]> = [
-  [/github/i, ['api.github.com', 'github.com', 'uploads.github.com']],
-  [/slack/i, ['slack.com']],
-  [/linear/i, ['api.linear.app']],
-  [/notion/i, ['api.notion.com']],
-  [/elevenlabs/i, ['api.elevenlabs.io']],
-  [/imagerouter/i, ['api.imagerouter.io']],
-  [/fathom/i, ['api.fathom.ai']],
-  [/brevo/i, ['api.brevo.com']],
-  [/posthog/i, ['us.posthog.com', 'eu.posthog.com', 'app.posthog.com']],
-  [/lunch ?money/i, ['dev.lunchmoney.app']],
-  [/openai/i, ['api.openai.com']],
-  [/anthropic/i, ['api.anthropic.com']],
-]
-
 /** The service's known hosts, and the host of each address among its text fields. */
-function suggestHosts(name: string, fields: FieldRow[]): string[] {
-  const out = new Set<string>()
-  for (const [re, list] of KNOWN_HOSTS) if (re.test(name)) list.forEach((h) => out.add(h))
+function suggestHosts(service: KnownService | undefined, fields: FieldRow[]): string[] {
+  const out = new Set<string>(service?.hosts)
   for (const f of fields) {
-    if (f.type === 'password' || !/^https?:\/\//i.test(f.value.trim())) continue
+    if (typeOf(f) === 'password' || !/^https?:\/\//i.test(f.value.trim())) continue
     try { out.add(new URL(f.value.trim()).hostname.toLowerCase()) } catch { /* */ }
   }
   return [...out]
@@ -138,8 +144,7 @@ export default function ConnectorsPanel() {
         Services
       </h2>
       <p className='text-text-muted text-sm mb-4'>
-        Credentials for skills that need external services. Each connector is a
-        set of named values Jarvis reads on demand.
+        The services Jarvis can use for you, with their keys.
       </p>
 
       <OneHint />
@@ -163,7 +168,7 @@ export default function ConnectorsPanel() {
           </div>
           <div className='text-left'>
             <div className='text-sm font-medium'>Add connector</div>
-            <div className='text-xs opacity-70'>Name it, then add label + value fields</div>
+            <div className='text-xs opacity-70'>A name and its key</div>
           </div>
         </button>
       </div>
@@ -249,13 +254,13 @@ function ConnectorCard({
             </span>
             {connector.proxy && (
               <span className='text-[10px] text-text-muted bg-surface2 px-1.5 py-0.5 rounded font-medium'>
-                Proxy
+                Apps can use it
               </span>
             )}
             {connector.hideValues && (
               <span
                 className='text-[10px] text-text-muted bg-surface2 px-1.5 py-0.5 rounded font-medium'
-                title='Jarvis never sees the secret values: it calls the service through the proxy.'
+                title='Jarvis uses the service without ever seeing its secrets.'
               >
                 Hidden from Jarvis
               </span>
@@ -264,6 +269,9 @@ function ConnectorCard({
           <p className='text-xs text-text-muted mt-0.5'>
             {connector.description || `${fieldCount} field${fieldCount === 1 ? '' : 's'}`}
           </p>
+          {!!swap?.hosts.length && (
+            <p className='mt-1 text-[11px] text-text-muted break-words'>Sent only to {swap.hosts.join(', ')}</p>
+          )}
           {readable.map((f) => (
             <p key={f.key} className='mt-1 flex items-center gap-1 text-[11px] text-text-muted'>
               <Eye size={11} className='shrink-0' /> {f.label}: Jarvis can read this one
@@ -318,6 +326,12 @@ function ConnectorModal({
       ? existing.fields.map((f) => ({ uid: nextUid++, key: f.key, label: f.label, value: f.value, type: f.type ?? 'password' }))
       : [blankRow()],
   )
+  const [services, setServices] = useState<KnownService[]>([])
+  const [advanced, setAdvanced] = useState(false)
+  // What Advanced holds is sent only once changed there: saving the rest leaves
+  // it as it is, including what these controls cannot show.
+  const [hostsChanged, setHostsChanged] = useState(false)
+  const [accessChanged, setAccessChanged] = useState(false)
   const [hideValues, setHideValues] = useState(!!existing?.hideValues)
   const [hosts, setHosts] = useState((existing?.hosts ?? []).join(', '))
   const [proxy, setProxy] = useState<ProxyForm>(() => {
@@ -337,8 +351,21 @@ function ConnectorModal({
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
+  useEffect(() => { api.getKnownServices().then(setServices, () => {}) }, [])
+  const id = existing?.id ?? slugify(name)
+  const service = services.find((s) => new RegExp(s.match).test(id))
+
+  // The rows of the service being named, as long as none was filled in.
+  useEffect(() => {
+    if (existing) return
+    setFields((rows) => {
+      if (rows.some((r) => r.value || (r.label && !r.suggested))) return rows
+      return service?.fields.length ? service.fields.map((f) => ({ ...blankRow(), ...f, suggested: true })) : [blankRow()]
+    })
+  }, [existing, service])
+
   function updateField(i: number, patch: Partial<FieldRow>) {
-    setFields(fields.map((f, j) => (j === i ? { ...f, ...patch } : f)))
+    setFields(fields.map((f, j) => (j === i ? { ...f, ...patch, suggested: false } : f)))
   }
   function removeField(i: number) {
     setFields(fields.length <= 1 ? fields : fields.filter((_, j) => j !== i))
@@ -350,25 +377,34 @@ function ConnectorModal({
   async function submit() {
     setError('')
     if (!name.trim()) { setError('Name is required'); return }
+    if (fields.some((f) => f.value.trim() && !f.label.trim())) { setError('Give every value a label'); return }
     const validFields = fields.filter((f) => f.label.trim())
     const keys = assignKeys(validFields)
+
+    // A row Advanced relies on was removed: it has to be set again there.
+    const p = existing?.proxy
+    const saved = new Set(keys.values())
+    const orphaned = [p?.baseUrlField, p?.authHeader?.valueField, p?.cookieField?.valueField, p?.authQuery?.valueField]
+      .some((k) => k && !saved.has(k) && existing!.fields.some((f) => f.key === k))
+    const sendAccess = accessChanged || orphaned
+    const fail = (message: string) => { setAdvanced(true); setError(message) }
 
     // Hiding the values only works with a proxy to call through.
     const useProxy = proxy.enabled || hideValues
     let proxyPayload: ConnectorInput['proxy'] = null
-    if (useProxy) {
+    if (sendAccess && useProxy) {
       const baseKey = proxy.baseUid !== null ? keys.get(proxy.baseUid) : undefined
-      if (!baseKey) { setError('Pick the field that holds the service URL'); return }
+      if (!baseKey) { fail('Pick the field that holds the service URL'); return }
       proxyPayload = { baseUrlField: baseKey }
       const valueKey = proxy.valueUid !== null ? keys.get(proxy.valueUid) : undefined
       if (proxy.auth === 'header') {
-        if (!valueKey || !proxy.headerName.trim()) { setError('Pick the header and the field holding the credential'); return }
+        if (!valueKey || !proxy.headerName.trim()) { fail('Pick the header and the field holding the credential'); return }
         proxyPayload.authHeader = { name: proxy.headerName.trim(), valueField: valueKey, ...(proxy.prefix ? { prefix: proxy.prefix } : {}) }
       } else if (proxy.auth === 'cookie') {
-        if (!valueKey || !proxy.cookieName.trim()) { setError('Pick the cookie name and the field holding the credential'); return }
+        if (!valueKey || !proxy.cookieName.trim()) { fail('Pick the cookie name and the field holding the credential'); return }
         proxyPayload.cookieField = { name: proxy.cookieName.trim(), valueField: valueKey }
       } else if (proxy.auth === 'query') {
-        if (!valueKey || !proxy.queryName.trim()) { setError('Pick the parameter name and the field holding the credential'); return }
+        if (!valueKey || !proxy.queryName.trim()) { fail('Pick the parameter name and the field holding the credential'); return }
         proxyPayload.authQuery = { name: proxy.queryName.trim(), valueField: valueKey }
       }
     }
@@ -377,10 +413,9 @@ function ConnectorModal({
       name: name.trim(),
       description: description.trim(),
       icon: icon.trim() || 'Plug',
-      fields: validFields.map((f) => ({ key: keys.get(f.uid), label: f.label.trim(), value: f.value, type: f.type })),
-      proxy: proxyPayload,
-      hideValues,
-      hosts: splitHosts(hosts),
+      fields: validFields.map((f) => ({ key: keys.get(f.uid), label: f.label.trim(), value: f.value, type: typeOf(f) })),
+      ...(sendAccess ? { proxy: proxyPayload, hideValues } : {}),
+      ...(hostsChanged ? { hosts: splitHosts(hosts) } : {}),
     }
 
     setSaving(true)
@@ -398,6 +433,9 @@ function ConnectorModal({
   return (
     <div className='fixed inset-0 z-[200] flex items-center justify-center bg-black/40' onClick={onClose}>
       <div
+        role='dialog'
+        aria-modal='true'
+        aria-label={existing ? `Edit ${existing.name}` : 'Add connector'}
         className='bg-surface border border-border rounded-xl p-5 w-full max-w-lg shadow-lg mx-4 max-h-[85vh] overflow-y-auto'
         onClick={(e) => e.stopPropagation()}
       >
@@ -405,61 +443,17 @@ function ConnectorModal({
           {existing ? `Edit ${existing.name}` : 'Add connector'}
         </h3>
 
-        {error && <div className='text-danger text-xs mb-3'>{error}</div>}
-
-        {/* Name */}
-        <label className='text-xs font-medium text-text-muted mb-1 block'>Name</label>
+        <label htmlFor='connector-name' className='text-xs font-medium text-text-muted mb-1 block'>Name</label>
         <input
+          id='connector-name'
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder='e.g. Notion, Gmail (papa)'
-          className='w-full bg-surface2 border border-border text-text-primary rounded-lg px-3 py-2 text-sm focus:border-accent focus:outline-none mb-3'
+          placeholder='e.g. GitHub, Notion'
+          autoComplete='off'
+          className={`${INPUT} mb-4`}
         />
 
-        {/* Description */}
-        <label className='text-xs font-medium text-text-muted mb-1 block'>Description</label>
-        <input
-          value={description}
-          onChange={(e) => setDescription(e.target.value)}
-          placeholder='What this connector is for (optional)'
-          className='w-full bg-surface2 border border-border text-text-primary rounded-lg px-3 py-2 text-sm focus:border-accent focus:outline-none mb-3'
-        />
-
-        {/* Icon */}
-        <label className='text-xs font-medium text-text-muted mb-1.5 block'>Icon</label>
-        <div className='flex flex-wrap gap-1.5 mb-2'>
-          {ICON_CHOICES.map((n) => (
-            <button
-              key={n}
-              onClick={() => setIcon(n)}
-              className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors ${
-                icon === n ? 'bg-accent text-white' : 'bg-surface2 text-text-muted hover:text-text-primary'
-              }`}
-              title={n}
-            >
-              <IconComponent name={n} size={16} />
-            </button>
-          ))}
-          {isImageUrl(icon) && (
-            <div className='w-8 h-8 rounded-lg flex items-center justify-center bg-surface2 ring-2 ring-accent overflow-hidden'>
-              <IconComponent name={icon} size={16} />
-            </div>
-          )}
-        </div>
-        <input
-          value={isImageUrl(icon) ? icon : ''}
-          onChange={(e) => setIcon(e.target.value || 'Plug')}
-          placeholder='…or paste a logo image URL'
-          className='w-full bg-surface2 border border-border text-text-primary rounded-lg px-3 py-2 text-xs focus:border-accent focus:outline-none mb-4'
-        />
-
-        {/* Fields */}
-        <label className='text-xs font-medium text-text-muted mb-1.5 block'>Fields</label>
-        <p className='text-[11px] text-text-muted mb-2'>
-          A label and its value (API key, URL, password…). Skills read these by name.
-        </p>
-
-        <div className='flex flex-col gap-2 mb-3'>
+        <div className='flex flex-col gap-4 mb-3'>
           {fields.map((field, i) => (
             <FieldRowInput
               key={field.uid}
@@ -472,23 +466,43 @@ function ConnectorModal({
         </div>
 
         <button
+          type='button'
           onClick={addField}
-          className='text-xs text-accent hover:text-accent-hover transition-colors mb-4 flex items-center gap-1'
+          className='text-xs text-accent hover:text-accent-hover transition-colors mb-4 py-1 flex items-center gap-1'
         >
-          <Plus size={13} /> Add field
+          <Plus size={13} /> Add row
         </button>
 
-        <HostsSection hosts={hosts} setHosts={setHosts} suggested={suggestHosts(name, fields)} />
+        <div className='border-t border-border pt-2 mb-3'>
+          <button
+            type='button'
+            aria-expanded={advanced}
+            onClick={() => setAdvanced(!advanced)}
+            className='flex items-center gap-1 py-1 text-xs text-text-muted hover:text-text-primary transition-colors'
+          >
+            <ChevronRight size={13} className={`transition-transform ${advanced ? 'rotate-90' : ''}`} /> Advanced
+          </button>
+          {advanced && (
+            <div className='pt-3'>
+              <LookSection description={description} setDescription={setDescription} icon={icon} setIcon={setIcon} />
+              <HostsSection
+                hosts={hosts}
+                setHosts={(v) => { setHosts(v); setHostsChanged(true) }}
+                suggested={suggestHosts(service, fields)}
+              />
+              <AccessSection
+                fields={fields}
+                hideValues={hideValues}
+                setHideValues={(v) => { setHideValues(v); setAccessChanged(true) }}
+                proxy={proxy}
+                setProxy={(v) => { setProxy(v); setAccessChanged(true) }}
+              />
+            </div>
+          )}
+        </div>
 
-        <AccessSection
-          fields={fields}
-          hideValues={hideValues}
-          setHideValues={setHideValues}
-          proxy={proxy}
-          setProxy={setProxy}
-        />
+        {error && <div role='alert' className='text-danger text-xs mb-3'>{error}</div>}
 
-        {/* Actions */}
         <div className='flex justify-end gap-2 pt-2 border-t border-border'>
           <button
             onClick={onClose}
@@ -501,11 +515,63 @@ function ConnectorModal({
             disabled={saving}
             className='bg-accent text-white px-4 py-2 rounded-lg text-sm font-medium disabled:opacity-50 hover:bg-accent-hover transition-colors'
           >
-            {saving ? 'Saving…' : existing ? 'Save' : 'Create'}
+            {saving ? 'Saving…' : 'Save'}
           </button>
         </div>
       </div>
     </div>
+  )
+}
+
+const INPUT = 'w-full bg-surface2 border border-border text-text-primary rounded-lg px-3 py-2 text-sm focus:border-accent focus:outline-none'
+
+// ── Advanced: description and icon ────────────────────────────────────────────
+
+function LookSection({ description, setDescription, icon, setIcon }: {
+  description: string
+  setDescription: (v: string) => void
+  icon: string
+  setIcon: (v: string) => void
+}) {
+  return (
+    <>
+      <label htmlFor='connector-description' className='text-xs font-medium text-text-muted mb-1 block'>Description</label>
+      <input
+        id='connector-description'
+        value={description}
+        onChange={(e) => setDescription(e.target.value)}
+        placeholder='What this connector is for (optional)'
+        className={`${INPUT} mb-3`}
+      />
+      <div className='text-xs font-medium text-text-muted mb-1.5'>Icon</div>
+      <div className='flex flex-wrap gap-1.5 mb-2'>
+        {ICON_CHOICES.map((n) => (
+          <button
+            key={n}
+            type='button'
+            onClick={() => setIcon(n)}
+            className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors ${
+              icon === n ? 'bg-accent text-white' : 'bg-surface2 text-text-muted hover:text-text-primary'
+            }`}
+            title={n}
+          >
+            <IconComponent name={n} size={16} />
+          </button>
+        ))}
+        {isImageUrl(icon) && (
+          <div className='w-8 h-8 rounded-lg flex items-center justify-center bg-surface2 ring-2 ring-accent overflow-hidden'>
+            <IconComponent name={icon} size={16} />
+          </div>
+        )}
+      </div>
+      <input
+        value={isImageUrl(icon) ? icon : ''}
+        onChange={(e) => setIcon(e.target.value || 'Plug')}
+        placeholder='…or paste a logo image URL'
+        aria-label='Logo image URL'
+        className={`${INPUT} mb-4`}
+      />
+    </>
   )
 }
 
@@ -524,7 +590,8 @@ function HostsSection({ hosts, setHosts, suggested }: { hosts: string; setHosts:
       <label htmlFor='connector-hosts' className='text-xs font-medium text-text-muted mb-1 block'>Where its secrets may go</label>
       <p className='text-[11px] text-text-muted mb-2'>
         The hosts its keys are sent to, e.g. api.github.com. With the agent's sandbox on, Jarvis only holds a
-        placeholder that works toward these. Leave empty for mail, signing keys or website logins.
+        placeholder that works toward these. Empty: those of the service, or of its address. Leave it empty for
+        mail, signing keys or website logins.
       </p>
       <input
         id='connector-hosts'
@@ -578,11 +645,11 @@ function AccessSection({
   const input = 'w-full bg-surface2 border border-border text-text-primary rounded-lg px-2.5 py-1.5 text-xs focus:border-accent focus:outline-none'
 
   return (
-    <div className='border-t border-border pt-3 mb-4'>
+    <div className='border-t border-border pt-3'>
       <label className='text-xs font-medium text-text-muted mb-1.5 block'>Jarvis's access</label>
       <label className='flex items-start gap-2 text-xs text-text-secondary mb-1.5 cursor-pointer'>
         <input type='radio' checked={!hideValues} onChange={() => setHideValues(false)} className='mt-0.5' />
-        <span>Jarvis reads the values and uses them itself.</span>
+        <span>Jarvis uses the values itself.</span>
       </label>
       <label className='flex items-start gap-2 text-xs text-text-secondary mb-2 cursor-pointer'>
         <input type='radio' checked={hideValues} onChange={() => setHideValues(true)} className='mt-0.5' />
@@ -648,7 +715,7 @@ function AccessSection({
   )
 }
 
-// ── Field row (label + value + type) ──────────────────────────────────────────
+// ── Field row (label, value, secret or not) ──────────────────────────────────────────
 
 function FieldRowInput({
   field,
@@ -662,52 +729,61 @@ function FieldRowInput({
   canRemove: boolean
 }) {
   const [visible, setVisible] = useState(false)
-  const isSecret = field.type === 'password'
+  const isSecret = typeOf(field) === 'password'
+  const kind = isSecret ? 'Secret' : 'Text'
 
   return (
-    <div className='flex gap-2 items-start'>
-      <input
-        value={field.label}
-        onChange={(e) => onChange({ label: e.target.value })}
-        placeholder='Label'
-        className='flex-1 min-w-0 bg-surface2 border border-border text-text-primary rounded-lg px-2.5 py-1.5 text-xs focus:border-accent focus:outline-none'
-      />
-      <div className='flex-1 min-w-0 relative'>
+    <div className='flex flex-col gap-1.5' data-testid='connector-row'>
+      <div className='flex items-center gap-1'>
         <input
-          type={isSecret && !visible ? 'password' : field.type === 'email' ? 'email' : 'text'}
+          value={field.label}
+          onChange={(e) => onChange({ label: e.target.value })}
+          placeholder='Label, e.g. API key'
+          aria-label='Label'
+          autoComplete='off'
+          className='flex-1 min-w-0 bg-transparent text-text-primary placeholder:text-text-muted text-sm font-medium py-1 border-b border-transparent hover:border-border focus:border-accent focus:outline-none'
+        />
+        <button
+          type='button'
+          aria-label={`${kind}: change to ${isSecret ? 'text' : 'secret'}`}
+          title={isSecret ? 'Hidden, like a password. Tap if it is not a secret.' : 'Not a secret. Tap to hide it like a password.'}
+          onClick={() => onChange({ type: isSecret ? 'text' : 'password' })}
+          className='flex items-center gap-1 px-1.5 py-1.5 text-[11px] text-text-muted hover:text-text-primary transition-colors'
+        >
+          {isSecret ? <Lock size={11} /> : <LockOpen size={11} />} {kind}
+        </button>
+        {canRemove && (
+          <button
+            type='button'
+            aria-label='Remove row'
+            onClick={onRemove}
+            className='p-1.5 text-text-muted hover:text-danger transition-colors'
+          >
+            <X size={14} />
+          </button>
+        )}
+      </div>
+      <div className='relative'>
+        <input
+          type={isSecret && !visible ? 'password' : 'text'}
           value={field.value}
           onChange={(e) => onChange({ value: e.target.value })}
           placeholder='Value'
+          aria-label='Value'
           autoComplete='off'
-          className='w-full bg-surface2 border border-border text-text-primary rounded-lg px-2.5 py-1.5 text-xs focus:border-accent focus:outline-none pr-8'
+          className={`${INPUT} ${isSecret ? 'pr-10' : ''}`}
         />
         {isSecret && (
           <button
             type='button'
+            aria-label={visible ? 'Hide value' : 'Show value'}
             onClick={() => setVisible(!visible)}
-            className='absolute right-2 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary transition-colors'
+            className='absolute right-1 top-1/2 -translate-y-1/2 p-2 text-text-muted hover:text-text-primary transition-colors'
           >
-            {visible ? <EyeOff size={13} /> : <Eye size={13} />}
+            {visible ? <EyeOff size={14} /> : <Eye size={14} />}
           </button>
         )}
       </div>
-      <Select
-        aria-label='Field type'
-        value={field.type}
-        onChange={(type: FieldRow['type']) => onChange({ type })}
-        options={[
-          { value: 'password' as FieldRow['type'], label: 'Secret' },
-          { value: 'text' as FieldRow['type'], label: 'Text' },
-          { value: 'email' as FieldRow['type'], label: 'Email' },
-        ]}
-      />
-      <button
-        onClick={onRemove}
-        disabled={!canRemove}
-        className='p-1.5 text-text-muted hover:text-danger disabled:opacity-30 transition-colors'
-      >
-        <X size={14} />
-      </button>
     </div>
   )
 }

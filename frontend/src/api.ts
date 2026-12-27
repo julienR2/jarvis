@@ -522,6 +522,7 @@ export const api = {
 
   // Connectors
   getConnectors: () => request<ConnectorInfo[]>('GET', '/connectors'),
+  getKnownServices: () => request<KnownService[]>('GET', '/connectors/_services'),
   getConnector: (id: string) => request<ConnectorDetail>('GET', `/connectors/${id}`),
   createConnector: (def: ConnectorInput) =>
     request<ConnectorDetail>('POST', '/connectors', def),
@@ -1177,6 +1178,14 @@ export interface ConnectorInfo {
 // Detail view (for editing): fields include their values.
 export interface ConnectorDetail extends Omit<ConnectorInfo, 'fields'> {
   fields: ConnectorField[]
+}
+
+/** A service the form recognises from the connector's id (connector-hosts.ts). */
+export interface KnownService {
+  /** A regular expression's source. */
+  match: string
+  fields: Array<Pick<ConnectorField, 'label' | 'type'>>
+  hosts: string[]
 }
 
 export interface OneStatus {

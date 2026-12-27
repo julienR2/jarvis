@@ -277,7 +277,7 @@ connector hides them.
 
 **Where a secret may go**, the first of:
 
-1. the hosts set on the connector ("Where its secrets may go");
+1. the hosts set on the connector (approved, or typed under Advanced in its form);
 2. those of the service it is named after (`backend/src/connector-hosts.ts`);
 3. the hosts of its own `https://` addresses, on port 443. Not for a password (a
    website's login), unless the service is in that list.
