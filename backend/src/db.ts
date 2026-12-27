@@ -4,7 +4,6 @@ import { mkdirSync } from 'fs'
 import { dirname } from 'path'
 import { config } from './config.js'
 import { knownService } from './connector-hosts.js'
-import { readSecrets, writeSecrets } from './secrets.js'
 import type { EffortLevel } from './types.js'
 
 let db: Database.Database
@@ -799,16 +798,10 @@ export function initDb(): void {
     db.prepare('UPDATE conversations SET share_mode = NULL, share_token = NULL').run()
     db.pragma('user_version = 7')
   }
-  // Once: local models are gone. A chat, routine or default set to one goes
-  // back to the instance default. Messages keep theirs: it is what closes those
+  // Once: local models are gone. A chat or routine set to one goes back
+  // to the instance default (itself reset by model-access-migration.ts). Messages keep theirs: it is what closes those
   // chats to the agent (private.ts).
   if (version() < 8) {
-    const secrets = readSecrets()
-    const stale = ['defaultModelAnthropic', 'defaultModelGateway'].filter((k) => String(secrets[k] ?? '').startsWith('local:'))
-    if (stale.length) {
-      for (const k of stale) delete secrets[k]
-      writeSecrets(secrets)
-    }
     for (const table of ['conversations', 'crons', 'webhooks']) {
       db.exec(`UPDATE ${table} SET model = NULL WHERE model LIKE 'local:%'`)
     }

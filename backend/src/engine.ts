@@ -11,6 +11,7 @@
 import type { EffortLevel } from './types.js'
 import { config } from './config.js'
 import { concreteModel, defaultSubagentModel, GATEWAY_DEFAULT_MODEL, LATEST } from './models.js'
+import { OPENROUTER_URL, type AccessKind } from './model-access.js'
 import { MODEL_GATEWAY } from './secrets.js'
 
 // The engine authenticates every request against the shared internal secret
@@ -324,17 +325,13 @@ export async function isRunning(conversationId: string): Promise<boolean> {
  * round-trip can, and that is exactly the failure that otherwise bricks an
  * instance with no way to correct it from the UI.
  */
-export async function verifyConnection(body: {
-  baseUrl?: string
-  authToken?: string
-  oauthToken?: string
-}): Promise<{ ok: boolean; error?: string }> {
-  if (MODEL_GATEWAY) return verifyKey(body)
+export async function verifyConnection(kind: AccessKind, key: string): Promise<{ ok: boolean; error?: string }> {
+  if (MODEL_GATEWAY) return verifyKey(kind, key)
   try {
     const res = await fetch(`${ENGINE_URL}/verify-connection`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...authHeader() },
-      body: JSON.stringify(body),
+      body: JSON.stringify({ kind, key }),
     })
     if (!res.ok) {
       return { ok: false, error: `engine returned ${res.status}` }
@@ -348,19 +345,15 @@ export async function verifyConnection(body: {
 /**
  * The same from here, for account stacks: a key on trial must not reach the
  * engine any more than a saved one. One request rather than a CLI turn. For
- * Claude, a token count: free, and accepted from a subscription token. For a
- * provider, a very short message: OpenRouter lists its models to anyone, so
- * that would prove nothing about the key.
+ * Claude, a token count: free, and accepted from a subscription token. For
+ * OpenRouter, a very short message: it lists its models to anyone, so that
+ * would prove nothing about the key.
  */
-async function verifyKey(body: {
-  baseUrl?: string
-  authToken?: string
-  oauthToken?: string
-}): Promise<{ ok: boolean; error?: string }> {
+async function verifyKey(kind: AccessKind, key: string): Promise<{ ok: boolean; error?: string }> {
   const messages = [{ role: 'user', content: 'Reply with the single word: ok' }]
-  const [url, key, payload] = body.baseUrl
-    ? [`${body.baseUrl}/v1/messages`, body.authToken, { model: GATEWAY_DEFAULT_MODEL, max_tokens: 16, messages }]
-    : ['https://api.anthropic.com/v1/messages/count_tokens', body.oauthToken, { model: LATEST.haiku, messages }]
+  const [url, payload] = kind === 'openrouter'
+    ? [`${OPENROUTER_URL}/v1/messages`, { model: GATEWAY_DEFAULT_MODEL, max_tokens: 16, messages }]
+    : ['https://api.anthropic.com/v1/messages/count_tokens', { model: LATEST.haiku, messages }]
   try {
     const res = await fetch(url, {
       method: 'POST',
@@ -368,7 +361,7 @@ async function verifyKey(body: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${key}`,
         'anthropic-version': '2023-06-01',
-        ...(body.baseUrl ? {} : { 'anthropic-beta': 'oauth-2025-04-20' }),
+        ...(kind === 'openrouter' ? {} : { 'anthropic-beta': 'oauth-2025-04-20' }),
       },
       body: JSON.stringify(payload),
       redirect: 'manual',

@@ -161,7 +161,7 @@ export const api = {
   /** What the composer's `/` menu offers — one list whatever the model. */
   getCommands: () => request<{ commands: SlashCommand[] }>('GET', '/commands'),
   getConnection: () => request<ConnectionStatus>('GET', '/auth/connection'),
-  setConnection: (body: { mode: 'anthropic' | 'gateway'; baseUrl: string; credential: string }) =>
+  setConnection: (body: { mode: 'anthropic' | 'gateway'; credential: string }) =>
     request<{ ok: boolean; busy: string[] }>('POST', '/auth/connection', body),
   setConnectionDefaults: (body: {
     provider?: 'anthropic' | 'gateway'
@@ -667,7 +667,6 @@ export interface ModelCatalogue {
 export interface ProviderStatus {
   configured: boolean
   credentialHint: string
-  envManaged: boolean
   baseUrl?: string
   /** The model this provider starts new conversations on. */
   defaultModel: string

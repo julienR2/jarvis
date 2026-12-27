@@ -3,6 +3,7 @@
 import { existsSync, readFileSync } from 'fs'
 import { fileURLToPath } from 'url'
 import { timingSafeEqual } from 'crypto'
+import { accessFor, kindsFor, OPENROUTER_URL, type AccessKind } from './model-access.js'
 
 /**
  * Which assistant message an activity event came from.
@@ -79,10 +80,11 @@ export const MAX_EVENTS = 1000
 const CREDENTIALS_PATH = process.env.SECRETS_PATH || '/run/jarvis/credentials.json'
 
 // Set in account stacks: a service of the account that holds the model keys and
-// puts them on the CLI's requests (accounts/gateway.mjs). The credentials above
-// then say which routes are connected, without the keys. The CLI still needs a
-// credential to start; and which variable it is in decides the headers it sends,
-// so each route keeps the one it has without the gateway.
+// puts them on the CLI's requests (accounts/gateway.mjs), one route per kind of
+// access. The credentials above then say which kinds are connected, without the
+// keys. The CLI still needs a credential to start; and which variable it is in
+// decides the headers it sends, so each kind keeps the one it has without the
+// gateway.
 const MODEL_GATEWAY_URL = process.env.MODEL_GATEWAY_URL?.replace(/\/+$/, '')
 const PLACEHOLDER = 'held-by-the-gateway'
 
@@ -105,34 +107,30 @@ export function internalSecret(): string | undefined {
   }
 }
 
-// Provider config: which Anthropic-compatible endpoint the CLI talks to.
-// Stored in secrets.json (mirrored, see CREDENTIALS_PATH) and read fresh on every spawn (never cached), so
-// switching provider from the UI applies to the next turn with no restart.
-//
-// `baseUrl` unset  → Anthropic direct, authenticated with the OAuth token.
-// `baseUrl` set    → a gateway (OpenRouter, LiteLLM, a proxy). The OAuth token
-//                    is deliberately withheld in that case: it is an Anthropic
-//                    credential and must not be sent to a third-party host.
-export interface ProviderConfig {
-  baseUrl?: string
-  authToken?: string
+// The model accesses the person connected. Stored in secrets.json (mirrored, see
+// CREDENTIALS_PATH) and read fresh on every spawn (never cached), so a change in
+// Settings applies to the next turn with no restart.
+function connectedKinds(): AccessKind[] {
+  try {
+    return readCredentials().connected ?? []
+  } catch {
+    return []
+  }
 }
 
-export function providerConfig(): ProviderConfig {
-  try {
-    const s = readCredentials()
-    if (MODEL_GATEWAY_URL) {
-      return s.providerConnected ? { baseUrl: `${MODEL_GATEWAY_URL}/provider`, authToken: PLACEHOLDER } : {}
-    }
-    const baseUrl = s.providerBaseUrl || process.env.ANTHROPIC_BASE_URL
-    const authToken = s.providerAuthToken || process.env.ANTHROPIC_AUTH_TOKEN
-    return { baseUrl: baseUrl || undefined, authToken: authToken || undefined }
-  } catch {
-    return {
-      baseUrl: process.env.ANTHROPIC_BASE_URL || undefined,
-      authToken: process.env.ANTHROPIC_AUTH_TOKEN || undefined,
-    }
-  }
+/** The key of a kind, or what stands for it; undefined when it is not connected. */
+function accessKey(kind: AccessKind): string | undefined {
+  if (!connectedKinds().includes(kind)) return undefined
+  return MODEL_GATEWAY_URL ? PLACEHOLDER : readCredentials().modelAccess?.[kind]?.key
+}
+
+/**
+ * The kind of access a model runs on. A process keeps the one it was spawned
+ * with, and a transcript can't follow to another (see sessions.ts). When none
+ * that could serve the model is connected, the one it is waiting for.
+ */
+export function accessOf(model?: string | null): AccessKind {
+  return accessFor(model, connectedKinds()) ?? kindsFor(model)[0]
 }
 
 // One (withone.ai): managed connectors. While a key is set and One is switched
@@ -142,7 +140,7 @@ export function providerConfig(): ProviderConfig {
 // (though the agent, running as the same user, can read that process's env).
 // In an account stack it is a placeholder: the account's way out, which that
 // server goes through like any other program here, puts the real key on.
-// Read fresh per spawn, like the provider config, so plugging or
+// Read fresh per spawn, like the model accesses, so plugging or
 // unplugging applies to the next session. See backend/src/one.ts.
 export function oneMcpServer(): { command: string; args: string[]; env: Record<string, string> } | null {
   try {
@@ -162,26 +160,6 @@ export function oneMcpServer(): { command: string; args: string[]; env: Record<s
 }
 
 /**
- * Whether a model id belongs to a gateway rather than Anthropic directly.
- *
- * Gateways namespace every model by vendor — `openai/gpt-5.6`,
- * `anthropic/claude-opus-5` — while Anthropic's own ids never contain a slash.
- * That shape is the discriminator, which is what lets both credentials be
- * configured at once and the chosen model decide where the turn is sent.
- */
-export function isGatewayModel(model?: string | null): boolean {
-  return !!model && model.includes('/')
-}
-
-// The credential env for a claude spawn, given the model being run. Callers
-// spread this over the child env; keys set to '' are cleared rather than
-// inherited, so a stale value in the engine's own environment can't leak into
-// a gateway request.
-//
-// Both credentials may be configured. The model decides: a namespaced id goes
-// to the gateway, a bare one to Anthropic — so a conversation on GPT and one on
-// Claude can run side by side on the same instance.
-/**
  * The model each of Claude Code's internal roles resolves to on a gateway.
  *
  * The CLI doesn't only run the model you picked: it reaches for a role — opus,
@@ -200,37 +178,32 @@ const GATEWAY_ROLE_MODELS: Record<string, string> = {
 /**
  * Credentials the agent's own tools need, as opposed to the CLI's.
  *
- * The gateway key is useful to skills regardless of which model the
+ * The OpenRouter key is useful to skills regardless of which model the
  * conversation runs on: generating an image is an HTTP call to OpenRouter's
  * /v1/images, and wanting one while chatting to Claude is entirely normal. So
- * this is set whenever a key exists, not only on gateway turns.
+ * this is set whenever a key exists, not only on OpenRouter turns.
  *
- * Never with MODEL_GATEWAY_URL: the key is not here, and the base URL is not
- * OpenRouter's.
+ * Never with MODEL_GATEWAY_URL: the key is not here.
  */
 function agentCredentials(): Record<string, string> {
-  const { baseUrl, authToken } = providerConfig()
-  // Match the host, not the whole URL: an anchored pattern never fires against
-  // "https://openrouter.ai/api", because the character before the host is a
-  // slash from the scheme.
-  let host = ''
-  try {
-    host = baseUrl ? new URL(baseUrl).hostname : ''
-  } catch {
-    host = ''
-  }
-  const isOpenRouter = host === 'openrouter.ai' || host.endsWith('.openrouter.ai')
-  return isOpenRouter && authToken
-    ? { OPENROUTER_API_KEY: authToken }
-    : { OPENROUTER_API_KEY: '' }
+  return { OPENROUTER_API_KEY: (!MODEL_GATEWAY_URL && accessKey('openrouter')) || '' }
 }
 
+// The credential env for a claude spawn, given the model being run. Callers
+// spread this over the child env; keys set to '' are cleared rather than
+// inherited, so a stale value in the engine's own environment can't leak into
+// a request.
+//
+// Several accesses may be connected. The model decides (model-access.ts), so a
+// conversation on GPT and one on Claude can run side by side on the same
+// instance. The Claude token is withheld from an OpenRouter turn: it must not be
+// sent to a third-party host.
 export function providerEnv(model?: string | null): Record<string, string> {
-  const { baseUrl, authToken } = providerConfig()
-  if (baseUrl && isGatewayModel(model)) {
+  const openRouterKey = accessKey('openrouter')
+  if (openRouterKey && accessOf(model) === 'openrouter') {
     return {
-      ANTHROPIC_BASE_URL: baseUrl,
-      ...(authToken ? { ANTHROPIC_AUTH_TOKEN: authToken } : {}),
+      ANTHROPIC_BASE_URL: MODEL_GATEWAY_URL ? `${MODEL_GATEWAY_URL}/openrouter` : OPENROUTER_URL,
+      ANTHROPIC_AUTH_TOKEN: openRouterKey,
       // Blanked, not set to the key. OpenRouter's guide is explicit: the token
       // goes in ANTHROPIC_AUTH_TOKEN and ANTHROPIC_API_KEY must be empty, or
       // the two conflict.
@@ -240,10 +213,11 @@ export function providerEnv(model?: string | null): Record<string, string> {
       ...agentCredentials(),
     }
   }
-  const oauth = claudeOauthToken()
+  // Claude, and any model nothing connected can serve: the turn fails with
+  // Anthropic's own error.
   return {
-    ...(oauth ? { CLAUDE_CODE_OAUTH_TOKEN: oauth } : {}),
-    ANTHROPIC_BASE_URL: MODEL_GATEWAY_URL ? `${MODEL_GATEWAY_URL}/claude` : '',
+    CLAUDE_CODE_OAUTH_TOKEN: accessKey('claude-subscription') ?? '',
+    ANTHROPIC_BASE_URL: MODEL_GATEWAY_URL ? `${MODEL_GATEWAY_URL}/claude-subscription` : '',
     ANTHROPIC_AUTH_TOKEN: '',
     ANTHROPIC_API_KEY: '',
     // Cleared so a gateway's role pins can't follow a conversation back to the
@@ -262,21 +236,4 @@ export function secureEquals(a: string, b: string): boolean {
     return false
   }
   return timingSafeEqual(ab, bb)
-}
-
-// Back-fill the Claude OAuth token from the persisted secrets file when it is
-// not already in the environment. Read fresh (not cached) so a token saved via
-// the onboarding flow is usable immediately, without a container restart.
-export function claudeOauthToken(): string | undefined {
-  if (process.env.CLAUDE_CODE_OAUTH_TOKEN)
-    return process.env.CLAUDE_CODE_OAUTH_TOKEN
-  try {
-    if (MODEL_GATEWAY_URL) return readCredentials().claudeConnected ? PLACEHOLDER : undefined
-    return (
-      readCredentials().claudeOauthToken ||
-      undefined
-    )
-  } catch {
-    return undefined
-  }
 }

@@ -12,9 +12,10 @@
 import { mkdirSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import { randomUUID } from 'crypto'
-import { gatewayConfig } from './catalogue.js'
 import type { ModelKind } from './catalogue.js'
+import { OPENROUTER_URL } from './model-access.js'
 import { UPLOADS_DIR } from './routes/uploads.js'
+import { modelAccess } from './secrets.js'
 
 export interface GeneratedMedia {
   url: string
@@ -60,13 +61,13 @@ async function generateImage(
   model: string,
   prompt: string,
 ): Promise<GeneratedMedia> {
-  const cfg = gatewayConfig()
-  if (!cfg) throw new Error('No gateway configured')
+  const key = modelAccess().openrouter?.key
+  if (!key) throw new Error('No gateway configured')
 
-  const res = await fetch(`${cfg.baseUrl.replace(/\/+$/, '')}/v1/images`, {
+  const res = await fetch(`${OPENROUTER_URL}/v1/images`, {
     method: 'POST',
     headers: {
-      Authorization: `Bearer ${cfg.authToken}`,
+      Authorization: `Bearer ${key}`,
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({ model, prompt, n: 1, output_format: 'png' }),
@@ -102,12 +103,11 @@ async function generateVideo(
   prompt: string,
   onProgress?: (note: string) => void,
 ): Promise<GeneratedMedia> {
-  const cfg = gatewayConfig()
-  if (!cfg) throw new Error('No gateway configured')
-  const base = cfg.baseUrl.replace(/\/+$/, '')
-  const auth = { Authorization: `Bearer ${cfg.authToken}` }
+  const key = modelAccess().openrouter?.key
+  if (!key) throw new Error('No gateway configured')
+  const auth = { Authorization: `Bearer ${key}` }
 
-  const submit = await fetch(`${base}/v1/videos`, {
+  const submit = await fetch(`${OPENROUTER_URL}/v1/videos`, {
     method: 'POST',
     headers: { ...auth, 'Content-Type': 'application/json' },
     // Model and prompt only. Every other parameter is optional and provider-
@@ -127,7 +127,7 @@ async function generateVideo(
   // and the alternative is telling the user it failed when it hadn't.
   for (let i = 0; i < 90; i++) {
     await new Promise((r) => setTimeout(r, 10_000))
-    const poll = await fetch(`${base}/v1/videos/${job.id}`, { headers: auth })
+    const poll = await fetch(`${OPENROUTER_URL}/v1/videos/${job.id}`, { headers: auth })
     if (!poll.ok) continue
     const state = (await poll.json()) as {
       status?: string

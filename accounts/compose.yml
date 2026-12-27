@@ -263,8 +263,7 @@ services:
     pids_limit: 128
 
   # Puts the account's model keys on the engine's model calls, so the engine holds
-  # none. See gateway.mjs. Not on `out`: it leaves through egress like the rest, or
-  # a provider URL could name a machine on the local network.
+  # none. See gateway.mjs. Not on `out`: it leaves through egress like the rest.
   gateway:
     <<: *service
     image: node:25

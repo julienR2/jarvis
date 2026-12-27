@@ -1,24 +1,25 @@
 import { mkdirSync, readFileSync, renameSync, watchFile, writeFileSync } from 'fs'
 import { dirname, join } from 'path'
+import type { AccessKind } from './model-access.js'
 
 /**
  * secrets.json, and the much smaller copy of it the engine is given.
  *
  * secrets.json holds everything: the JWT signing key, the setup code, the
- * Claude OAuth token, gateway and One keys. It lives in `agent/data/`, which
+ * person's model accesses and the One key. It lives in `agent/data/`, which
  * only the backend mounts — the engine, where the agent's shell runs, has that
  * directory hidden behind an empty tmpfs.
  *
- * The engine still needs four values to run the agent: the internal secret (to
+ * The engine still needs three things to run the agent: the internal secret (to
  * check the backend's calls, and for the agent's own calls to /internal), the
- * Claude OAuth token, the provider's URL and key, and the One key. The agent
- * can read every one of those: they end up in its environment or in a child
- * process's. The mirror holds exactly those, and nothing else.
+ * model keys, and the One key. The agent can read every one of those: they end
+ * up in its environment or in a child process's. The mirror holds exactly those,
+ * and nothing else.
  *
  * With MODEL_GATEWAY_URL set (account stacks, accounts/compose.yml), the model
  * keys are not among them: they go to a second mirror, `agent/data/gateway/`,
  * mounted only in the container that puts them on the engine's calls
- * (accounts/gateway.mjs). The engine is told which routes are connected.
+ * (accounts/gateway.mjs). The engine is only told which kinds are connected.
  *
  * With CONNECTOR_SECRETS=swap (same stacks), the One key is a placeholder there, as
  * connectors' secrets are (connector-swap.ts).
@@ -67,30 +68,52 @@ export function writeSecrets(secrets: Record<string, unknown>): void {
   syncEngineCredentials()
 }
 
-const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined)
+export const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined)
+
+/** The kinds that can be connected today, in the order that decides where new chats start. */
+const KINDS: readonly AccessKind[] = ['claude-subscription', 'openrouter']
+
+/** `modelAccess` in secrets.json: what the person connected, at most one per kind. */
+export type ModelAccess = Partial<Record<AccessKind, { key: string }>>
+
+export function modelAccess(): ModelAccess {
+  const stored = (readSecrets().modelAccess ?? {}) as Record<string, { key?: unknown } | undefined>
+  const access: ModelAccess = {}
+  for (const kind of KINDS) {
+    const key = str(stored[kind]?.key)
+    if (key) access[kind] = { key }
+  }
+  return access
+}
 
 /**
- * Rewrite the engine's copy, and the gateway's if there is one. Values are resolved the way the engine used to
- * resolve them for itself — environment first where it did that — because the
- * engine no longer receives the backend's `.env`.
+ * Read per call rather than cached: accesses change from the UI, and a default
+ * that only corrected itself on restart would be the exact class of bug the
+ * connection settings exist to fix.
  */
+export function connectedKinds(): AccessKind[] {
+  return Object.keys(modelAccess()) as AccessKind[]
+}
+
+/** Connect a kind, or forget it (null). The others are left alone. */
+export function setModelAccess(kind: AccessKind, key: string | null): void {
+  const s = readSecrets()
+  const access = { ...(s.modelAccess as ModelAccess | undefined) }
+  if (key) access[kind] = { key }
+  else delete access[kind]
+  writeSecrets({ ...s, modelAccess: access })
+}
+
+/** Rewrite the engine's copy, and the gateway's if there is one. */
 export function syncEngineCredentials(): void {
   const s = readSecrets()
-  const model = {
-    claudeOauthToken: process.env.CLAUDE_CODE_OAUTH_TOKEN || str(s.claudeOauthToken),
-    providerBaseUrl: str(s.providerBaseUrl) || process.env.ANTHROPIC_BASE_URL,
-    providerAuthToken: str(s.providerAuthToken) || process.env.ANTHROPIC_AUTH_TOKEN,
-  }
-  // The gateway's first: once the engine reads that a route is connected, it is.
-  if (MODEL_GATEWAY) mirror('gateway', GATEWAY_CREDENTIALS_PATH, model)
+  const access = modelAccess()
+  // The gateway's first: once the engine reads that a kind is connected, it is.
+  if (MODEL_GATEWAY) mirror('gateway', GATEWAY_CREDENTIALS_PATH, access)
   mirror('engine', ENGINE_CREDENTIALS_PATH, {
     internal: process.env.INTERNAL_SECRET || str(s.internal),
-    ...(MODEL_GATEWAY
-      ? {
-          claudeConnected: !!model.claudeOauthToken,
-          providerConnected: !!(model.providerBaseUrl && model.providerAuthToken),
-        }
-      : model),
+    connected: Object.keys(access),
+    ...(MODEL_GATEWAY ? {} : { modelAccess: access }),
     // None until its placeholder is made (one.ts), rather than the key.
     oneApiKey: str(s.oneApiKey) && str(SECRETS_SWAP ? s.onePlaceholder : s.oneApiKey),
     oneEnabled: s.oneEnabled !== false,

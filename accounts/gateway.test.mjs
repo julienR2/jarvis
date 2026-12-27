@@ -23,9 +23,8 @@ const store = (value) => {
   fs.renameSync(`${file}.tmp`, file)
 }
 const KEYS = {
-  claudeOauthToken: 'real-claude',
-  providerBaseUrl: 'https://provider.example/api/',
-  providerAuthToken: 'real-provider',
+  'claude-subscription': { key: 'real-claude' },
+  openrouter: { key: 'real-openrouter' },
 }
 
 let gateway, port, upstream, proxy
@@ -33,7 +32,7 @@ let connects, seen, respond
 
 before(async () => {
   execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=test',
-    '-addext', 'subjectAltName=DNS:api.anthropic.com,DNS:provider.example,DNS:other.example',
+    '-addext', 'subjectAltName=DNS:api.anthropic.com,DNS:openrouter.ai,DNS:other.example',
     '-keyout', path.join(dir, 'key.pem'), '-out', path.join(dir, 'cert.pem')], { stdio: 'ignore' })
   upstream = https.createServer({
     key: fs.readFileSync(path.join(dir, 'key.pem')), cert: fs.readFileSync(path.join(dir, 'cert.pem')),
@@ -101,8 +100,8 @@ const CLIENT = {
   cookie: 'a=b', 'anthropic-beta': 'oauth-2025-04-20', 'content-type': 'application/json',
 }
 
-test('/claude: the stored token replaces what the client sent; the rest passes untouched', async () => {
-  const res = await call('/claude/v1/messages?beta=true', { headers: CLIENT, body: '{"a": 1}' })
+test('/claude-subscription: the stored token replaces what the client sent; the rest passes untouched', async () => {
+  const res = await call('/claude-subscription/v1/messages?beta=true', { headers: CLIENT, body: '{"a": 1}' })
   assert.equal(res.status, 200)
   assert.equal(res.text, '{"ok":true}')
   assert.equal(res.headers['x-from'], 'upstream')
@@ -115,13 +114,13 @@ test('/claude: the stored token replaces what the client sent; the rest passes u
   assert.doesNotMatch(JSON.stringify(headers), /placeholder|client-key/)
 })
 
-test('/provider: the stored key and base URL, its path included', async () => {
-  const res = await call('/provider/v1/messages', { headers: CLIENT })
+test('/openrouter: its key and address, path included', async () => {
+  const res = await call('/openrouter/v1/messages', { headers: CLIENT })
   assert.equal(res.status, 200)
-  assert.deepEqual(connects, ['provider.example:443'])
+  assert.deepEqual(connects, ['openrouter.ai:443'])
   assert.equal(seen[0].url, '/api/v1/messages')
-  assert.equal(seen[0].headers.host, 'provider.example')
-  assert.equal(seen[0].headers.authorization, 'Bearer real-provider')
+  assert.equal(seen[0].headers.host, 'openrouter.ai')
+  assert.equal(seen[0].headers.authorization, 'Bearer real-openrouter')
   assert.equal(seen[0].headers['x-api-key'], undefined)
 })
 
@@ -134,7 +133,7 @@ test('a stream arrives as it is written', async () => {
     await gate
     res.end('event: two\n\n')
   }
-  const req = http.request({ host: '127.0.0.1', port, path: '/claude/v1/messages', method: 'POST', agent: false })
+  const req = http.request({ host: '127.0.0.1', port, path: '/claude-subscription/v1/messages', method: 'POST', agent: false })
   req.end('{}')
   const [res] = await once(req, 'response')
   const [first] = await once(res, 'data')
@@ -147,7 +146,7 @@ test('a stream arrives as it is written', async () => {
 })
 
 test('a request body is passed on as it comes', async () => {
-  const req = http.request({ host: '127.0.0.1', port, path: '/claude/v1/messages', method: 'POST', agent: false })
+  const req = http.request({ host: '127.0.0.1', port, path: '/claude-subscription/v1/messages', method: 'POST', agent: false })
   const arrived = new Promise((resolve) => upstream.prependOnceListener('request', (r) => r.once('data', resolve)))
   req.write('first')
   assert.equal(String(await arrived), 'first')
@@ -161,7 +160,7 @@ test('a client that leaves stops the upstream request', async () => {
   let closed
   const gone = new Promise((resolve) => { closed = resolve })
   respond = (_req, res) => { res.on('close', closed); res.writeHead(200).write('x') }
-  const req = http.request({ host: '127.0.0.1', port, path: '/claude/v1/messages', method: 'POST', agent: false })
+  const req = http.request({ host: '127.0.0.1', port, path: '/claude-subscription/v1/messages', method: 'POST', agent: false })
   req.on('error', () => {})
   req.end('{}')
   await once(req, 'response')
@@ -171,10 +170,10 @@ test('a client that leaves stops the upstream request', async () => {
 
 test('anything but a model call is refused, and nothing is sent', async () => {
   for (const p of [
-    '/', '/v1/messages', '/other/v1/messages', '/claude', '/claude/', '/claude/api/oauth/claude_cli/create_api_key',
-    '/claude/v1/organizations', '/claude/v1/messages/batches', '/provider/v1/keys', '/claudex/v1/messages',
-    '/claude/v1/models/../../api/oauth/profile', '/claude/v1/models/%2e%2e/%2e%2e/api/oauth/profile',
-    '/claude/v1/models/..%2f..%2fapi', '/claude//v1/messages',
+    '/', '/v1/messages', '/other/v1/messages', '/constructor/v1/messages', '/openai/v1/messages', '/claude-subscription', '/claude-subscription/', '/claude-subscription/api/oauth/claude_cli/create_api_key',
+    '/claude-subscription/v1/organizations', '/claude-subscription/v1/messages/batches', '/openrouter/v1/keys', '/claude-subscriptionx/v1/messages',
+    '/claude-subscription/v1/models/../../api/oauth/profile', '/claude-subscription/v1/models/%2e%2e/%2e%2e/api/oauth/profile',
+    '/claude-subscription/v1/models/..%2f..%2fapi', '/claude-subscription//v1/messages',
   ]) {
     const res = await call(p, { headers: CLIENT })
     assert.equal(res.status, 404, p)
@@ -185,12 +184,12 @@ test('anything but a model call is refused, and nothing is sent', async () => {
 
 test('the upstream host never comes from the request', async () => {
   for (const [p, headers] of [
-    ['/claude/v1/messages', { host: 'other.example' }],
-    ['/claude/v1/messages', { 'x-forwarded-host': 'other.example', forwarded: 'host=other.example' }],
-    ['http://other.example/claude/v1/messages', {}],
-    ['//other.example/claude/v1/messages', {}],
-    ['/claude/v1/models/@other.example', {}],
-    ['/claude/v1/messages?base=https://other.example', {}],
+    ['/claude-subscription/v1/messages', { host: 'other.example' }],
+    ['/claude-subscription/v1/messages', { 'x-forwarded-host': 'other.example', forwarded: 'host=other.example' }],
+    ['http://other.example/claude-subscription/v1/messages', {}],
+    ['//other.example/claude-subscription/v1/messages', {}],
+    ['/claude-subscription/v1/models/@other.example', {}],
+    ['/claude-subscription/v1/messages?base=https://other.example', {}],
   ]) {
     const res = await call(p, { headers })
     if (res.status === 200) assert.equal(seen.at(-1).headers.host, 'api.anthropic.com', p)
@@ -202,33 +201,22 @@ test('the upstream host never comes from the request', async () => {
 })
 
 test('a changed credentials file applies to the next request', async () => {
-  await call('/claude/v1/messages')
-  store({ ...KEYS, claudeOauthToken: 'second-claude', providerBaseUrl: 'https://other.example' })
-  await call('/claude/v1/messages')
-  await call('/provider/v1/messages')
-  assert.deepEqual(seen.map((r) => r.headers.authorization), ['Bearer real-claude', 'Bearer second-claude', 'Bearer real-provider'])
-  assert.equal(seen[2].headers.host, 'other.example')
-  assert.equal(seen[2].url, '/v1/messages')
-  assert.ok(connects.includes('other.example:443'))
+  await call('/claude-subscription/v1/messages')
+  // An address in the file is not one the gateway goes to.
+  store({ ...KEYS, 'claude-subscription': { key: 'second-claude', baseUrl: 'https://other.example' } })
+  await call('/claude-subscription/v1/messages')
+  await call('/openrouter/v1/messages')
+  assert.deepEqual(seen.map((r) => r.headers.authorization), ['Bearer real-claude', 'Bearer second-claude', 'Bearer real-openrouter'])
+  assert.deepEqual(seen.map((r) => r.headers.host), ['api.anthropic.com', 'api.anthropic.com', 'openrouter.ai'])
 })
 
 test('with no key, or no file, it answers 401 itself', async () => {
-  store({ providerBaseUrl: 'https://provider.example' })
-  assert.equal((await call('/claude/v1/messages', { headers: CLIENT })).status, 401)
-  assert.equal((await call('/provider/v1/messages', { headers: CLIENT })).status, 401)
+  store({ openrouter: {} })
+  assert.equal((await call('/claude-subscription/v1/messages', { headers: CLIENT })).status, 401)
+  assert.equal((await call('/openrouter/v1/messages', { headers: CLIENT })).status, 401)
   fs.rmSync(file)
-  const res = await call('/claude/v1/messages', { headers: CLIENT })
+  const res = await call('/claude-subscription/v1/messages', { headers: CLIENT })
   assert.equal(res.status, 401)
   assert.equal(JSON.parse(res.text).error.type, 'authentication_error')
   assert.deepEqual(seen, [])
-})
-
-test('a provider that is not https gets nothing', async () => {
-  for (const providerBaseUrl of ['http://provider.example', 'nonsense']) {
-    store({ ...KEYS, providerBaseUrl })
-    const res = await call('/provider/v1/messages')
-    assert.equal(res.status, 502)
-    assert.doesNotMatch(res.text, /real-/)
-  }
-  assert.deepEqual([connects, seen], [[], []])
 })

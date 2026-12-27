@@ -7,7 +7,8 @@
 // When a new model generation ships, LATEST is edited by hand from the host,
 // usually along with a bump of the engine's Agent SDK. Nothing else in the
 // backend should hardcode a model id.
-import { readFileSync } from 'fs'
+import { accessFor, kindsFor, type AccessKind } from './model-access.js'
+import { connectedKinds, readSecrets, str, writeSecrets } from './secrets.js'
 
 /**
  * The newest Claude model of each class.
@@ -71,86 +72,78 @@ export const FAST_MODEL = LATEST.haiku
 // against an OAuth token that was never configured.
 const GATEWAY_PREFIX = 'anthropic/'
 
-const SECRETS_PATH = process.env.SECRETS_PATH || '/jarvis/agent/data/secrets.json'
-
-function secrets(): Record<string, unknown> {
-  try {
-    return JSON.parse(readFileSync(SECRETS_PATH, 'utf8'))
-  } catch {
-    return {}
-  }
+/** What each kind starts on when the person hasn't chosen. */
+function builtinDefault(kind: AccessKind): string {
+  return kind === 'openrouter' ? GATEWAY_DEFAULT_MODEL : DEFAULT_MODEL
 }
 
-/**
- * Whether this instance can talk to Anthropic directly.
+/*
+ * What new conversations start on is one id in secrets.json, `defaultModel`,
+ * and its shape says which access that is. Absent, it is Claude's builtin one.
  *
- * Read per call rather than cached: credentials are changed from the UI, and a
- * default that only corrected itself on restart would be the exact class of bug
- * the connection settings exist to fix.
+ * Settings also shows, for each connected kind, the model it starts on, and
+ * making a kind the default brings its model back. `startModels` remembers that
+ * for the kinds that are not the default; the default's is `defaultModel`.
  */
-function hasAnthropicCredential(): boolean {
-  return !!(process.env.CLAUDE_CODE_OAUTH_TOKEN || secrets().claudeOauthToken)
+function defaults(): { defaultModel?: string; startModels: Partial<Record<AccessKind, string>> } {
+  const { defaultModel, startModels } = readSecrets()
+  return { defaultModel: str(defaultModel), startModels: { ...(startModels as object) } }
 }
 
-function hasGateway(): boolean {
-  const s = secrets()
-  return !!(
-    (s.providerBaseUrl || process.env.ANTHROPIC_BASE_URL) &&
-    (s.providerAuthToken || process.env.ANTHROPIC_AUTH_TOKEN)
-  )
+function saveDefaults({ defaultModel, startModels }: ReturnType<typeof defaults>): void {
+  // JSON leaves an undefined value out.
+  writeSecrets({ ...readSecrets(), defaultModel, startModels: Object.keys(startModels).length ? startModels : undefined })
 }
 
-export type Provider = 'anthropic' | 'gateway'
+/** Set the model a kind starts new conversations on; null goes back to the builtin one. */
+export function setStartModel(kind: AccessKind, model: string | null): void {
+  const d = defaults()
+  if (!kindsFor(d.defaultModel).includes(kind)) {
+    if (model) d.startModels[kind] = model
+    else delete d.startModels[kind]
+  } else {
+    d.defaultModel = model ?? builtinDefault(kind)
+  }
+  saveDefaults(d)
+}
 
-/** What each provider starts on when the owner hasn't chosen. */
-const BUILTIN_DEFAULT: Record<Provider, string> = {
-  anthropic: DEFAULT_MODEL,
-  gateway: GATEWAY_DEFAULT_MODEL,
+/** Start new conversations on this kind. */
+export function makeDefault(kind: AccessKind): void {
+  const d = defaults()
+  const [current] = kindsFor(d.defaultModel)
+  if (current === kind) return
+  if (d.defaultModel) d.startModels[current] = d.defaultModel
+  d.defaultModel = d.startModels[kind] ?? builtinDefault(kind)
+  delete d.startModels[kind]
+  saveDefaults(d)
 }
 
 /**
- * Which provider new conversations belong to.
+ * Which access new conversations belong to.
  *
- * With one configured there is nothing to decide. With both it is the owner's
- * call, and until they make it Claude wins: an OAuth subscription is already
- * paid for, so spending gateway credit by default would be a surprise on the
+ * With one connected there is nothing to decide. With several it is the
+ * person's call, and until they make it Claude wins: a subscription is already
+ * paid for, so spending OpenRouter credit by default would be a surprise on the
  * bill rather than a preference.
  */
-export function defaultProvider(): Provider {
-  const anthropic = hasAnthropicCredential()
-  const gateway = hasGateway()
-  if (anthropic && gateway) {
-    return secrets().defaultProvider === 'gateway' ? 'gateway' : 'anthropic'
-  }
-  if (gateway && !anthropic) return 'gateway'
-  return 'anthropic'
+export function defaultKind(): AccessKind {
+  const connected = connectedKinds()
+  return accessFor(defaults().defaultModel, connected) ?? connected[0] ?? 'claude-subscription'
 }
 
-/** The model one provider starts new conversations on. */
-export function defaultModelFor(provider: Provider): string {
-  const stored = secrets()[
-    provider === 'gateway' ? 'defaultModelGateway' : 'defaultModelAnthropic'
-  ]
+/** The model one kind starts new conversations on. */
+export function startModel(kind: AccessKind): string {
+  const { defaultModel, startModels } = defaults()
+  const stored = kindsFor(defaultModel).includes(kind) ? defaultModel : startModels[kind]
+  if (!stored) return builtinDefault(kind)
   // A Claude default saved with a version in it reads as its class, so the
   // picker shows it as the class the rest of the instance follows.
-  if (typeof stored === 'string' && stored.trim()) return modelClass(stored.trim()) ?? stored.trim()
-  return BUILTIN_DEFAULT[provider]
+  return modelClass(stored) ?? stored
 }
 
-/**
- * Where a model id is served, by its shape — the one rule every router shares
- * (the engine's providerEnv, the picker, the defaults check):
- *
- *   vendor/model   the gateway
- *   anything else  Anthropic
- */
-export function isGatewayModel(id?: string | null): boolean {
-  return !!id && id.includes('/')
-}
-
-/** The default for this instance, given its providers and the owner's choice. */
+/** The default for this instance, given what is connected and the person's choice. */
 export function defaultModel(): string {
-  return defaultModelFor(defaultProvider())
+  return startModel(defaultKind())
 }
 
 /**
@@ -162,16 +155,16 @@ export function defaultModel(): string {
  * recognise — the fan-out fails while the main loop looks fine.
  */
 export function defaultSubagentModel(model?: string | null): string {
-  if (model) return isGatewayModel(model) ? GATEWAY_PREFIX + SUBAGENT_MODEL : SUBAGENT_MODEL
+  if (model) return kindsFor(model).includes('openrouter') ? GATEWAY_PREFIX + SUBAGENT_MODEL : SUBAGENT_MODEL
   // No model on the row means the instance default, so follow the same choice
   // it would make — otherwise a gateway-by-default instance fans out onto bare
   // Anthropic ids the gateway has no reason to recognise.
-  return defaultProvider() === 'gateway' ? GATEWAY_PREFIX + SUBAGENT_MODEL : SUBAGENT_MODEL
+  return defaultKind() === 'openrouter' ? GATEWAY_PREFIX + SUBAGENT_MODEL : SUBAGENT_MODEL
 }
 
 /** The fast model, on the provider the instance defaults to (see defaultSubagentModel). */
 export function fastModel(): string {
-  return defaultProvider() === 'gateway' ? GATEWAY_PREFIX + FAST_MODEL : FAST_MODEL
+  return defaultKind() === 'openrouter' ? GATEWAY_PREFIX + FAST_MODEL : FAST_MODEL
 }
 
 /** Resolve a stored/optional model id, falling back to the instance default. */

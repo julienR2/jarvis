@@ -2,11 +2,11 @@
 // shell, does not. The engine sends its model calls here with a placeholder;
 // this puts the real credential on them and passes them on:
 //
-//   /claude/v1/…     https://api.anthropic.com/v1/…, the Claude OAuth token
-//   /provider/v1/…   the stored provider's base URL + /v1/…, its key
+//   /claude-subscription/v1/…   https://api.anthropic.com/v1/…, the Claude token
+//   /openrouter/v1/…            https://openrouter.ai/api/v1/…, the OpenRouter key
 //
-// The upstream comes from the credentials file or from this one, never from the
-// request, and always over HTTPS. Only the paths a model call needs are passed
+// One route per kind of model access (backend/src/model-access.ts). The upstream
+// comes from this file, never from the request, and always over HTTPS. Only the paths a model call needs are passed
 // on: with the token attached, the rest of an API is a way to get at the account.
 //
 // No authentication: whoever is on the account's private network can spend its
@@ -22,6 +22,12 @@ const PORT = 3129
 // request: a key changed in Settings applies to the next one.
 const CREDENTIALS = process.env.GATEWAY_CREDENTIALS || '/run/gateway/credentials.json'
 
+// Where each kind goes, and how its key is sent.
+const bearer = (key) => ({ authorization: `Bearer ${key}` })
+const ROUTES = {
+  'claude-subscription': { base: 'https://api.anthropic.com', auth: bearer },
+  openrouter: { base: 'https://openrouter.ai/api', auth: bearer },
+}
 const PATHS = /^\/v1\/(messages|messages\/count_tokens|models(\/[\w.:~/-]+)?)$/
 // Those that concern one connection, and every credential the client sent.
 const DROPPED = [
@@ -36,30 +42,27 @@ class Refused extends Error {
   }
 }
 
-/** Where a route goes and with what key, from the credentials file. */
-function upstream(route) {
+/** The key of a kind, from the credentials file. */
+function connectedKey(kind) {
   let stored = {}
   try { stored = JSON.parse(fs.readFileSync(CREDENTIALS, 'utf8')) } catch { /* nothing connected yet */ }
-  const [base, key] = route === 'claude'
-    ? ['https://api.anthropic.com', stored.claudeOauthToken]
-    : [stored.providerBaseUrl, stored.providerAuthToken]
-  if (!base || !key) throw new Refused(401, 'authentication_error', `No ${route} key is connected`)
-  const url = URL.canParse(base) ? new URL(base) : null
-  if (url?.protocol !== 'https:') throw new Refused(502, 'api_error', 'The provider URL is not https')
-  return { url, key }
+  const key = stored[kind]?.key
+  if (!key) throw new Refused(401, 'authentication_error', `No ${kind} key is connected`)
+  return key
 }
 
 function target(req) {
   // The URL parser resolves dot segments, encoded ones included.
   const asked = URL.canParse(req.url, 'http://gateway') ? new URL(req.url, 'http://gateway') : null
-  const [, route, path] = /^\/(claude|provider)(\/.*)$/.exec(asked?.pathname ?? '') ?? []
+  const [, kind, path] = /^\/([a-z-]+)(\/.*)$/.exec(asked?.pathname ?? '') ?? []
+  const route = Object.hasOwn(ROUTES, kind) ? ROUTES[kind] : null
   if (!route || !PATHS.test(path)) throw new Refused(404, 'not_found_error', 'Not a path this gateway serves')
-  const { url, key } = upstream(route)
+  const url = new URL(route.base + path)
   return {
     hostname: url.hostname,
-    port: url.port || 443,
-    path: url.pathname.replace(/\/+$/, '') + path + asked.search,
-    headers: { ...endToEnd(req.headers), host: url.host, authorization: `Bearer ${key}` },
+    port: 443,
+    path: url.pathname + asked.search,
+    headers: { ...endToEnd(req.headers), host: url.host, ...route.auth(connectedKey(kind)) },
   }
 }
 

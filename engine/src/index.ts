@@ -14,6 +14,7 @@ import {
   type SessionEvent,
 } from './sessions.js'
 import { listCommands } from './commands.js'
+import { OPENROUTER_URL, type AccessKind } from './model-access.js'
 
 const PORT = parseInt(process.env.PORT || '3010')
 
@@ -211,20 +212,19 @@ app.get<{ Params: { conversationId: string } }>(
 // an instance failing every turn with no way back (the CLI only reports it at
 // spawn time, which the chat surfaces as an opaque exit code).
 app.post<{
-  Body: { baseUrl?: string; authToken?: string; oauthToken?: string }
+  Body: { kind: AccessKind; key: string }
 }>('/verify-connection', async (req) => {
-  const { baseUrl, authToken, oauthToken } = req.body ?? {}
+  const { kind, key } = req.body
 
-  const credentials: Record<string, string> = baseUrl
+  const credentials: Record<string, string> = kind === 'openrouter'
     ? {
-        ANTHROPIC_BASE_URL: baseUrl,
-        ...(authToken
-          ? { ANTHROPIC_AUTH_TOKEN: authToken, ANTHROPIC_API_KEY: authToken }
-          : {}),
+        ANTHROPIC_BASE_URL: OPENROUTER_URL,
+        ANTHROPIC_AUTH_TOKEN: key,
+        ANTHROPIC_API_KEY: key,
         CLAUDE_CODE_OAUTH_TOKEN: '',
       }
     : {
-        ...(oauthToken ? { CLAUDE_CODE_OAUTH_TOKEN: oauthToken } : {}),
+        CLAUDE_CODE_OAUTH_TOKEN: key,
         ANTHROPIC_BASE_URL: '',
         ANTHROPIC_AUTH_TOKEN: '',
       }

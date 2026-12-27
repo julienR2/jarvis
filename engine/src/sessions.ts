@@ -8,7 +8,7 @@
 //
 // A session dies when: it has been idle past ENGINE_IDLE_TTL_MS, the oldest
 // idle one is evicted to respect ENGINE_MAX_SESSIONS, the conversation crosses
-// between Anthropic and a gateway (credentials are per process), or the CLI
+// to another model access (credentials are per process), or the CLI
 // exits. The claude session id is persisted by the backend after every turn,
 // so any death is recoverable — the next message simply resumes.
 
@@ -34,9 +34,10 @@ import {
   MAX_EVENTS,
   internalSecret,
   providerEnv,
-  isGatewayModel,
+  accessOf,
   oneMcpServer,
 } from './shared.js'
+import type { AccessKind } from './model-access.js'
 
 export type SessionEvent = ClaudeEvent | { type: 'end' }
 
@@ -102,6 +103,8 @@ export interface Session {
   events: ClaudeEvent[]
   subscribers: Set<(ev: SessionEvent) => void>
   model?: string
+  // The model access its credentials are for, fixed at spawn.
+  access: AccessKind
   effort?: string
   envVars?: Record<string, string>
   startedAt: number
@@ -282,16 +285,16 @@ export function ensureSession(opts: EnsureOptions): Session {
     effortFor(model, opts.effort) !== effortFor(existing.model, existing.effort)
   if (!modelChanged && !effortChanged) return existing
 
-  // Crossing between Anthropic and a gateway can't happen in place: the
+  // Crossing to another model access can't happen in place: the
   // credentials are the CLI's environment, fixed at spawn. Nor can the
   // transcript follow — the CLI references the previous response's message id,
-  // and the new provider never issued it ("previous_message_id must be the id
-  // from a prior /v1/messages response"). So a provider switch starts a fresh
+  // and the new side never issued it ("previous_message_id must be the id
+  // from a prior /v1/messages response"). So such a switch starts a fresh
   // CLI session. Jarvis keeps its own message history either way, so the
   // conversation is intact on screen; what is lost is the CLI's own context
   // carry-over.
-  if (isGatewayModel(model) !== isGatewayModel(existing.model)) {
-    console.log(`[session] ${opts.conversationId}: provider changed, starting a fresh session`)
+  if (accessOf(model) !== existing.access) {
+    console.log(`[session] ${opts.conversationId}: model access changed, starting a fresh session`)
     closeSession(existing, { graceful: false })
     // Hand the subscriber SET ITSELF (not a copy) to the replacement. The
     // backend attaches once per conversation and only re-attaches when the
@@ -308,7 +311,7 @@ export function ensureSession(opts: EnsureOptions): Session {
     })
   }
 
-  // Same provider: switch in place — the process, its context and any
+  // Same access: switch in place — the process, its context and any
   // background subagents all survive.
   console.log(`[session] ${opts.conversationId}: switching to ${model ?? 'default'} / effort ${effortFor(model, opts.effort) ?? 'default'}`)
   existing.model = model
@@ -352,6 +355,7 @@ function createSession(opts: EnsureOptions): Session {
     events: [],
     subscribers: opts.inheritSubscribers ?? new Set(),
     model: opts.model,
+    access: accessOf(opts.model),
     effort: opts.effort,
     envVars: opts.envVars,
     startedAt: Date.now(),
@@ -462,8 +466,8 @@ function lastAnswerIn(text: string): string | null {
  *
  * The CLI cites the previous answer's message id on the next request
  * (`diagnostics.previous_message_id`), and a provider only accepts ids it
- * issued itself: Anthropic wants `msg_…`, a gateway issues its own shape
- * (`gen-…` on OpenRouter). A transcript whose last answer came from the other
+ * issued itself: Anthropic wants `msg_…`, OpenRouter issues its own shape
+ * (`gen-…`). A transcript whose last answer came from the other
  * side is therefore unresumable — every turn dies with "previous_message_id
  * must be the `id` from a prior /v1/messages response".
  *
@@ -471,15 +475,17 @@ function lastAnswerIn(text: string): string | null {
  * crossing outlives the process: it is baked into the file on disk. A cold
  * session rebuilt from the backend's stored id resumes it again and wedges the
  * conversation for good — which is what happened to a conversation whose cron
- * ran it on a gateway model back when crons shared the conversation's session.
+ * ran it on an OpenRouter model back when crons shared the conversation's session.
  * The conversation's own model never changed, so no switch guard could see it.
- * Reading the transcript is the only way to know.
+ * Reading the transcript is the only way to know. It tells Anthropic from the
+ * rest, not one kind of Claude access from another.
  */
 function resumableUnder(sessionId: string, model?: string): boolean {
   const id = lastAnswerId(sessionId)
   // Nothing to cite (fresh or unreadable transcript): let the CLI decide.
   if (!id) return true
-  return id.startsWith('msg_') !== isGatewayModel(model)
+  const fromAnthropic: AccessKind[] = ['claude-subscription', 'claude-key']
+  return id.startsWith('msg_') === fromAnthropic.includes(accessOf(model))
 }
 
 /**
@@ -585,8 +591,8 @@ function startQuery(sess: Session, resumeSessionId: string | null): void {
         ...inheritedEnv,
         INTERNAL_SECRET: internalSecret() ?? inheritedEnv.INTERNAL_SECRET,
         // Provider credentials, resolved fresh per spawn. Which one depends on
-        // the model: a namespaced id (openai/gpt-…) goes to the gateway, a bare
-        // one to Anthropic. See shared.ts.
+        // the model: a namespaced id (openai/gpt-…) goes to OpenRouter, a bare
+        // one to Claude. See shared.ts.
         ...providerEnv(sess.model),
         // With the tools above gone, the Workflow machinery is dead weight in
         // the prompt (token-overhead.md, cut #3). Bundled skills stay: never

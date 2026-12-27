@@ -1,4 +1,5 @@
 import { randomBytes } from 'crypto'
+import { migrateModelAccess } from './model-access-migration.js'
 import { readSecrets, writeSecrets } from './secrets.js'
 
 const DEFAULT_JWT_PLACEHOLDER = 'change-me-in-production'
@@ -26,8 +27,8 @@ function loadOrGenerateSecrets(): { jwt: string; internal: string } {
   process.env.INTERNAL_SECRET = internal
 
   if (stored.jwt !== jwt || stored.internal !== internal) {
-    // Merged, not replaced: the file also holds the OAuth token, gateway and
-    // One keys, and the setup code.
+    // Merged, not replaced: the file also holds the model and One keys, and the
+    // setup code.
     writeSecrets({ ...stored, jwt, internal })
     console.log('[config] Secrets persisted')
   }
@@ -35,6 +36,8 @@ function loadOrGenerateSecrets(): { jwt: string; internal: string } {
   return { jwt, internal }
 }
 
+// First, before anything reads a model key or writes the engine's copy of them.
+migrateModelAccess()
 const secrets = loadOrGenerateSecrets()
 
 // How many reverse-proxy hops to trust when resolving the client IP from

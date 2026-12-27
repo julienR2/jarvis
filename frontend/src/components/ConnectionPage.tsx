@@ -8,8 +8,6 @@ import GatewayModelPicker from './GatewayModelPicker'
 
 type Mode = 'anthropic' | 'gateway'
 
-const OPENROUTER = 'https://openrouter.ai/api'
-
 /**
  * Where Jarvis sends its thinking.
  *
@@ -88,10 +86,6 @@ function ProviderCard({
   // is still set, not changing it.
   const [open, setOpen] = useState(!status.configured)
   const [credential, setCredential] = useState('')
-  // The gateway is OpenRouter: the URL is fixed. (A "Custom" URL used to be
-  // offered here — it meant any Anthropic-compatible proxy, which nobody had,
-  // and read as if a local Ollama could be plugged in, which it cannot.)
-  const baseUrl = OPENROUTER
   const [reveal, setReveal] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -102,7 +96,7 @@ function ProviderCard({
     setError('')
     setSaved('')
     try {
-      const res = await api.setConnection({ mode, baseUrl, credential })
+      const res = await api.setConnection({ mode, credential })
       setCredential('')
       setSaved(
         res.busy?.length
@@ -170,13 +164,6 @@ function ProviderCard({
 
       {open && (
         <div className='px-4 pb-4 pt-1 flex flex-col gap-3 border-t border-border'>
-          {status.envManaged && (
-            <p className='text-amber-600 dark:text-amber-500 text-xs'>
-              A value is also set in the environment (.env / compose). That one
-              wins until you remove it there.
-            </p>
-          )}
-
           {mode === 'gateway' && (
             <p className='text-xs text-text-muted'>
               Use an OpenRouter key (starts with sk-or-).{' '}

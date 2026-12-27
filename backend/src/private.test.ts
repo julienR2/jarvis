@@ -15,8 +15,6 @@ Object.assign(process.env, {
 
 const { connectorApp, agent } = await import('./__fixtures__/connector-app.js')
 const { getDb, initDb } = await import('./db.js')
-const { readSecrets, writeSecrets } = await import('./secrets.js')
-const { defaultModel, resolveModel } = await import('./models.js')
 const { isPrivateConversation } = await import('./private.js')
 const { generateTitle } = await import('./titles.js')
 const app = await connectorApp()
@@ -38,7 +36,6 @@ test('what was set to a local model goes back to the default, once', () => {
   chat('gateway', 'openai/gpt-5.6')
   getDb().prepare(`INSERT INTO crons (id, name, schedule, prompt, model) VALUES ('c', 'c', '0 0 * * *', 'x', 'local:gemma')`).run()
   getDb().prepare(`INSERT INTO webhooks (id, name, token, prompt, model) VALUES ('w', 'w', 't', 'x', 'local:gemma')`).run()
-  writeSecrets({ ...readSecrets(), defaultModelAnthropic: 'local:gemma', defaultModelGateway: 'openai/gpt-5.6' })
   getDb().pragma('user_version = 7')
 
   initDb()
@@ -47,10 +44,6 @@ test('what was set to a local model goes back to the default, once', () => {
   assert.equal(modelOf('webhooks', 'w'), null)
   assert.equal(modelOf('conversations', 'claude'), 'opus')
   assert.equal(modelOf('conversations', 'gateway'), 'openai/gpt-5.6')
-  assert.equal(readSecrets().defaultModelAnthropic, undefined)
-  assert.equal(readSecrets().defaultModelGateway, 'openai/gpt-5.6')
-  assert.equal(defaultModel(), 'opus')
-  assert.match(resolveModel(null), /^claude-opus-/)
   // The messages are as they were.
   assert.equal(modelOf('messages', 'm2'), 'local:hf.co/org/gemma')
 

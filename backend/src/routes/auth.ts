@@ -5,10 +5,18 @@ import { getDb } from '../db.js'
 import { config } from '../config.js'
 import { verifyConnection, recycleSessions } from '../engine.js'
 import { secureEquals } from '../security.js'
-import { defaultProvider, defaultModelFor, isGatewayModel, type Provider } from '../models.js'
+import { kindsFor, OPENROUTER_URL, type AccessKind } from '../model-access.js'
+import { defaultKind, makeDefault, setStartModel, startModel } from '../models.js'
 import { extractRequestToken, SESSION_COOKIE } from '../request-auth.js'
 import type { UserRow } from '../types.js'
-import { MODEL_GATEWAY, readSecrets, writeSecrets } from '../secrets.js'
+import { modelAccess, readSecrets, setModelAccess, writeSecrets } from '../secrets.js'
+
+/** The two accesses Settings knows, by the names its routes use. */
+const KIND = { anthropic: 'claude-subscription', gateway: 'openrouter' } as const satisfies Record<string, AccessKind>
+type Provider = keyof typeof KIND
+
+const isProvider = (v: unknown): v is Provider => v === 'anthropic' || v === 'gateway'
+const defaultProvider = (): Provider => (defaultKind() === 'openrouter' ? 'gateway' : 'anthropic')
 
 function userCount(): number {
   const row = getDb().prepare('SELECT COUNT(*) as n FROM users').get() as { n: number }
@@ -52,9 +60,7 @@ export async function authRoutes(app: FastifyInstance) {
   app.get('/setup-status', async () => {
     const needsSetup = userCount() === 0
     if (needsSetup) ensureSetupCode() // regenerated if the DB was wiped mid-run
-    const secrets = readSecrets()
-    const hasToken = !!(process.env.CLAUDE_CODE_OAUTH_TOKEN || secrets.claudeOauthToken)
-    return { needsSetup, hasToken }
+    return { needsSetup, hasToken: !!modelAccess()['claude-subscription'] }
   })
 
   // POST /setup — public, but only works when zero users exist AND the caller
@@ -151,14 +157,9 @@ export async function authRoutes(app: FastifyInstance) {
       return reply.code(400).send({ error: 'Token is required' })
     }
 
-    const trimmed = token.trim()
-
     // Persist to secrets.json — the durable store (bind-mounted, survives
-    // rebuilds), read fresh by the engine on every claude spawn. The .env
-    // file is operator/infra territory; the app never writes to it.
-    const secrets = readSecrets()
-    secrets.claudeOauthToken = trimmed
-    writeSecrets(secrets)
+    // rebuilds), whose copy the engine reads fresh on every claude spawn.
+    setModelAccess('claude-subscription', token.trim())
     await recycleSessions()
 
     return { ok: true }
@@ -203,30 +204,19 @@ export async function authRoutes(app: FastifyInstance) {
   // offers Claude and the gateway's catalogue together, and whichever model a
   // conversation is on decides where its turn is sent.
   app.get('/connection', { onRequest: [app.authenticate] }, async () => {
-    const secrets = readSecrets()
-    const baseUrl = (secrets.providerBaseUrl as string) || process.env.ANTHROPIC_BASE_URL || ''
-    const oauth = (secrets.claudeOauthToken as string) || process.env.CLAUDE_CODE_OAUTH_TOKEN || ''
-    const gatewayKey = (secrets.providerAuthToken as string) || process.env.ANTHROPIC_AUTH_TOKEN || ''
-    // Enough to recognise which key is installed, not enough to use it.
-    const hint = (v: string) => (v ? `${v.slice(0, 12)}…${v.slice(-4)}` : '')
+    const access = modelAccess()
+    const status = (provider: Provider) => {
+      const key = access[KIND[provider]]?.key ?? ''
+      return {
+        configured: !!key,
+        // Enough to recognise which key is installed, not enough to use it.
+        credentialHint: key ? `${key.slice(0, 12)}…${key.slice(-4)}` : '',
+        defaultModel: startModel(KIND[provider]),
+      }
+    }
     return {
-      anthropic: {
-        configured: !!oauth,
-        credentialHint: hint(oauth),
-        // The OAuth token is read from the environment first, so a value there
-        // overrides whatever the UI saves.
-        envManaged: !!process.env.CLAUDE_CODE_OAUTH_TOKEN,
-        defaultModel: defaultModelFor('anthropic'),
-      },
-      gateway: {
-        configured: !!(baseUrl && gatewayKey),
-        baseUrl,
-        credentialHint: hint(gatewayKey),
-        // Gateway settings prefer the stored values, so the environment only
-        // wins when nothing is stored.
-        envManaged: !secrets.providerBaseUrl && !!process.env.ANTHROPIC_BASE_URL,
-        defaultModel: defaultModelFor('gateway'),
-      },
+      anthropic: status('anthropic'),
+      gateway: { ...status('gateway'), baseUrl: access.openrouter ? OPENROUTER_URL : '' },
       // Which provider new conversations start on. Reported even with one
       // provider configured — it is then forced, and the UI says so rather
       // than offering a choice that isn't one.
@@ -246,58 +236,32 @@ export async function authRoutes(app: FastifyInstance) {
       anthropicModel?: string
       gatewayModel?: string
     }
-    const secrets = readSecrets()
 
-    if (body.provider !== undefined) {
-      if (body.provider !== 'anthropic' && body.provider !== 'gateway') {
-        return reply.code(400).send({ error: 'provider must be "anthropic" or "gateway"' })
-      }
-      secrets.defaultProvider = body.provider
+    if (body.provider !== undefined && !isProvider(body.provider)) {
+      return reply.code(400).send({ error: 'provider must be "anthropic" or "gateway"' })
+    }
+    // The shape of an id decides which access serves it, so a model saved under
+    // the wrong one would send every new conversation somewhere it cannot be
+    // served. Reject rather than silently re-route: the picker should never
+    // offer such a pairing, and if it does we want to know.
+    const anthropicModel = body.anthropicModel?.trim()
+    if (anthropicModel && !kindsFor(anthropicModel).includes(KIND.anthropic)) {
+      return reply.code(400).send({ error: 'A Claude default must be a bare model id (e.g. "claude-opus-5")' })
+    }
+    const gatewayModel = body.gatewayModel?.trim()
+    if (gatewayModel && !kindsFor(gatewayModel).includes(KIND.gateway)) {
+      return reply.code(400).send({ error: 'A gateway default must be a namespaced model id (e.g. "google/gemini-3.8-flash")' })
     }
 
-    // A namespaced id routes to the gateway and a bare one to Anthropic, so a
-    // model saved under the wrong provider would send every new conversation
-    // somewhere it cannot be served. Reject rather than silently re-route: the
-    // picker should never offer such a pairing, and if it does we want to know.
-    const check = (model: string, provider: Provider): string | null => {
-      const namespaced = isGatewayModel(model)
-      if (provider === 'gateway' && !namespaced) {
-        return 'A gateway default must be a namespaced model id (e.g. "google/gemini-3.8-flash")'
-      }
-      if (provider === 'anthropic' && namespaced) {
-        return 'A Claude default must be a bare model id (e.g. "claude-opus-5")'
-      }
-      return null
-    }
-
-    if (body.anthropicModel !== undefined) {
-      const model = body.anthropicModel.trim()
-      if (model) {
-        const err = check(model, 'anthropic')
-        if (err) return reply.code(400).send({ error: err })
-        secrets.defaultModelAnthropic = model
-      } else {
-        delete secrets.defaultModelAnthropic
-      }
-    }
-
-    if (body.gatewayModel !== undefined) {
-      const model = body.gatewayModel.trim()
-      if (model) {
-        const err = check(model, 'gateway')
-        if (err) return reply.code(400).send({ error: err })
-        secrets.defaultModelGateway = model
-      } else {
-        delete secrets.defaultModelGateway
-      }
-    }
-
-    writeSecrets(secrets)
+    if (body.provider) makeDefault(KIND[body.provider])
+    // Empty goes back to the builtin default.
+    if (anthropicModel !== undefined) setStartModel(KIND.anthropic, anthropicModel || null)
+    if (gatewayModel !== undefined) setStartModel(KIND.gateway, gatewayModel || null)
     return {
       ok: true,
       defaultProvider: defaultProvider(),
-      anthropicModel: defaultModelFor('anthropic'),
-      gatewayModel: defaultModelFor('gateway'),
+      anthropicModel: startModel(KIND.anthropic),
+      gatewayModel: startModel(KIND.gateway),
     }
   })
 
@@ -306,16 +270,8 @@ export async function authRoutes(app: FastifyInstance) {
     '/connection/:provider',
     { onRequest: [app.authenticate] },
     async (req, reply) => {
-      const secrets = readSecrets()
-      if (req.params.provider === 'anthropic') {
-        delete secrets.claudeOauthToken
-      } else if (req.params.provider === 'gateway') {
-        delete secrets.providerBaseUrl
-        delete secrets.providerAuthToken
-      } else {
-        return reply.code(400).send({ error: 'Unknown provider' })
-      }
-      writeSecrets(secrets)
+      if (!isProvider(req.params.provider)) return reply.code(400).send({ error: 'Unknown provider' })
+      setModelAccess(KIND[req.params.provider], null)
       await recycleSessions()
       return { ok: true }
     },
@@ -325,13 +281,9 @@ export async function authRoutes(app: FastifyInstance) {
   // Verification is not optional: accepting an unusable key silently is the
   // whole bug this endpoint exists to fix.
   app.post('/connection', { onRequest: [app.authenticate] }, async (req, reply) => {
-    const { mode, baseUrl, credential } = req.body as {
-      mode?: 'anthropic' | 'gateway'
-      baseUrl?: string
-      credential?: string
-    }
+    const { mode, credential } = req.body as { mode?: Provider; credential?: string }
 
-    if (mode !== 'anthropic' && mode !== 'gateway') {
+    if (!isProvider(mode)) {
       return reply.code(400).send({ error: 'mode must be "anthropic" or "gateway"' })
     }
     if (!credential || !credential.trim()) {
@@ -339,23 +291,7 @@ export async function authRoutes(app: FastifyInstance) {
     }
     const cred = credential.trim()
 
-    let url = ''
-    if (mode === 'gateway') {
-      url = (baseUrl || '').trim().replace(/\/+$/, '')
-      if (!/^https?:\/\//.test(url)) {
-        return reply.code(400).send({ error: 'Base URL must start with http:// or https://' })
-      }
-      // accounts/gateway.mjs would refuse it, on every turn.
-      if (MODEL_GATEWAY && !url.startsWith('https://')) {
-        return reply.code(400).send({ error: 'Base URL must start with https://' })
-      }
-    }
-
-    const check = await verifyConnection(
-      mode === 'gateway'
-        ? { baseUrl: url, authToken: cred }
-        : { oauthToken: cred },
-    )
+    const check = await verifyConnection(KIND[mode], cred)
     if (!check.ok) {
       return reply.code(400).send({
         error: check.error || 'Those credentials did not work.',
@@ -363,17 +299,7 @@ export async function authRoutes(app: FastifyInstance) {
       })
     }
 
-    // Each provider is saved on its own. Setting one used to clear the other,
-    // which made them mutually exclusive — the reason a single instance could
-    // not offer Claude and a gateway's models side by side.
-    const secrets = readSecrets()
-    if (mode === 'gateway') {
-      secrets.providerBaseUrl = url
-      secrets.providerAuthToken = cred
-    } else {
-      secrets.claudeOauthToken = cred
-    }
-    writeSecrets(secrets)
+    setModelAccess(KIND[mode], cred)
 
     // Idle sessions are replaced so the next turn uses the new provider; a
     // conversation mid-turn finishes on the old one.

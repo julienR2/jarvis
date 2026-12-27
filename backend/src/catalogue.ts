@@ -9,8 +9,9 @@
  * gateway what it serves, so switching provider changes the picker with no
  * restart and no rebuild.
  */
-import { readFileSync } from 'fs'
+import { kindsFor, OPENROUTER_URL } from './model-access.js'
 import { LATEST } from './models.js'
+import { modelAccess } from './secrets.js'
 
 /**
  * What a model produces, which decides how a message to it is handled.
@@ -62,39 +63,16 @@ const ANTHROPIC_MODELS: ModelOption[] = [
 /** Below this a model cannot hold one Jarvis turn. See the filter below. */
 const MIN_CONTEXT = 32_000
 
-const SECRETS_PATH = process.env.SECRETS_PATH || '/jarvis/agent/data/secrets.json'
-
-function readSecretsSafe(): Record<string, unknown> {
-  try {
-    return JSON.parse(readFileSync(SECRETS_PATH, 'utf8'))
-  } catch {
-    return {}
-  }
-}
-
-function gatewayConfig(): { baseUrl: string; authToken: string } | null {
-  try {
-    const s = JSON.parse(readFileSync(SECRETS_PATH, 'utf8'))
-    const baseUrl = s.providerBaseUrl || process.env.ANTHROPIC_BASE_URL
-    if (!baseUrl) return null
-    return { baseUrl, authToken: s.providerAuthToken || process.env.ANTHROPIC_AUTH_TOKEN || '' }
-  } catch {
-    return null
-  }
-}
-
 // The catalogue is large and changes slowly; refetching it per keystroke of the
 // picker would be silly.
 let cache: { at: number; models: ModelOption[] } | null = null
 const CACHE_MS = 10 * 60 * 1000
 
-async function gatewayModels(
-  cfg: { baseUrl: string; authToken: string },
-): Promise<ModelOption[]> {
+async function gatewayModels(key: string): Promise<ModelOption[]> {
   if (cache && Date.now() - cache.at < CACHE_MS) return cache.models
 
   // OpenRouter-compatible catalogue endpoint. The base URL is the Anthropic
-  // -compatible root (…/api), and the catalogue lives one level down at /v1.
+  // -compatible root, and the catalogue lives one level down at /v1.
   //
   // Two requests, because one ordering doesn't fit both halves of the catalogue.
   //
@@ -108,10 +86,9 @@ async function gatewayModels(
   // being ignored. Sending it anyway would lead with "alibaba/happyhorse-1.0"
   // purely because of the letter a; the gateway's own unsorted order leads with
   // its flagships instead. So video is fetched separately, unsorted.
-  const root = cfg.baseUrl.replace(/\/+$/, '')
   const fetchList = async (query: string) => {
-    const r = await fetch(`${root}/v1/models?${query}`, {
-      headers: cfg.authToken ? { Authorization: `Bearer ${cfg.authToken}` } : {},
+    const r = await fetch(`${OPENROUTER_URL}/v1/models?${query}`, {
+      headers: { Authorization: `Bearer ${key}` },
       signal: AbortSignal.timeout(15_000),
     })
     if (!r.ok) throw new Error(`gateway returned ${r.status}`)
@@ -177,15 +154,14 @@ async function gatewayModels(
 
 /** The kind of a model id, resolved from the gateway catalogue. */
 export async function modelKind(id?: string | null): Promise<ModelKind> {
-  if (!id || !id.includes('/')) return 'text'
-  const cfg = gatewayConfig()
-  if (!cfg) return 'text'
+  const key = modelAccess().openrouter?.key
+  if (!key || !kindsFor(id).includes('openrouter')) return 'text'
   try {
-    const models = await gatewayModels(cfg)
+    const models = await gatewayModels(key)
     return models.find((m) => m.id === id)?.kind ?? 'text'
   } catch {
     return 'text'
   }
 }
 
-export { gatewayConfig, gatewayModels, ANTHROPIC_MODELS, readSecretsSafe }
+export { gatewayModels, ANTHROPIC_MODELS }
