@@ -238,7 +238,7 @@ test('the person\'s own routes need a session, and say what Jarvis reads', async
   }
   const person = { authorization: 'Bearer test-person' }
   const one = (await app.inject({ url: `/api/connectors/${c.id}`, headers: person })).json()
-  assert.deepEqual(one.swap, { readable: ['PASSWORD'], hosts: ['svc.example.com'] })
+  assert.deepEqual(one.swap, { readable: ['PASSWORD'], pending: [], hosts: ['svc.example.com'], proposal: null })
   assert.deepEqual((await app.inject({ url: '/api/connectors', headers: person })).json().find((x: any) => x.id === c.id).swap, one.swap)
 })
 

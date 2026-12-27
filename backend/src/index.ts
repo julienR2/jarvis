@@ -10,7 +10,7 @@ import { config } from './config.js'
 import { watchSecrets } from './secrets.js'
 import { resolveInside } from './safe-path.js'
 import { join } from 'path'
-import { extractRequestToken, applyApiKey, verifySession } from './request-auth.js'
+import { extractRequestToken, applyApiKey, authenticate, verifySession } from './request-auth.js'
 import { userForApiKey } from './api-keys.js'
 import { initDb, getDb } from './db.js'
 import { authRoutes } from './routes/auth.js'
@@ -144,18 +144,7 @@ app.addHook('onRequest', async (req, reply) => {
 // doors, so both are resolved here rather than on a separate set of routes:
 // whatever the UI can call, a key can call, with no second surface to keep in
 // step. Handlers read `req.user` and never learn which door was used.
-app.decorate('authenticate', async function (req: any, reply: any) {
-  try {
-    await verifySession(req)
-    req.user.via = 'session'
-    return
-  } catch {
-    /* not a session — an API key may still authenticate this */
-  }
-  if (!applyApiKey(req, extractRequestToken(req))) {
-    reply.code(401).send({ error: 'Unauthorized' })
-  }
-})
+app.decorate('authenticate', authenticate)
 
 // For what a page embeds — a document in an <iframe> or <img> — which cannot
 // set a header: the session may also ride in ?token= or the session cookie,

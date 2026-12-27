@@ -1,8 +1,9 @@
-import type { FastifyInstance } from 'fastify'
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { Readable } from 'node:stream'
-import { extractRequestToken } from '../request-auth.js'
+import { extractRequestToken, type Identity } from '../request-auth.js'
 import { conversationByAppToken } from '../app-tokens.js'
 import { hasInternalSecret } from '../security.js'
+import { answerProposal, getProposal } from '../connector-proposals.js'
 import { swapState } from '../connector-swap.js'
 import type { Connector, ConnectorInput } from '../connectors.js'
 import {
@@ -21,11 +22,12 @@ import {
 export async function connectorRoutes(app: FastifyInstance) {
   const auth = { onRequest: [app.authenticate] }
 
-  // For the person: which secrets Jarvis reads, and where the others may go.
+  // For the person: which secrets Jarvis reads, where the others may go, which
+  // have nowhere to go yet, and what Jarvis proposes.
   const withSwap = (c: Connector) => {
     if (!SECRETS_SWAP) return c
-    const { readable, hosts } = swapState(c)
-    return { ...c, swap: { readable, hosts } }
+    const { readable, pending, hosts } = swapState(c)
+    return { ...c, swap: { readable, pending, hosts, proposal: getProposal(c.id) } }
   }
 
   // GET / — list all connectors (without field values)
@@ -68,6 +70,28 @@ export async function connectorRoutes(app: FastifyInstance) {
     if (!deleteConnector(req.params.id)) return reply.code(404).send({ error: 'Not found' })
     return { ok: true }
   })
+
+  // POST /:id/hosts/approve, /:id/hosts/refuse — the person's answer to the hosts
+  // Jarvis proposes, as `hosts`: what they were shown. Their own session only. An
+  // API key is a program's, and may be in the agent's hands.
+  const sessionOnly = {
+    onRequest: [
+      app.authenticate,
+      async (req: FastifyRequest, reply: FastifyReply) => {
+        if ((req.user as Identity | undefined)?.via !== 'session') return reply.code(403).send({ error: 'Only you can answer this, signed in to the web UI.' })
+      },
+    ],
+  }
+  for (const answer of ['approve', 'refuse'] as const) {
+    app.post<{ Params: { id: string } }>(`/:id/hosts/${answer}`, sessionOnly, async (req, reply) => {
+      if (!SECRETS_SWAP) return reply.code(404).send({ error: 'Not found' })
+      const { hosts } = (req.body ?? {}) as { hosts?: unknown }
+      if (!answerProposal(req.params.id, hosts, answer === 'approve')) {
+        return reply.code(409).send({ error: 'This request changed, or was already answered.' })
+      }
+      return { ok: true }
+    })
+  }
 
   // ── Proxy ──────────────────────────────────────────────────────────────────
   // Parse form-encoded bodies for the write proxy (act=rm etc.)

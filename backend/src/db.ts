@@ -816,6 +816,10 @@ export function initDb(): void {
     addedHosts = true
   } catch { /* already exists */ }
   if (addedHosts) backfillConnectorHosts(db)
+  // Hosts the agent proposes, waiting for the person (connector-proposals.ts).
+  try {
+    db.exec(`ALTER TABLE connectors ADD COLUMN hosts_proposal_json TEXT`)
+  } catch { /* already exists */ }
   // What the agent holds in place of a secret it may use (connector-swap.ts).
   db.exec(`
     CREATE TABLE IF NOT EXISTS connector_placeholders (

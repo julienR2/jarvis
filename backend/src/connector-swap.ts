@@ -7,9 +7,11 @@
 // is given, written here.
 //
 // Bound to: the connector's own `hosts`, which only the person sets, or else what
-// connector-hosts.ts or the connector's URL says. A secret with none, or that is
-// never sent as it is (it signs, or opens a mailbox), cannot be swapped: the agent
-// reads it, and whoever shows it can say so (`readable`).
+// connector-hosts.ts or the connector's URL says. One with none is `pending`: the
+// agent gets nothing of it, and proposes hosts for the person to approve
+// (connector-proposals.ts). One that is never sent as it is (it signs, or opens a
+// mailbox) cannot be swapped: the agent reads it, and whoever shows it can say so
+// (`readable`).
 import { randomInt } from 'crypto'
 import { dirname, join } from 'path'
 import { knownService } from './connector-hosts.js'
@@ -22,7 +24,7 @@ const SWAP_CREDENTIALS_PATH = join(dirname(SECRETS_PATH), 'swap', 'credentials.j
 // ── Bound to what ────────────────────────────────────────────────────────────
 
 // As in accounts/swap.mjs, which ignores an entry that does not match.
-const HOST = /^(?=.{1,253}$)([a-z0-9_-]{1,63}\.)+[a-z][a-z0-9-]{0,62}$/
+export const HOST = /^(?=.{1,253}$)([a-z0-9_-]{1,63}\.)+[a-z][a-z0-9-]{0,62}$/
 const VALUE = /^[\x21-\x7e]{8,}$/
 
 /** Computes with, rather than sent: a placeholder would only give a wrong signature. */
@@ -42,30 +44,35 @@ function ownHosts(conn: Connector): string[] {
   return [...out]
 }
 
-/** Where a field's value may be put in, empty when it cannot be: then the agent reads it. */
-function boundHosts(conn: Connector, f: ConnectorField): string[] {
-  if (!VALUE.test(f.value) || /^[a-z][a-z0-9+.-]*:\/\//i.test(f.value)) return []
-  const service = knownService(conn.id)
-  if (!conn.hosts.length && (SIGNS.test(f.key) || (!service && LOGIN.test(f.key)))) return []
-  return (conn.hosts.length ? conn.hosts : service?.hosts ?? ownHosts(conn)).filter((h) => HOST.test(h))
+/** Whether a field's value can be put in at all. If not, the agent reads it. */
+function swappable(conn: Connector, f: ConnectorField): boolean {
+  if (!VALUE.test(f.value) || /^[a-z][a-z0-9+.-]*:\/\//i.test(f.value)) return false
+  return conn.hosts.length > 0 || !(SIGNS.test(f.key) || (!knownService(conn.id) && LOGIN.test(f.key)))
 }
+
+/** Where a connector's secrets may go. Empty: nowhere yet. */
+const boundHosts = (conn: Connector): string[] =>
+  (conn.hosts.length ? conn.hosts : knownService(conn.id)?.hosts ?? ownHosts(conn)).filter((h) => HOST.test(h))
 
 export interface SwapState {
   /** Fields the agent gets a placeholder for: key → placeholder. */
   placeholders: Map<string, string>
   /** Secret fields it gets the real value of. */
   readable: string[]
+  /** Secret fields it gets nothing of, until the person approves a host for them. */
+  pending: string[]
   hosts: string[]
 }
 
 /** What the agent gets of a connector's secrets. One that hides its values gives none, as anywhere. */
 export function swapState(conn: Connector): SwapState {
-  const state: SwapState = { placeholders: new Map(), readable: [], hosts: [] }
+  const state: SwapState = { placeholders: new Map(), readable: [], pending: [], hosts: [] }
   if (conn.hideValues) return state
+  const hosts = boundHosts(conn)
   for (const f of conn.fields) {
     if (!f.value || !isSecretField(conn, f)) continue
-    const hosts = boundHosts(conn, f)
-    if (!hosts.length) { state.readable.push(f.key); continue }
+    if (!swappable(conn, f)) { state.readable.push(f.key); continue }
+    if (!hosts.length) { state.pending.push(f.key); continue }
     state.placeholders.set(f.key, placeholderOf(conn.id, f))
     state.hosts = hosts
   }

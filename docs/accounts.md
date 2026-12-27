@@ -282,10 +282,19 @@ connector hides them.
 3. the hosts of its own `https://` addresses, on port 443. Not for a password (a
    website's login), unless the service is in that list.
 
-**A secret with no host is readable**, as on the original install: mail (IMAP, SMTP),
-website logins, keys that sign, SSH, a value with a space or shorter than 8 characters.
-The API says which: `readable: true` on a field for the agent, `swap.readable` on a
-connector for the interface.
+**A secret with no host is pending**: the agent gets nothing of it, not even a
+placeholder. It proposes up to five hosts (its `propose_hosts` tool, or
+`POST /internal/connectors/<id>/hosts`), which binds nothing. The person sees them in
+the chat and in Settings → Connectors, and approves or refuses. Only their session can
+answer, not the agent, an app or an API key, and only the proposal they were shown; any
+change to the connector drops it. Approved hosts are added to those it had, and become
+the hosts set on the connector (1. above). An `http://` service, or one on another port,
+has no host to approve: use the backend's proxy, below.
+
+**A secret that cannot be put in is readable**, as on the original install: mail (IMAP,
+SMTP), website logins, keys that sign, SSH, a value with a space or shorter than 8
+characters. The API says which: `readable: true` or `pending: true` on a field for the
+agent, `swap` on a connector for the interface.
 
 **Which fields**: every one, unless its type is Text or Email. An account id typed as a
 password gets a placeholder too, and is refused in a URL: make it Text.

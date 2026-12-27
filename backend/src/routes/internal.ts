@@ -8,6 +8,7 @@ import { readFileSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import { getDb, uuid, normalizeEffort } from '../db.js'
 import { processMessage, type Attachment } from './conversations.js'
+import { getProposal, proposeHosts } from '../connector-proposals.js'
 import { swapState } from '../connector-swap.js'
 import { agentUpdateConnector, getAllConnectors, getConnector, holdsSecret, isSecretField, SECRETS_SWAP, type AgentConnectorInput, type ConnectorField } from '../connectors.js'
 import { listOneConnections, oneActive } from '../one.js'
@@ -877,32 +878,39 @@ export async function internalRoutes(app: FastifyInstance) {
   //
   // With SECRETS_SWAP the answer has the same shape, so that skills and scripts
   // use it unchanged: `value` and `env` hold a placeholder where one can be used.
+  // A secret with nowhere to go yet has neither: it is `pending`.
   app.get<{ Params: { id: string } }>('/connectors/:id', async (req, reply) => {
     if (!checkSecret(req, reply)) return
     const conn = getConnector(req.params.id)
     if (!conn) return reply.code(404).send({ error: 'Unknown connector' })
     if (SECRETS_SWAP && !conn.hideValues) {
-      const { placeholders, readable, hosts } = swapState(conn)
+      const { placeholders, readable, pending, hosts } = swapState(conn)
+      const proposed = pending.length ? getProposal(conn.id)?.hosts : undefined
       const value = (f: { key: string; value: string }) => placeholders.get(f.key) ?? f.value
       const notes = [
         placeholders.size && `${[...placeholders.keys()].join(', ')}: a placeholder. Use it as you would the value: in a header, or as the password of basic auth or git. ` +
           `The real one is put in on the way out, on HTTPS requests to ${hosts.join(', ')} only; it does nothing anywhere else, in a browser page included. ` +
           'If it is refused where it should work, the user can check this connector in Settings → Connectors: where its secrets may go, and Text as the type of what is no secret (an account id).',
         readable.length && `${readable.join(', ')}: the real value, which you can read, because it cannot be put in on the way out. Do not repeat it in the chat or send it anywhere but to its service.`,
+        pending.length && `${pending.join(', ')}: withheld, because nobody said yet where it may go. ` +
+          (proposed
+            ? `You proposed ${proposed.join(', ')}: the user has to approve it, in the chat or in Settings → Connectors.`
+            : 'Find in the service\'s documentation which host its API takes this key on (HTTPS, port 443), and propose it with your propose_hosts tool: the user approves it in one tap. ' +
+              'If it is no secret (an address, an account id), ask them to make its type Text in Settings → Connectors.'),
       ].filter(Boolean)
       return {
         id: conn.id,
         name: conn.name,
         description: conn.description,
         access: 'values',
-        fields: conn.fields.map((f) => ({
+        fields: conn.fields.map((f) => pending.includes(f.key) ? { key: f.key, label: f.label, pending: true } : ({
           key: f.key,
           label: f.label,
           value: value(f),
           ...(placeholders.has(f.key) && { placeholder: true }),
           ...(readable.includes(f.key) && { readable: true }),
         })),
-        env: Object.fromEntries(conn.fields.map((f) => [f.key, value(f)])),
+        env: Object.fromEntries(conn.fields.filter((f) => !pending.includes(f.key)).map((f) => [f.key, value(f)])),
         ...(placeholders.size && { hosts }),
         ...(notes.length && { note: notes.join(' ') }),
       }
@@ -956,6 +964,23 @@ export async function internalRoutes(app: FastifyInstance) {
         : {}),
     }
   })
+
+  // POST /connectors/:id/hosts { hosts, reason? } — the agent proposes where a
+  // connector's secrets may go. It is only recorded: the person approves it, with
+  // a route of their own (routes/connectors.ts).
+  app.post<{ Params: { id: string } }>('/connectors/:id/hosts', async (req, reply) => {
+    if (!checkSecret(req, reply)) return
+    if (!SECRETS_SWAP) return reply.code(404).send({ error: 'Not found' })
+    if (!getConnector(req.params.id)) return reply.code(404).send({ error: 'Unknown connector' })
+    try {
+      const proposal = proposeHosts(req.params.id, (req.body ?? {}) as { hosts?: unknown; reason?: unknown })
+      console.log(`[internal] connector "${req.params.id}": the agent proposes ${proposal.hosts.join(', ')}`)
+      return { ...proposal, status: 'waiting for the user' }
+    } catch (err: any) {
+      return reply.code(400).send({ error: err?.message ?? 'Invalid proposal' })
+    }
+  })
+
   // PATCH /connectors/:id — the agent adds or changes a field, or sets the
   // proxy, on a connector whose values it already reads (agentUpdateConnector).
   // Hidden or masked values: refused — that connector is the person's to change.

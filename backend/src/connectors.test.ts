@@ -100,6 +100,12 @@ test('the agent reads the values, or the way to the proxy when they are hidden',
   assert.deepEqual(person.json(), JSON.parse(JSON.stringify(getConnector(github.id))))
   assert.equal((getDb().prepare('SELECT COUNT(*) AS n FROM connector_placeholders WHERE connector_id = ?').get(github.id) as any).n, 0)
 
+  // Nor hosts to propose or approve: a key with nowhere to go is read, as ever.
+  const key = createConnector({ name: `acme ${uuid().slice(0, 8)}`, fields: [{ label: 'Key', value: 'acme-key-0123456789' }] })
+  const propose = await app.inject({ method: 'POST', url: `/internal/connectors/${key.id}/hosts`, headers: agent, payload: { hosts: ['api.acme.example'] } })
+  assert.equal(propose.statusCode, 404)
+  assert.deepEqual((await get(`/internal/connectors/${key.id}`)).env, { KEY: 'acme-key-0123456789' })
+
   const listed = await get('/internal/connectors')
   assert.deepEqual([open, hidden].map((c) => listed.find((x: any) => x.id === c.id).access), ['values', 'proxy'])
 

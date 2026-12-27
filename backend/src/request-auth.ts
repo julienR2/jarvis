@@ -1,4 +1,4 @@
-import type { FastifyRequest } from 'fastify'
+import type { FastifyReply, FastifyRequest } from 'fastify'
 import { userForApiKey } from './api-keys.js'
 import { getDb } from './db.js'
 
@@ -72,5 +72,19 @@ export async function verifySession(req: FastifyRequest): Promise<void> {
   const id = (req.user as { id?: unknown } | undefined)?.id
   if (typeof id !== 'number' || !getDb().prepare('SELECT 1 FROM users WHERE id = ?').get(id)) {
     throw new Error('session user unknown here')
+  }
+}
+
+/** `app.authenticate`: a session, or an API key. `req.user.via` says which. */
+export async function authenticate(req: FastifyRequest, reply: FastifyReply): Promise<void> {
+  try {
+    await verifySession(req)
+    ;(req.user as Identity).via = 'session'
+    return
+  } catch {
+    /* not a session — an API key may still authenticate this */
+  }
+  if (!applyApiKey(req, extractRequestToken(req))) {
+    reply.code(401).send({ error: 'Unauthorized' })
   }
 }

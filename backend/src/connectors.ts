@@ -261,9 +261,10 @@ export function updateConnector(id: string, input: ConnectorInput): Connector | 
   const proxy = input.proxy === undefined ? existing.proxy : (input.proxy ? normalizeProxy(input.proxy) : undefined)
   const hideValues = input.hideValues === undefined ? existing.hideValues : !!input.hideValues
   const hosts = input.hosts === undefined ? existing.hosts : normalizeHosts(input.hosts)
+  // A proposal was made for the connector as it was: any change drops it.
   getDb().prepare(`
     UPDATE connectors
-    SET name = ?, description = ?, icon = ?, fields_json = ?, proxy_json = ?, hide_values = ?, hosts_json = ?, updated_at = unixepoch()
+    SET name = ?, description = ?, icon = ?, fields_json = ?, proxy_json = ?, hide_values = ?, hosts_json = ?, hosts_proposal_json = NULL, updated_at = unixepoch()
     WHERE id = ?
   `).run(
     input.name?.trim() || existing.name,
