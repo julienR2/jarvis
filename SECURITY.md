@@ -55,7 +55,7 @@ To let someone see a conversation, share a link — don't create them an account
   Skills change through an API that refuses the built-in ones. The rest of
   Jarvis's source — interface and backend — is not mounted where the agent
   runs. Code goes live only when a person deploys it from the host
-  (`docker compose run --rm deploy`), and the deploy never runs anything from
+  (`scripts/ship.sh`), and the deploy never runs anything from
   a place the agent can write (its own `node_modules`, a fixed `PATH`, no
   `.env`).
 - **Files the agent writes are served without following its symlinks.** The

@@ -147,10 +147,10 @@ A ticket never authorises anything this file forbids.
    trailer per ticket it closes, then the co-author line. **Never push.**
 
 8. **Deploy.** The owner has authorized it: the run deploys on its own.
-   - `docker compose run --rm deploy`, with `--engine` when `engine/`
+   - `scripts/ship.sh`, with `--engine` when `engine/`
      changed since the last deploy.
    - Anything else committed on `main` and not deployed yet goes out with it:
-     before deploying, list `<agent/data/deployed.json commit>..HEAD` and
+     before deploying, list `refs/jarvis/deployed..HEAD` and
      name the commits that aren't yours in the summary.
    - It fails: don't retry blindly and don't revert anyone's work. The
      tickets stay in `doing`, a message with the end of the deploy's log,
@@ -167,7 +167,7 @@ A ticket never authorises anything this file forbids.
 ## Never
 
 - push, force-push, rewrite history, or touch another branch;
-- change `docker-compose.yml`, `scripts/deploy.sh` or a toolchain to make a
+- change `docker-compose.yml`, `scripts/deploy.sh`, `scripts/ship.sh` or a toolchain to make a
   run pass;
 - touch another instance (`../shandra`, `../xavier`, …), the homelab or
   anything outside this repo, unless the owner approved that exact step in

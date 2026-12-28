@@ -270,7 +270,7 @@ The point of Jarvis is that it adapts to you. A few ways in:
 
 **Write skills.** Skills are Markdown files in `agent/skills/<name>/SKILL.md`. Each describes a capability — when to use it, what tools to call, what APIs to hit. Claude reads the relevant skill automatically based on conversation context. You can also ask Claude to write skills for itself: "create a skill that queries my Notion database."
 
-**Change Jarvis itself from your editor.** The assistant does not edit its own source. Work on the repo with the tools you'd use for any project, then `docker compose run --rm deploy` typechecks, runs the e2e suite, builds and restarts.
+**Change Jarvis itself from your editor.** The assistant does not edit its own source. Work on the repo with the tools you'd use for any project, then `scripts/ship.sh` typechecks, runs the e2e suite, builds and restarts.
 
 ## Stack
 

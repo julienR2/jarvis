@@ -19,14 +19,21 @@ which refuses the built-in ones. See the comment on the engine service in
 **Deploying** happens from the host only, after review and commit:
 
 ```bash
-docker compose run --rm deploy [--dry-run] [--fast] [--engine] [--all]
+scripts/ship.sh [--dry-run] [--fast] [--engine] [--all]
 ```
 
-It typechecks, runs the e2e suite, builds the frontend into `dist/`, and restarts
-the backend (and, with `--engine`, the engine). The agent cannot run it. It
-installs the engine's dependencies into its own volume, and runs with a fixed
-`PATH` and no `.env` — keep it that way: nothing it executes may come from a
-path the agent can write.
+It runs the deploy tool (`docker compose run --rm deploy`, `scripts/deploy.sh`),
+then moves accounts to the new commit and restarts them if it changes what they run
+(`docs/accounts.md`). Run it right after updating the checkout: accounts mix files of
+the checkout (`accounts/`) with code of their release.
+
+The deploy tool installs backend and engine dependencies when the lockfiles changed,
+typechecks, runs the e2e suite, builds the frontend into `dist/`, and restarts
+the original install's backend (and, with `--engine`, its engine), unless `.env` says
+`ORIGINAL_INSTALL=0`. The commit deployed last is the git ref `refs/jarvis/deployed`.
+The agent cannot run it. It never loads the engine's own `node_modules`, and runs with
+a fixed `PATH`, no `.env` and no Docker — keep it that way: nothing it executes may
+come from a path the agent can write.
 
 **Showing a change**: prod serves the last deployed build, so a page cannot be
 previewed by pointing at it. Instead `e2e/` starts a throwaway stack on demand —

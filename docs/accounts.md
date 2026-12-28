@@ -18,9 +18,9 @@ Off by default: without the steps below there is no router and nothing here runs
 
 ## Turning it on
 
-1. The main stack has run once (images, backend dependencies, `frontend/dist`), and
-   one deploy included the engine (`docker compose run --rm deploy --engine`): it
-   fills the engine dependencies accounts use. Accounts never pull an image: if the
+1. The main stack has run once (`frontend/dist`), and so has one deploy
+   (`scripts/ship.sh`): it builds the images and fills the dependency volumes accounts
+   use. Neither needs the original backend. Accounts never pull an image: if the
    install does not run the browser of Settings → Browser, get it once with
    `docker compose --profile browser pull chromium browser-mcp`.
 2. `accounts/account.sh release` exports the last commit and creates the
@@ -118,12 +118,13 @@ accounts-router`: there are only accounts, and nothing is sent to the original b
   logged in to the original install can sign up, and its apps hostname is a 404.
 - `ROUTER_MAX_ACCOUNTS` counts everyone, the admin included.
 
-The original data is not moved, nor its containers stopped: `docker compose up -d` still
-starts them. Its backend has to start once after each change of dependencies, which it
-installs for everyone, and `deploy` restarts it. In between it can be stopped
-(`docker compose stop backend engine playwright`).
+The original data is not moved, nor its containers stopped. Once nobody needs them, set
+`ORIGINAL_INSTALL=0` in `.env` too. The next `docker compose up -d` removes the
+containers of `backend`, `engine`, `playwright` and the browser, and no later one starts
+them again; `agent/` and the volumes stay. A deploy then has nothing to restart but
+accounts, which need nothing of the original install running.
 
-To go back, remove the line and run the same command.
+To go back, remove both lines and run `docker compose up -d`.
 
 ## Apps on a hostname per account
 
@@ -189,26 +190,38 @@ the account in Settings for that, before or after.
 
 Accounts run `ACCOUNTS_ROOT/releases/<sha>`, an export of a commit, never the
 checkout. A running account keeps its release until it restarts. The last three are
-kept, plus any still in use. After a deploy:
+kept, plus any still in use. One command, on the host, does everything:
 
 ```bash
-accounts/account.sh release && accounts/account.sh restart-all
+scripts/ship.sh [--dry-run] [--fast] [--engine] [--all]
 ```
 
-Deploy first: dependencies and the built frontend are not in the export. Accounts use
-the main install's, so a release that needs a new package only works once that is
-installed. A deploy that changes the engine reinstalls the engine dependencies under
-running accounts: run `restart-all` after it.
+1. Builds the images whose Dockerfile changed.
+2. Deploys: dependencies (when the lockfiles changed), checks, frontend, and the
+   original install if there is one.
+3. Restarts the router if `router/` changed.
+4. `account.sh release`, then `restart-all` if the commit changes what accounts run, or
+   with `--all`. That ends the conversations running in them.
 
-Changes to `router/` need `docker compose restart accounts-router`; changes to the
-launcher, `systemctl --user restart jarvis-launcher`.
+It needs the same variables as `account.sh`, if you set any. If the launcher changed, it
+says so: `systemctl --user restart jarvis-launcher`.
+
+Run it promptly after updating the checkout. `accounts/` (Compose file, gateway, egress)
+is used straight from the checkout, and backend and engine code from the release: until
+then, an account that starts mixes the new ones with the old code. For the same reason,
+when new dependencies are installed, running accounts have them under their old code
+until step 4. If a check fails in between, fix it and run the command again; if
+`restart-all` was interrupted, run it by hand.
+
+When a Dockerfile moves to another major version of Node, add `--all`: compiled
+modules have to be reinstalled although the lockfile is the same.
 
 ## Shared and per account
 
 | Shared, read-only | Per account, under `ACCOUNTS_ROOT/<id>/` |
 | --- | --- |
 | Images; backend and engine code, from a release | `data/`: database, own secrets. Backend only |
-| Dependencies: `jarvis_backend-node-modules`, `jarvis_deploy-engine-node-modules` | `state/`, `home/`: CLI state, what the agent installs. Engine only |
+| Dependencies, installed by deploy: `jarvis_backend-node-modules`, `jarvis_deploy-engine-node-modules` | `state/`, `home/`: CLI state, what the agent installs. Engine only |
 | `agent/CLAUDE.md`, `settings.json`, `mcp.json` | `workspace/`, `uploads/`: files, memory, apps |
 | Shipped skills and rules, copied at each start | `skills/`: those copies plus personal skills |
 | | `browser/`: profile of the browser in Settings, logged in to sites. `chromium` only |
@@ -449,8 +462,6 @@ connector, which host, never the value.
 - An API key, app link or webhook the router has never seen, of an account that is
   stopped, is not found (above). A hook called while disabled can stay unknown for
   up to a minute after it is enabled.
-- A deploy does not make a release or restart accounts: it prints the command to run
-  on the host (above).
 - No disk quota. `ACCOUNTS_ROOT` is not in any backup set up here.
 - The account cap is the router's: the launcher itself would start any number.
 - Around connectors: a card in the chat to type a secret into, keeping one from
