@@ -1072,7 +1072,7 @@ test('no default: a visitor gets what the login page needs, and a 401 for the re
   const get = (path: string, headers: Record<string, string> = {}) => fetch(`${r.url}${path}`, { headers })
   assert.deepEqual(await (await get('/health')).json(), { ok: true })
   assert.deepEqual(await (await get('/api/auth/signup-status')).json(), { open: false })
-  assert.deepEqual(await (await get('/api/auth/setup-status')).json(), { needsSetup: false, hasToken: false })
+  assert.deepEqual(await (await get('/api/auth/setup-status')).json(), { needsSetup: false, hasModel: false })
   const manifest = await get('/api/manifest.webmanifest')
   assert.match(manifest.headers.get('content-type')!, /^application\/manifest\+json/)
   // Copied from the backend's: kept the same.

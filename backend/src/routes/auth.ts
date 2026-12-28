@@ -5,7 +5,7 @@ import { getDb } from '../db.js'
 import { config } from '../config.js'
 import { verifyConnection, recycleSessions } from '../engine.js'
 import { secureEquals } from '../security.js'
-import { accessFor, kindsFor, OPENROUTER_URL, type AccessKind } from '../model-access.js'
+import { accessFor, kindsFor, type AccessKind } from '../model-access.js'
 import { defaultKind, makeDefault, setStartModel, startModel } from '../models.js'
 import { extractRequestToken, SESSION_COOKIE } from '../request-auth.js'
 import type { UserRow } from '../types.js'
@@ -57,11 +57,12 @@ export async function authRoutes(app: FastifyInstance) {
     console.log('[setup] ──────────────────────────────────────────────────')
   }
 
-  // GET /setup-status — public: lets the UI decide between login and first-run setup
+  // GET /setup-status — public: lets the UI decide between login and first-run
+  // setup, and whether that setup still has a model to connect.
   app.get('/setup-status', async () => {
     const needsSetup = userCount() === 0
     if (needsSetup) ensureSetupCode() // regenerated if the DB was wiped mid-run
-    return { needsSetup, hasToken: !!modelAccess()['claude-subscription'] }
+    return { needsSetup, hasModel: connectedKinds().length > 0 }
   })
 
   // POST /setup — public, but only works when zero users exist AND the caller
@@ -151,21 +152,6 @@ export async function authRoutes(app: FastifyInstance) {
     return { ok: true }
   })
 
-  // POST /setup-token — save the Claude Code OAuth token
-  app.post('/setup-token', { onRequest: [app.authenticate] }, async (req, reply) => {
-    const { token } = req.body as { token?: string }
-    if (!token || !token.trim()) {
-      return reply.code(400).send({ error: 'Token is required' })
-    }
-
-    // Persist to secrets.json — the durable store (bind-mounted, survives
-    // rebuilds), whose copy the engine reads fresh on every claude spawn.
-    setModelAccess('claude-subscription', token.trim())
-    await recycleSessions()
-
-    return { ok: true }
-  })
-
   // POST /session-cookie — mirror the caller's session into an httpOnly cookie.
   //
   // Browsers can't attach an Authorization header to `<img src>`, `<a href>` or
@@ -195,9 +181,8 @@ export async function authRoutes(app: FastifyInstance) {
 
   // ── Connection settings ────────────────────────────────────────────────────
   //
-  // Reachable at any time, unlike the onboarding wizard, which skips its token
-  // step once any token is stored — so an instance set up with a bad key had no
-  // way back short of editing secrets.json on the host.
+  // Used by Settings at any time, and by the first-run flow's "Connect a model"
+  // step, which is skipped once anything is connected.
 
   // GET /connection — every access, credentials redacted.
   //
@@ -222,7 +207,7 @@ export async function authRoutes(app: FastifyInstance) {
     return {
       anthropic: status('anthropic'),
       anthropicKey: status('anthropicKey'),
-      gateway: { ...status('gateway'), baseUrl: access.openrouter ? OPENROUTER_URL : '' },
+      gateway: status('gateway'),
       // Which provider new conversations start on. Reported even with one
       // provider configured — it is then forced, and the UI says so rather
       // than offering a choice that isn't one.

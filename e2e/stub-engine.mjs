@@ -132,6 +132,18 @@ createServer((req, res) => {
     })
     return
   }
+  // The test of a model key, as Settings and onboarding run it: works unless it
+  // says otherwise.
+  if (path === '/verify-connection') {
+    let body = ''
+    req.on('data', (c) => { body += c })
+    req.on('end', () => {
+      const refused = JSON.parse(body).key.includes('refused')
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify(refused ? { ok: false, error: 'Invalid bearer token' } : { ok: true }))
+    })
+    return
+  }
   if (path.startsWith('/__prompt/')) {
     res.writeHead(200, { 'Content-Type': 'application/json' })
     res.end(JSON.stringify({ prompt: prompts.get(path.slice('/__prompt/'.length)) ?? null }))

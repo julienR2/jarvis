@@ -7,10 +7,7 @@ import {
   ArrowLeft,
   Eye,
   EyeOff,
-  ExternalLink,
-  Terminal,
-  Copy,
-  Check,
+  Cpu,
   MessageCircle,
   Zap,
   Clock,
@@ -21,8 +18,9 @@ import {
 } from 'lucide-react'
 import { api } from '../api'
 import { startSession } from '../lib/accountState'
+import { AccessCards, useConnection } from '../components/ConnectionPage'
 
-type Step = 'welcome' | 'account' | 'token' | 'launching'
+type Step = 'welcome' | 'account' | 'model' | 'launching'
 
 const ONBOARDING_PROMPT = `[ONBOARDING] A new user just finished setting up Jarvis for the first time.
 
@@ -46,14 +44,15 @@ export default function OnboardingPage() {
   const [step, setStep] = useState<Step>('welcome')
   // null until the backend has said: never offer the admin account on a guess.
   const [needsSetup, setNeedsSetup] = useState<boolean | null>(null)
-  const [hasToken, setHasToken] = useState(false)
+  // Whether one was connected before this visit: the step is then left out.
+  const [hasModel, setHasModel] = useState(false)
   const asking = useRef(false)
   const navigate = useNavigate()
 
   useEffect(() => {
-    api.getSetupStatus().then(({ needsSetup: ns, hasToken: ht }) => {
+    api.getSetupStatus().then(({ needsSetup: ns, hasModel: hm }) => {
       setNeedsSetup(ns)
-      setHasToken(ht)
+      setHasModel(hm)
     }).catch(() => {})
   }, [])
 
@@ -64,18 +63,13 @@ export default function OnboardingPage() {
   const [setupCode, setSetupCode] = useState('')
   const [showPassword, setShowPassword] = useState(false)
 
-  // Token step state
-  const [token, setToken] = useState('')
-  const [showToken, setShowToken] = useState(false)
-  const [copied, setCopied] = useState(false)
-
   // Shared state
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
 
   async function goToNextAfterWelcome() {
     let setup = needsSetup
-    let tokenSet = hasToken
+    let modelSet = hasModel
     if (setup === null) {
       // Not answered yet, or the call failed: ask again and route on the answer.
       if (asking.current) return
@@ -84,14 +78,14 @@ export default function OnboardingPage() {
       asking.current = false
       if (!status) return
       setup = status.needsSetup
-      tokenSet = status.hasToken
+      modelSet = status.hasModel
       setNeedsSetup(setup)
-      setHasToken(tokenSet)
+      setHasModel(modelSet)
     }
     if (setup) {
       setStep('account')
-    } else if (!tokenSet) {
-      setStep('token')
+    } else if (!modelSet) {
+      setStep('model')
     } else {
       launchOnboardingChat()
     }
@@ -119,32 +113,16 @@ export default function OnboardingPage() {
         return
       }
       setNeedsSetup(false)
-      if (hasToken) {
+      if (hasModel) {
         await launchOnboardingChat()
       } else {
-        setStep('token')
+        setStep('model')
       }
     } catch (err: any) {
       setError(err.message || 'Account creation failed')
     } finally {
       setLoading(false)
     }
-  }
-
-  async function handleSaveToken() {
-    setError('')
-    setLoading(true)
-    try {
-      await api.setupToken(token.trim())
-      await launchOnboardingChat()
-    } catch (err: any) {
-      setError(err.message || 'Failed to save token')
-      setLoading(false)
-    }
-  }
-
-  async function handleSkipToken() {
-    await dismissOnboarding()
   }
 
   async function dismissOnboarding() {
@@ -168,17 +146,11 @@ export default function OnboardingPage() {
     }
   }
 
-  function copyCommand(text: string) {
-    navigator.clipboard.writeText(text)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
-  }
-
-  const steps: Step[] = ['welcome', ...(needsSetup !== false ? ['account' as Step] : []), ...(!hasToken ? ['token' as Step] : [])]
+  const steps: Step[] = ['welcome', ...(needsSetup !== false ? ['account' as Step] : []), ...(!hasModel ? ['model' as Step] : [])]
   const currentIndex = steps.indexOf(step)
 
   return (
-    <div className="h-full w-full bg-bg flex flex-col items-center justify-center p-4 overflow-y-auto">
+    <div className="h-full w-full bg-bg flex flex-col items-center p-4 overflow-y-auto">
       {/* Close button */}
       {step !== 'launching' && (
         <button
@@ -190,63 +162,54 @@ export default function OnboardingPage() {
         </button>
       )}
 
-      {/* Progress dots */}
-      {step !== 'launching' && (
-        <div className="flex gap-2 mb-8">
-          {steps.map((s, i) => (
-            <div
-              key={s}
-              className={`h-1.5 rounded-full transition-all duration-300 ${
-                i === currentIndex
-                  ? 'w-8 bg-accent'
-                  : i < currentIndex
-                    ? 'w-4 bg-accent/40'
-                    : 'w-4 bg-border'
-              }`}
+      {/* Centred with margins: centred by the parent, a step taller than the
+          screen loses its top, which no scrolling reaches. */}
+      <div className="my-auto w-full flex flex-col items-center">
+        {/* Progress dots */}
+        {step !== 'launching' && (
+          <div className="flex gap-2 mb-8">
+            {steps.map((s, i) => (
+              <div
+                key={s}
+                className={`h-1.5 rounded-full transition-all duration-300 ${
+                  i === currentIndex
+                    ? 'w-8 bg-accent'
+                    : i < currentIndex
+                      ? 'w-4 bg-accent/40'
+                      : 'w-4 bg-border'
+                }`}
+              />
+            ))}
+          </div>
+        )}
+
+        {/* Step content */}
+        <div className="w-full max-w-md">
+          {step === 'welcome' && <WelcomeStep onNext={goToNextAfterWelcome} />}
+
+          {step === 'account' && (
+            <AccountStep
+              email={email}
+              setEmail={setEmail}
+              password={password}
+              setPassword={setPassword}
+              confirm={confirm}
+              setConfirm={setConfirm}
+              setupCode={setupCode}
+              setSetupCode={setSetupCode}
+              showPassword={showPassword}
+              setShowPassword={setShowPassword}
+              error={error}
+              loading={loading}
+              onSubmit={handleCreateAccount}
+              onBack={() => { setError(''); setStep('welcome') }}
             />
-          ))}
+          )}
+
+          {step === 'model' && <ModelStep onContinue={launchOnboardingChat} onSkip={dismissOnboarding} />}
+
+          {step === 'launching' && <LaunchingStep />}
         </div>
-      )}
-
-      {/* Step content */}
-      <div className="w-full max-w-md">
-        {step === 'welcome' && <WelcomeStep onNext={goToNextAfterWelcome} />}
-
-        {step === 'account' && (
-          <AccountStep
-            email={email}
-            setEmail={setEmail}
-            password={password}
-            setPassword={setPassword}
-            confirm={confirm}
-            setConfirm={setConfirm}
-            setupCode={setupCode}
-            setSetupCode={setSetupCode}
-            showPassword={showPassword}
-            setShowPassword={setShowPassword}
-            error={error}
-            loading={loading}
-            onSubmit={handleCreateAccount}
-            onBack={() => { setError(''); setStep('welcome') }}
-          />
-        )}
-
-        {step === 'token' && (
-          <TokenStep
-            token={token}
-            setToken={setToken}
-            showToken={showToken}
-            setShowToken={setShowToken}
-            copied={copied}
-            onCopy={copyCommand}
-            error={error}
-            loading={loading}
-            onSave={handleSaveToken}
-            onSkip={handleSkipToken}
-          />
-        )}
-
-        {step === 'launching' && <LaunchingStep />}
       </div>
     </div>
   )
@@ -408,115 +371,37 @@ function AccountStep({
   )
 }
 
-function TokenStep({
-  token, setToken, showToken, setShowToken,
-  copied, onCopy, error, loading, onSave, onSkip,
-}: {
-  token: string; setToken: (v: string) => void
-  showToken: boolean; setShowToken: (v: boolean) => void
-  copied: boolean; onCopy: (text: string) => void
-  error: string; loading: boolean
-  onSave: () => void; onSkip: () => void
-}) {
+function ModelStep({ onContinue, onSkip }: { onContinue: () => void; onSkip: () => void }) {
+  const connection = useConnection()
   return (
     <div className="animate-fade-in">
-      <div className="bg-surface rounded-2xl border border-border p-6 shadow-sm">
-        <div className="flex items-center gap-2 mb-1">
-          <Terminal size={20} className="text-accent" />
-          <h2 className="text-lg font-semibold text-text-primary">Connect to Claude</h2>
-        </div>
-        <p className="text-sm text-text-muted mb-5">
-          Jarvis uses Claude as its AI engine. You'll need an OAuth token from the Claude CLI.
-        </p>
+      <div className="flex items-center gap-2 mb-1">
+        <Cpu size={20} className="text-accent" />
+        <h2 className="text-lg font-semibold text-text-primary">Connect a model</h2>
+      </div>
+      <p className="text-sm text-text-muted mb-5">
+        Jarvis needs one to answer you. Connect one or more — you can change this later in Settings.
+      </p>
 
-        {error && (
-          <div className="text-danger text-sm bg-accent-subtle rounded-lg px-3 py-2 mb-4">{error}</div>
-        )}
+      <AccessCards connection={connection} />
 
-        {/* Instructions */}
-        <div className="bg-bg rounded-xl border border-border p-4 mb-5">
-          <h3 className="text-sm font-medium text-text-primary mb-3">How to get your token</h3>
-          <ol className="flex flex-col gap-3 text-sm text-text-secondary">
-            <li className="flex gap-2">
-              <span className="shrink-0 w-5 h-5 rounded-full bg-accent/10 text-accent text-xs font-medium flex items-center justify-center">1</span>
-              <span>
-                Install the Claude CLI on any machine
-                <a
-                  href="https://docs.anthropic.com/en/docs/claude-code/overview"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-0.5 text-accent hover:underline ml-1"
-                >
-                  docs <ExternalLink size={12} />
-                </a>
-              </span>
-            </li>
-            <li className="flex gap-2">
-              <span className="shrink-0 w-5 h-5 rounded-full bg-accent/10 text-accent text-xs font-medium flex items-center justify-center">2</span>
-              <div>
-                <span>Run the token command:</span>
-                <div className="flex items-center gap-2 mt-1.5 bg-surface rounded-lg border border-border px-3 py-2 font-mono text-xs">
-                  <code className="flex-1 text-text-primary">claude setup-token</code>
-                  <button
-                    onClick={() => onCopy('claude setup-token')}
-                    className="text-text-muted hover:text-text-primary transition-colors"
-                  >
-                    {copied ? <Check size={14} className="text-green-500" /> : <Copy size={14} />}
-                  </button>
-                </div>
-              </div>
-            </li>
-            <li className="flex gap-2">
-              <span className="shrink-0 w-5 h-5 rounded-full bg-accent/10 text-accent text-xs font-medium flex items-center justify-center">3</span>
-              <div>
-                <span>Sign in in the browser, then paste back the token it prints below.</span>
-                <p className="text-xs text-text-muted mt-1.5">
-                  It starts with <code className="bg-surface px-1 rounded text-text-primary">sk-ant-oat01-</code> and is long-lived. Don't copy the token from{' '}
-                  <code className="bg-surface px-1 rounded text-text-primary">~/.claude/.credentials.json</code> — that one expires within hours.
-                </p>
-              </div>
-            </li>
-          </ol>
-        </div>
-
-        {/* Token input */}
-        <div className="relative mb-4">
-          <input
-            type={showToken ? 'text' : 'password'}
-            placeholder="Paste your OAuth token here"
-            value={token}
-            onChange={(e) => setToken(e.target.value)}
-            className="w-full bg-bg border border-border text-text-primary rounded-xl px-3.5 py-2.5 pr-10 text-sm font-mono focus:border-accent transition-colors outline-none"
-          />
+      <div className="flex flex-col gap-2 mt-5">
+        {connection.connected ? (
           <button
-            type="button"
-            onClick={() => setShowToken(!showToken)}
-            className="absolute right-3 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary transition-colors"
+            onClick={onContinue}
+            className="bg-accent text-white py-2.5 px-4 rounded-xl font-medium hover:bg-accent-hover transition-colors text-sm flex items-center justify-center gap-2"
           >
-            {showToken ? <EyeOff size={16} /> : <Eye size={16} />}
+            Continue
+            <ArrowRight size={16} />
           </button>
-        </div>
-
-        <div className="flex flex-col gap-2">
-          <button
-            onClick={onSave}
-            disabled={loading || !token.trim()}
-            className="bg-accent text-white py-2.5 px-4 rounded-xl font-medium hover:bg-accent-hover disabled:opacity-70 transition-colors text-sm flex items-center justify-center gap-2"
-          >
-            {loading ? 'Saving...' : (
-              <>
-                Continue
-                <ArrowRight size={16} />
-              </>
-            )}
-          </button>
+        ) : (
           <button
             onClick={onSkip}
             className="text-text-muted hover:text-text-primary text-sm py-2 transition-colors"
           >
             Skip for now
           </button>
-        </div>
+        )}
       </div>
     </div>
   )

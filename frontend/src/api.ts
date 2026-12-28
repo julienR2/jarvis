@@ -131,7 +131,7 @@ export const api = {
   // Auth
   login: (email: string, password: string) =>
     request<{ token: string }>('POST', '/auth/login', { email, password }),
-  getSetupStatus: () => request<{ needsSetup: boolean; hasToken: boolean }>('GET', '/auth/setup-status'),
+  getSetupStatus: () => request<{ needsSetup: boolean; hasModel: boolean }>('GET', '/auth/setup-status'),
   setup: (email: string, password: string, setupCode: string) =>
     request<{ token: string }>('POST', '/auth/setup', { email, password, setupCode }),
   /**
@@ -153,8 +153,6 @@ export const api = {
   },
   signup: (email: string, password: string, invite?: string) =>
     request<{ token: string }>('POST', '/auth/signup', { email, password, invite }),
-  setupToken: (token: string) =>
-    request<{ ok: boolean }>('POST', '/auth/setup-token', { token }),
   getBrowserStatus: () => request<{ enabled: boolean }>('GET', '/browser-status'),
   // Server-fed so switching provider changes the picker without a rebuild.
   getModels: () => request<ModelCatalogue>('GET', '/models'),
@@ -672,7 +670,6 @@ export type ConnectionMode = 'anthropic' | 'anthropicKey' | 'gateway'
 export interface ProviderStatus {
   configured: boolean
   credentialHint: string
-  baseUrl?: string
   /** The model this provider starts new conversations on. */
   defaultModel: string
   /** False when not configured, or when another access serves the same models first. */

@@ -154,7 +154,7 @@ cd jarvis
 docker compose up -d
 ```
 
-Open `http://localhost:5173`. The first visit walks you through the rest: create your account, then paste a Claude OAuth token (the wizard shows how to get one with `claude setup-token` — requires a Claude subscription). Secrets are auto-generated on first boot; there is nothing to configure by hand.
+Open `http://localhost:5173`. The first visit walks you through the rest: create your account, then connect a model: a Claude subscription, a Claude API key or an OpenRouter key. Secrets are auto-generated on first boot; there is nothing to configure by hand.
 
 Creating that first account asks for a **setup code**, printed in the backend logs:
 

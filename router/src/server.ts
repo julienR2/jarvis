@@ -393,7 +393,7 @@ export function createRouter(cfg: Config): http.Server {
    */
   async function visitor(req: http.IncomingMessage, res: http.ServerResponse, path: string): Promise<void> {
     switch (`${req.method} ${path}`) {
-      case 'GET /api/auth/setup-status': return send(res, 200, { needsSetup: firstRun(), hasToken: false })
+      case 'GET /api/auth/setup-status': return send(res, 200, { needsSetup: firstRun(), hasModel: false })
       case 'POST /api/auth/setup': return setup(req, res)
       case 'GET /api/manifest.webmanifest': return send(res, 200, MANIFEST, { 'content-type': 'application/manifest+json', 'cache-control': 'no-cache' })
       default: return send(res, 401, { error: 'Unauthorized' })

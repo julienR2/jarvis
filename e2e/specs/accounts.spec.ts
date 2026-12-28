@@ -87,24 +87,23 @@ test.describe('accounts', () => {
     await page.getByPlaceholder('Email').fill(EMAIL)
     await page.getByPlaceholder('Password (min 8 characters)').fill(PASSWORD)
     await page.getByPlaceholder('Confirm password').fill(PASSWORD)
-    // Onboarding picks its next step from this answer: clicking before it
-    // arrives would show the admin-setup step instead.
     const setupStatus = page.waitForResponse((r) => r.url().endsWith('/api/auth/setup-status') && /\/onboarding$/.test(page.url()))
     await page.getByRole('button', { name: 'Create account' }).click()
 
     await expect(page).toHaveURL(/\/onboarding$/)
-    expect(await (await setupStatus).json()).toEqual({ needsSetup: false, hasToken: false })
+    expect(await (await setupStatus).json()).toEqual({ needsSetup: false, hasModel: false })
     signedUpToken = (await page.evaluate(() => localStorage.getItem('token'))) ?? undefined
     expect(signedUpToken).toBeTruthy()
 
     await page.getByRole('button', { name: /get started/i }).click()
-    await expect(page.getByText('Connect to Claude')).toBeVisible()
+    await expect(page.getByText('Connect a model')).toBeVisible()
     const list = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith('/api/conversations') && r.request().method() === 'GET')
     await page.getByRole('button', { name: 'Skip for now' }).click()
 
     expect(await (await list).json()).toEqual([])
     await expect(page.getByText('New chat')).toBeVisible()
     await expect(page).not.toHaveURL(/\/(onboarding|login)/)
+    await expect(page.getByTestId('no-model')).toBeVisible()
     // Let the sidebar draw what it fetched before looking for what it must not.
     await page.waitForLoadState('networkidle', { timeout: 3_000 }).catch(() => {})
     await expectNoFixtures(page)
@@ -211,5 +210,39 @@ test.describe('accounts', () => {
       expect((await request.get(api(path), { headers: bearer(mine) })).status(), path).toBe(404)
       expect((await request.post(api(path), { data: {} })).status(), path).toBe(404)
     }
+  })
+
+  test('connecting a model from onboarding, after skipping it', async ({ page, request }) => {
+    const mine = await newAccountToken(request)
+    const id = await ownChat(request, mine)
+    await page.goto('login')
+    await logIn(page, EMAIL, PASSWORD)
+
+    // Without one, a message gets an answer that says what to do.
+    await page.goto(`c/${id}`)
+    await expect(page.getByTestId('no-model')).toBeVisible()
+    await composer(page).fill('Anyone there?')
+    await composer(page).press('Enter')
+    await expect(page.getByText('No model is connected yet.')).toBeVisible()
+
+    await page.goto('onboarding')
+    await page.getByRole('button', { name: /get started/i }).click()
+    const tile = page.getByTestId('access-anthropic')
+    await tile.getByRole('button').click()
+    const connect = async (token: string) => {
+      await tile.getByRole('textbox').fill(token)
+      await tile.getByRole('button', { name: 'Verify and save' }).click()
+    }
+    await connect('refused-token')
+    await expect(tile.getByRole('alert')).toHaveText('Invalid bearer token')
+    await connect('made-up-token')
+    await expect(tile).toContainText('Connected')
+    await page.goto(`c/${id}`)
+    await expect(composer(page)).toBeVisible()
+    await expect(page.getByTitle('Model', { exact: true })).toBeVisible()
+    await expect(page.getByTestId('no-model')).toHaveCount(0)
+
+    // Connected: the step is not asked again.
+    expect(await (await request.get(api('/api/auth/setup-status'), { headers: bearer(mine) })).json()).toEqual({ needsSetup: false, hasModel: true })
   })
 })
