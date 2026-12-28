@@ -118,13 +118,98 @@ accounts-router`: there are only accounts, and nothing is sent to the original b
   logged in to the original install can sign up, and its apps hostname is a 404.
 - `ROUTER_MAX_ACCOUNTS` counts everyone, the admin included.
 
-The original data is not moved, nor its containers stopped. Once nobody needs them, set
+The original data is not moved, nor its containers stopped: the next section does that for
+the person who uses them. Once nobody needs them, set
 `ORIGINAL_INSTALL=0` in `.env` too. The next `docker compose up -d` removes the
 containers of `backend`, `engine`, `playwright` and the browser, and no later one starts
 them again; `agent/` and the volumes stay. A deploy then has nothing to restart but
 accounts, which need nothing of the original install running.
 
 To go back, remove both lines and run `docker compose up -d`.
+
+## Moving an original install into an account
+
+`account.sh import-original` copies the original install's data into a new account, marked
+admin. The same email and password sign in afterwards. The original data is only read: to
+go back is to turn the original install on again.
+
+Before:
+
+- Accounts are on and used at least once ("Turning it on"), and `scripts/ship.sh` has just
+  run: the original backend must have started on this version.
+- As much free disk as the data takes. The dry run says how much.
+- On a host with several installs, each has its own `ACCOUNTS_ROOT`,
+  `ACCOUNTS_PROJECT_PREFIX`, `ACCOUNTS_NETWORK` and `ACCOUNTS_SUBNETS`, and
+  `ACCOUNT_{BACKEND,ENGINE}_IMAGE` and `ACCOUNT_{BACKEND,ENGINE}_MODULES` for its project's
+  images and volumes. Set for `account.sh` what its launcher runs with.
+- Jarvis is down for this person during the copy, and the routines due then do not run. The
+  other accounts go on.
+
+Steps, in the checkout:
+
+1. See what would be copied, and what will not follow. It changes nothing, and the install
+   can run. Deal with that list first: a connector on a local address needs a public one.
+
+   ```bash
+   accounts/account.sh import-original --dry-run      # several users: --email <email>
+   ```
+2. Stop what writes the data, then copy it. The command names the services that run.
+
+   ```bash
+   docker compose stop backend engine playwright      # and chromium browser-mcp, if you have them
+   accounts/account.sh import-original
+   ```
+3. Do what it prints: `limits.env` if the original did more than the default ceilings allow
+   (it had none), then the two lines in `.env`, then
+
+   ```bash
+   accounts/account.sh up <id>
+   docker compose up -d
+   ```
+
+   In that order: without the lines, `docker compose up -d` starts the original again, and
+   its routines run twice. The account has to be up for a key or a webhook URL to be
+   recognised the first time.
+
+Then check:
+
+- the interface opens without signing in again, and signing in works too;
+- an old chat remembers what was said in it;
+- `curl -H "Authorization: Bearer <an API key>" https://<jarvis>/api/auth/me` answers 200;
+- a webhook called at its usual address starts its routine;
+- a routine: Run now, and its next run at the right hour;
+- a push reaches a device that had them;
+- an app opens in its chat, with what it had saved;
+- Settings → Connectors: no secret waiting for a host, and one connector really used;
+- Settings → Browser is still signed in to its sites.
+
+**What survives**: sessions, API keys, webhook URLs, push subscriptions, app links on the
+interface's own address, chats and their CLI sessions. **What does not**: app links on the
+original's apps hostname (`home.apps.example.org`), a 404 from then on. The apps are at
+`<id>.apps.example.org`, with the same token: a redirect in the proxy, for that one name,
+keeps the old links working.
+
+**To go back**: what was done in the account since stays in the account.
+
+```bash
+accounts/account.sh down <id>
+# remove ORIGINAL_INSTALL and ROUTER_DEFAULT_BACKEND from .env
+docker compose run --rm --no-deps accounts-router node src/register.ts --remove <id>
+docker compose up -d
+```
+
+`accounts/account.sh destroy <id> --yes --delete-data` then deletes the copy. A new
+import makes another account.
+
+**Deleting the original data**: once a few weeks have gone by without going back, and
+`ACCOUNTS_ROOT` is in a backup. `git clean` here removes only what git ignores, so the
+shipped skills and rules stay.
+
+```bash
+git clean -ndX agent/      # look first
+git clean -fdX agent/
+docker volume rm <project>_engine-home <project>_engine-node-modules
+```
 
 ## Apps on a hostname per account
 
@@ -180,6 +265,7 @@ accounts/account.sh list
 accounts/account.sh destroy <id> --yes [--delete-data]
 accounts/account.sh release        # accounts now start on the last commit
 accounts/account.sh restart-all    # moves the running ones to it
+accounts/account.sh import-original [--dry-run]   # "Moving an original install into an account"
 ```
 
 An id is 12 characters of `a-z2-7`. Run them on the host as uid 1000 (the images'
