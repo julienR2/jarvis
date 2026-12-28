@@ -196,11 +196,12 @@ function agentCredentials(): Record<string, string> {
 //
 // Several accesses may be connected. The model decides (model-access.ts), so a
 // conversation on GPT and one on Claude can run side by side on the same
-// instance. The Claude token is withheld from an OpenRouter turn: it must not be
+// instance. The Claude credential is withheld from an OpenRouter turn: it must not be
 // sent to a third-party host.
 export function providerEnv(model?: string | null): Record<string, string> {
+  const access = accessOf(model)
   const openRouterKey = accessKey('openrouter')
-  if (openRouterKey && accessOf(model) === 'openrouter') {
+  if (openRouterKey && access === 'openrouter') {
     return {
       ANTHROPIC_BASE_URL: MODEL_GATEWAY_URL ? `${MODEL_GATEWAY_URL}/openrouter` : OPENROUTER_URL,
       ANTHROPIC_AUTH_TOKEN: openRouterKey,
@@ -214,12 +215,16 @@ export function providerEnv(model?: string | null): Record<string, string> {
     }
   }
   // Claude, and any model nothing connected can serve: the turn fails with
-  // Anthropic's own error.
+  // Anthropic's own error. One credential, never both: the CLI sends the token
+  // as `Authorization: Bearer` and the API key as `x-api-key`, and given the two
+  // it would pick for itself which one pays.
+  const claude = access === 'claude-api-key' ? access : 'claude-subscription'
+  const key = accessKey(claude) ?? ''
   return {
-    CLAUDE_CODE_OAUTH_TOKEN: accessKey('claude-subscription') ?? '',
-    ANTHROPIC_BASE_URL: MODEL_GATEWAY_URL ? `${MODEL_GATEWAY_URL}/claude-subscription` : '',
+    CLAUDE_CODE_OAUTH_TOKEN: claude === 'claude-subscription' ? key : '',
+    ANTHROPIC_API_KEY: claude === 'claude-api-key' ? key : '',
+    ANTHROPIC_BASE_URL: MODEL_GATEWAY_URL ? `${MODEL_GATEWAY_URL}/${claude}` : '',
     ANTHROPIC_AUTH_TOKEN: '',
-    ANTHROPIC_API_KEY: '',
     // Cleared so a gateway's role pins can't follow a conversation back to the
     // Anthropic route, where those ids mean nothing.
     ...Object.fromEntries(Object.keys(GATEWAY_ROLE_MODELS).map((k) => [k, ''])),

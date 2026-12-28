@@ -2,8 +2,8 @@ import type { FastifyInstance } from 'fastify'
 import { defaultModel } from '../models.js'
 import { ANTHROPIC_MODELS, gatewayModels } from '../catalogue.js'
 import type { ModelOption } from '../catalogue.js'
-import { OPENROUTER_URL } from '../model-access.js'
-import { modelAccess } from '../secrets.js'
+import { accessFor, OPENROUTER_URL } from '../model-access.js'
+import { connectedKinds, modelAccess } from '../secrets.js'
 
 export async function modelRoutes(app: FastifyInstance) {
   app.get('/api/models', { onRequest: [app.authenticate] }, async () => {
@@ -13,7 +13,7 @@ export async function modelRoutes(app: FastifyInstance) {
     // shape (model-access.ts), which is the same rule the engine uses to decide
     // where to send a turn, so what the picker offers and what actually runs
     // can't disagree.
-    const anthropic = access['claude-subscription'] ? ANTHROPIC_MODELS : []
+    const anthropic = accessFor(null, connectedKinds()) ? ANTHROPIC_MODELS : []
     let gateway: ModelOption[] = []
     let error: string | undefined
 

@@ -70,8 +70,8 @@ export function writeSecrets(secrets: Record<string, unknown>): void {
 
 export const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined)
 
-/** The kinds that can be connected today, in the order that decides where new chats start. */
-const KINDS: readonly AccessKind[] = ['claude-subscription', 'openrouter']
+/** The kinds that can be connected today. Which one serves a model is model-access.ts's to say. */
+const KINDS: readonly AccessKind[] = ['claude-subscription', 'claude-api-key', 'openrouter']
 
 /** `modelAccess` in secrets.json: what the person connected, at most one per kind. */
 export type ModelAccess = Partial<Record<AccessKind, { key: string }>>

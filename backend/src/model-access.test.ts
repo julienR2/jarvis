@@ -63,10 +63,8 @@ test('the shape of an id and what is connected decide which access serves it', (
   }
   assert.equal(accessFor('opus', ['openrouter']), null)
   assert.equal(accessFor('opus', []), null)
-  // Reserved: nothing connects these yet.
+  // Reserved: nothing connects these yet. (The Claude API key: claude-api-key.test.ts.)
   assert.equal(accessFor('openai:gpt-5.6', both), null)
-  assert.equal(accessFor('opus', ['claude-key', CLAUDE]), CLAUDE)
-  assert.equal(accessFor('opus', ['claude-key']), 'claude-key')
   assert.deepEqual(kindsFor('openai:gpt-5.6'), ['chatgpt', 'openai'])
 })
 

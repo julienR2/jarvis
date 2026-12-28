@@ -24,6 +24,7 @@ const store = (value) => {
 }
 const KEYS = {
   'claude-subscription': { key: 'real-claude' },
+  'claude-api-key': { key: 'real-api-key' },
   openrouter: { key: 'real-openrouter' },
 }
 
@@ -114,6 +115,15 @@ test('/claude-subscription: the stored token replaces what the client sent; the 
   assert.doesNotMatch(JSON.stringify(headers), /placeholder|client-key/)
 })
 
+test('/claude-api-key: the key goes in x-api-key, and nothing in authorization', async () => {
+  const res = await call('/claude-api-key/v1/messages', { headers: CLIENT })
+  assert.equal(res.status, 200)
+  const [{ url, headers }] = seen
+  assert.deepEqual([url, headers.host, headers['x-api-key']], ['/v1/messages', 'api.anthropic.com', 'real-api-key'])
+  assert.equal(headers.authorization, undefined)
+  assert.doesNotMatch(JSON.stringify(headers), /placeholder|client-key|real-claude/)
+})
+
 test('/openrouter: its key and address, path included', async () => {
   const res = await call('/openrouter/v1/messages', { headers: CLIENT })
   assert.equal(res.status, 200)
@@ -171,7 +181,7 @@ test('a client that leaves stops the upstream request', async () => {
 test('anything but a model call is refused, and nothing is sent', async () => {
   for (const p of [
     '/', '/v1/messages', '/other/v1/messages', '/constructor/v1/messages', '/openai/v1/messages', '/claude-subscription', '/claude-subscription/', '/claude-subscription/api/oauth/claude_cli/create_api_key',
-    '/claude-subscription/v1/organizations', '/claude-subscription/v1/messages/batches', '/openrouter/v1/keys', '/claude-subscriptionx/v1/messages',
+    '/claude-subscription/v1/organizations', '/claude-subscription/v1/messages/batches', '/openrouter/v1/keys', '/claude-api-key/v1/organizations', '/claude-subscriptionx/v1/messages',
     '/claude-subscription/v1/models/../../api/oauth/profile', '/claude-subscription/v1/models/%2e%2e/%2e%2e/api/oauth/profile',
     '/claude-subscription/v1/models/..%2f..%2fapi', '/claude-subscription//v1/messages',
   ]) {
@@ -212,6 +222,7 @@ test('a changed credentials file applies to the next request', async () => {
 
 test('with no key, or no file, it answers 401 itself', async () => {
   store({ openrouter: {} })
+  assert.equal((await call('/claude-api-key/v1/messages', { headers: CLIENT })).status, 401)
   assert.equal((await call('/claude-subscription/v1/messages', { headers: CLIENT })).status, 401)
   assert.equal((await call('/openrouter/v1/messages', { headers: CLIENT })).status, 401)
   fs.rmSync(file)

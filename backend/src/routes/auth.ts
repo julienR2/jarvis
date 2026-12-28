@@ -5,18 +5,19 @@ import { getDb } from '../db.js'
 import { config } from '../config.js'
 import { verifyConnection, recycleSessions } from '../engine.js'
 import { secureEquals } from '../security.js'
-import { kindsFor, OPENROUTER_URL, type AccessKind } from '../model-access.js'
+import { accessFor, kindsFor, OPENROUTER_URL, type AccessKind } from '../model-access.js'
 import { defaultKind, makeDefault, setStartModel, startModel } from '../models.js'
 import { extractRequestToken, SESSION_COOKIE } from '../request-auth.js'
 import type { UserRow } from '../types.js'
-import { modelAccess, readSecrets, setModelAccess, writeSecrets } from '../secrets.js'
+import { connectedKinds, modelAccess, readSecrets, setModelAccess, writeSecrets } from '../secrets.js'
 
-/** The two accesses Settings knows, by the names its routes use. */
-const KIND = { anthropic: 'claude-subscription', gateway: 'openrouter' } as const satisfies Record<string, AccessKind>
+/** The accesses Settings knows, by the names its routes use. */
+const KIND = { anthropic: 'claude-subscription', anthropicKey: 'claude-api-key', gateway: 'openrouter' } as const satisfies Record<string, AccessKind>
 type Provider = keyof typeof KIND
 
-const isProvider = (v: unknown): v is Provider => v === 'anthropic' || v === 'gateway'
-const defaultProvider = (): Provider => (defaultKind() === 'openrouter' ? 'gateway' : 'anthropic')
+const isProvider = (v: unknown): v is Provider => typeof v === 'string' && Object.hasOwn(KIND, v)
+/** Where new chats start: Claude, by whichever of its accesses, or OpenRouter. */
+const defaultProvider = (): 'anthropic' | 'gateway' => (defaultKind() === 'openrouter' ? 'gateway' : 'anthropic')
 
 function userCount(): number {
   const row = getDb().prepare('SELECT COUNT(*) as n FROM users').get() as { n: number }
@@ -198,24 +199,29 @@ export async function authRoutes(app: FastifyInstance) {
   // step once any token is stored — so an instance set up with a bad key had no
   // way back short of editing secrets.json on the host.
 
-  // GET /connection — both providers, credentials redacted.
+  // GET /connection — every access, credentials redacted.
   //
-  // They are independent, not a mode: with each configured the model picker
+  // They are independent, not a mode: with several configured the model picker
   // offers Claude and the gateway's catalogue together, and whichever model a
-  // conversation is on decides where its turn is sent.
+  // conversation is on decides where its turn is sent. Of the two Claude ones,
+  // model-access.ts decides; `inUse` is false on the one left aside.
   app.get('/connection', { onRequest: [app.authenticate] }, async () => {
     const access = modelAccess()
+    const connected = connectedKinds()
     const status = (provider: Provider) => {
+      const model = startModel(KIND[provider])
       const key = access[KIND[provider]]?.key ?? ''
       return {
         configured: !!key,
         // Enough to recognise which key is installed, not enough to use it.
         credentialHint: key ? `${key.slice(0, 12)}…${key.slice(-4)}` : '',
-        defaultModel: startModel(KIND[provider]),
+        defaultModel: model,
+        inUse: accessFor(model, connected) === KIND[provider],
       }
     }
     return {
       anthropic: status('anthropic'),
+      anthropicKey: status('anthropicKey'),
       gateway: { ...status('gateway'), baseUrl: access.openrouter ? OPENROUTER_URL : '' },
       // Which provider new conversations start on. Reported even with one
       // provider configured — it is then forced, and the UI says so rather
@@ -237,7 +243,7 @@ export async function authRoutes(app: FastifyInstance) {
       gatewayModel?: string
     }
 
-    if (body.provider !== undefined && !isProvider(body.provider)) {
+    if (body.provider !== undefined && body.provider !== 'anthropic' && body.provider !== 'gateway') {
       return reply.code(400).send({ error: 'provider must be "anthropic" or "gateway"' })
     }
     // The shape of an id decides which access serves it, so a model saved under
@@ -284,7 +290,7 @@ export async function authRoutes(app: FastifyInstance) {
     const { mode, credential } = req.body as { mode?: Provider; credential?: string }
 
     if (!isProvider(mode)) {
-      return reply.code(400).send({ error: 'mode must be "anthropic" or "gateway"' })
+      return reply.code(400).send({ error: 'mode must be "anthropic", "anthropicKey" or "gateway"' })
     }
     if (!credential || !credential.trim()) {
       return reply.code(400).send({ error: 'Credential is required' })

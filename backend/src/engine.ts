@@ -326,6 +326,7 @@ export async function isRunning(conversationId: string): Promise<boolean> {
  * instance with no way to correct it from the UI.
  */
 export async function verifyConnection(kind: AccessKind, key: string): Promise<{ ok: boolean; error?: string }> {
+  if (kind === 'claude-api-key') return verifyClaudeApiKey(key)
   if (MODEL_GATEWAY) return verifyKey(kind, key)
   try {
     const res = await fetch(`${ENGINE_URL}/verify-connection`, {
@@ -343,7 +344,35 @@ export async function verifyConnection(kind: AccessKind, key: string): Promise<{
 }
 
 /**
- * The same from here, for account stacks: a key on trial must not reach the
+ * A Claude API key is tested from here on every install: listing models needs a
+ * valid key and costs nothing, where a CLI turn would be billed. Only what
+ * Anthropic refuses is a wrong key; anything else says nothing about it.
+ */
+async function verifyClaudeApiKey(key: string): Promise<{ ok: boolean; error?: string }> {
+  // Another kind of key (a subscription token, an admin key), or a bad paste.
+  if (!/^sk-ant-api[\w-]+$/.test(key)) {
+    return { ok: false, error: 'This is not a Claude API key: they start with sk-ant-api.' }
+  }
+  let res: Response
+  try {
+    res = await fetch('https://api.anthropic.com/v1/models?limit=1', {
+      headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(45_000),
+    })
+  } catch (err: any) {
+    return { ok: false, error: `Could not reach api.anthropic.com, so the key was not checked: ${err?.cause?.message ?? err?.message ?? err}` }
+  }
+  if (res.ok) return { ok: true }
+  const body = (await res.json().catch(() => null)) as { error?: { message?: string } } | null
+  const answer = `${res.status} ${body?.error?.message ?? ''}`.trim().slice(0, 500)
+  return res.status === 401 || res.status === 403
+    ? { ok: false, error: `Anthropic refused this key (${answer}).` }
+    : { ok: false, error: `Anthropic could not check the key (${answer}). Try again later.` }
+}
+
+/**
+ * The same as the engine's test, from here, for account stacks: a key on trial must not reach the
  * engine any more than a saved one. One request rather than a CLI turn. For
  * Claude, a token count: free, and accepted from a subscription token. For
  * OpenRouter, a very short message: it lists its models to anyone, so that

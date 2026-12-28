@@ -484,7 +484,7 @@ function resumableUnder(sessionId: string, model?: string): boolean {
   const id = lastAnswerId(sessionId)
   // Nothing to cite (fresh or unreadable transcript): let the CLI decide.
   if (!id) return true
-  const fromAnthropic: AccessKind[] = ['claude-subscription', 'claude-key']
+  const fromAnthropic: AccessKind[] = ['claude-subscription', 'claude-api-key']
   return id.startsWith('msg_') === fromAnthropic.includes(accessOf(model))
 }
 

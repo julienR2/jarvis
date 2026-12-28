@@ -3,6 +3,7 @@
 // this puts the real credential on them and passes them on:
 //
 //   /claude-subscription/v1/…   https://api.anthropic.com/v1/…, the Claude token
+//   /claude-api-key/v1/…        https://api.anthropic.com/v1/…, the Claude API key
 //   /openrouter/v1/…            https://openrouter.ai/api/v1/…, the OpenRouter key
 //
 // One route per kind of model access (backend/src/model-access.ts). The upstream
@@ -26,6 +27,7 @@ const CREDENTIALS = process.env.GATEWAY_CREDENTIALS || '/run/gateway/credentials
 const bearer = (key) => ({ authorization: `Bearer ${key}` })
 const ROUTES = {
   'claude-subscription': { base: 'https://api.anthropic.com', auth: bearer },
+  'claude-api-key': { base: 'https://api.anthropic.com', auth: (key) => ({ 'x-api-key': key }) },
   openrouter: { base: 'https://openrouter.ai/api', auth: bearer },
 }
 const PATHS = /^\/v1\/(messages|messages\/count_tokens|models(\/[\w.:~/-]+)?)$/

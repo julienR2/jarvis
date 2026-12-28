@@ -210,9 +210,10 @@ app.get<{ Params: { conversationId: string } }>(
 // as a turn does, with the candidate credentials, and see whether it answers.
 // A format check would happily accept the expired/mistyped token that leaves
 // an instance failing every turn with no way back (the CLI only reports it at
-// spawn time, which the chat surfaces as an opaque exit code).
+// spawn time, which the chat surfaces as an opaque exit code). The backend tests
+// a Claude API key itself, and never sends one here.
 app.post<{
-  Body: { kind: AccessKind; key: string }
+  Body: { kind: Exclude<AccessKind, 'claude-api-key'>; key: string }
 }>('/verify-connection', async (req) => {
   const { kind, key } = req.body
 
@@ -227,6 +228,7 @@ app.post<{
         CLAUDE_CODE_OAUTH_TOKEN: key,
         ANTHROPIC_BASE_URL: '',
         ANTHROPIC_AUTH_TOKEN: '',
+        ANTHROPIC_API_KEY: '',
       }
 
   const { JWT_SECRET, ADMIN_PASSWORD, ADMIN_EMAIL, ...inherited } = process.env

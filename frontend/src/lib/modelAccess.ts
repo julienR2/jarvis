@@ -11,9 +11,9 @@
 
 /**
  * A way to reach models that a person can connect, at most one of each kind.
- * `claude-key`, `openai` and `chatgpt` are reserved: nothing connects them yet.
+ * `openai` and `chatgpt` are reserved: nothing connects them yet.
  */
-export type AccessKind = 'claude-subscription' | 'claude-key' | 'openrouter' | 'openai' | 'chatgpt'
+export type AccessKind = 'claude-subscription' | 'claude-api-key' | 'openrouter' | 'openai' | 'chatgpt'
 
 /** The Anthropic-compatible root; `/v1/…` goes after it. */
 export const OPENROUTER_URL = 'https://openrouter.ai/api'
@@ -23,12 +23,13 @@ export const OPENROUTER_URL = 'https://openrouter.ai/api'
  *
  *   openai:x       a ChatGPT plan, or an OpenAI key
  *   vendor/model   OpenRouter
- *   anything else  Claude, no id at all included
+ *   anything else  Claude, no id at all included: the subscription, which is
+ *                  already paid for, before the API key, which bills per use
  */
 export function kindsFor(modelId?: string | null): readonly AccessKind[] {
   if (modelId?.startsWith('openai:')) return ['chatgpt', 'openai']
   if (modelId?.includes('/')) return ['openrouter']
-  return ['claude-subscription', 'claude-key']
+  return ['claude-subscription', 'claude-api-key']
 }
 
 /** The connected access that serves a model id, or null when none does. */

@@ -77,6 +77,14 @@ function builtinDefault(kind: AccessKind): string {
   return kind === 'openrouter' ? GATEWAY_DEFAULT_MODEL : DEFAULT_MODEL
 }
 
+/**
+ * Kinds that serve the same ids (the two Claude ones) share one starting model,
+ * remembered under the first of them.
+ */
+function slot(kind: AccessKind): AccessKind {
+  return kindsFor(builtinDefault(kind))[0]
+}
+
 /*
  * What new conversations start on is one id in secrets.json, `defaultModel`,
  * and its shape says which access that is. Absent, it is Claude's builtin one.
@@ -99,22 +107,22 @@ function saveDefaults({ defaultModel, startModels }: ReturnType<typeof defaults>
 export function setStartModel(kind: AccessKind, model: string | null): void {
   const d = defaults()
   if (!kindsFor(d.defaultModel).includes(kind)) {
-    if (model) d.startModels[kind] = model
-    else delete d.startModels[kind]
+    if (model) d.startModels[slot(kind)] = model
+    else delete d.startModels[slot(kind)]
   } else {
     d.defaultModel = model ?? builtinDefault(kind)
   }
   saveDefaults(d)
 }
 
-/** Start new conversations on this kind. */
+/** Start new conversations on the models this kind serves. */
 export function makeDefault(kind: AccessKind): void {
   const d = defaults()
-  const [current] = kindsFor(d.defaultModel)
-  if (current === kind) return
-  if (d.defaultModel) d.startModels[current] = d.defaultModel
-  d.defaultModel = d.startModels[kind] ?? builtinDefault(kind)
-  delete d.startModels[kind]
+  const current = kindsFor(d.defaultModel)
+  if (current.includes(kind)) return
+  if (d.defaultModel) d.startModels[current[0]] = d.defaultModel
+  d.defaultModel = d.startModels[slot(kind)] ?? builtinDefault(kind)
+  delete d.startModels[slot(kind)]
   saveDefaults(d)
 }
 
@@ -124,17 +132,17 @@ export function makeDefault(kind: AccessKind): void {
  * With one connected there is nothing to decide. With several it is the
  * person's call, and until they make it Claude wins: a subscription is already
  * paid for, so spending OpenRouter credit by default would be a surprise on the
- * bill rather than a preference.
+ * bill rather than a preference. Which Claude access, model-access.ts says.
  */
 export function defaultKind(): AccessKind {
   const connected = connectedKinds()
-  return accessFor(defaults().defaultModel, connected) ?? connected[0] ?? 'claude-subscription'
+  return accessFor(defaults().defaultModel, connected) ?? accessFor(null, connected) ?? connected[0] ?? 'claude-subscription'
 }
 
 /** The model one kind starts new conversations on. */
 export function startModel(kind: AccessKind): string {
   const { defaultModel, startModels } = defaults()
-  const stored = kindsFor(defaultModel).includes(kind) ? defaultModel : startModels[kind]
+  const stored = kindsFor(defaultModel).includes(kind) ? defaultModel : startModels[slot(kind)]
   if (!stored) return builtinDefault(kind)
   // A Claude default saved with a version in it reads as its class, so the
   // picker shows it as the class the rest of the instance follows.
