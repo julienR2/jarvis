@@ -7,8 +7,10 @@
 //   /openrouter/v1/…            https://openrouter.ai/api/v1/…, the OpenRouter key
 //
 // One route per kind of model access (backend/src/model-access.ts). The upstream
-// comes from this file, never from the request, and always over HTTPS. Only the paths a model call needs are passed
-// on: with the token attached, the rest of an API is a way to get at the account.
+// comes from this file, never from the request, and always over HTTPS. Only the paths
+// a model call needs are passed on, and OpenRouter's for images and video, which the
+// media skill calls: with the key attached, the rest of an API is a way to get at the
+// account.
 //
 // No authentication: whoever is on the account's private network can spend its
 // keys, the agent included, but not read them. It has no route out of its own:
@@ -28,7 +30,12 @@ const bearer = (key) => ({ authorization: `Bearer ${key}` })
 const ROUTES = {
   'claude-subscription': { base: 'https://api.anthropic.com', auth: bearer },
   'claude-api-key': { base: 'https://api.anthropic.com', auth: (key) => ({ 'x-api-key': key }) },
-  openrouter: { base: 'https://openrouter.ai/api', auth: bearer },
+  openrouter: {
+    base: 'https://openrouter.ai/api',
+    auth: bearer,
+    // Make an image; start a video, ask how it is going, download it (agent/skills/media).
+    media: /^(POST \/v1\/(images|videos)|GET \/v1\/videos\/[\w.:~-]+(\/content)?)$/,
+  },
 }
 const PATHS = /^\/v1\/(messages|messages\/count_tokens|models(\/[\w.:~/-]+)?)$/
 // Those that concern one connection, and every credential the client sent.
@@ -58,7 +65,7 @@ function target(req) {
   const asked = URL.canParse(req.url, 'http://gateway') ? new URL(req.url, 'http://gateway') : null
   const [, kind, path] = /^\/([a-z-]+)(\/.*)$/.exec(asked?.pathname ?? '') ?? []
   const route = Object.hasOwn(ROUTES, kind) ? ROUTES[kind] : null
-  if (!route || !PATHS.test(path)) throw new Refused(404, 'not_found_error', 'Not a path this gateway serves')
+  if (!route || !(PATHS.test(path) || route.media?.test(`${req.method} ${path}`))) throw new Refused(404, 'not_found_error', 'Not a path this gateway serves')
   const url = new URL(route.base + path)
   return {
     hostname: url.hostname,

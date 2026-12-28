@@ -134,6 +134,50 @@ test('/openrouter: its key and address, path included', async () => {
   assert.equal(seen[0].headers['x-api-key'], undefined)
 })
 
+test('/openrouter: images and video, with its key', async () => {
+  for (const [method, p] of [
+    ['POST', '/v1/images'], ['POST', '/v1/videos'], ['GET', '/v1/videos/job-Ab_1'], ['GET', '/v1/videos/job-Ab_1/content?index=0'],
+  ]) {
+    const res = await call(`/openrouter${p}`, { method, headers: CLIENT, body: method === 'POST' ? '{"prompt":"x"}' : '' })
+    assert.equal(res.status, 200, p)
+    const { headers, ...sent } = seen.at(-1)
+    assert.deepEqual([sent.method, sent.url, sent.body], [method, `/api${p}`, method === 'POST' ? '{"prompt":"x"}' : ''])
+    assert.equal(headers.authorization, 'Bearer real-openrouter')
+  }
+})
+
+test('nothing around images and video, and nothing of them on the Claude routes', async () => {
+  for (const [method, p] of [
+    ['GET', '/openrouter/v1/images'], ['GET', '/openrouter/v1/videos'], ['DELETE', '/openrouter/v1/videos/job'],
+    ['POST', '/openrouter/v1/videos/job'], ['GET', '/openrouter/v1/videos/job/content/x'], ['GET', '/openrouter/v1/videos/'],
+    ['GET', '/openrouter/v1/videos/../keys'], ['GET', '/openrouter/v1/videos/%2e%2e/credits'], ['GET', '/openrouter/v1/videos/..%2fkeys'],
+    ['POST', '/openrouter/v1/images/jobs'], ['POST', '/openrouter/v1/chat/completions'], ['GET', '/openrouter/v1/credits'],
+    ['POST', '/claude-subscription/v1/images'], ['POST', '/claude-api-key/v1/videos'], ['GET', '/claude-api-key/v1/videos/job'],
+  ]) assert.equal((await call(p, { method, headers: CLIENT, body: '' })).status, 404, `${method} ${p}`)
+  assert.deepEqual(seen, [])
+})
+
+test('a large video arrives whole, and is not held in memory', async () => {
+  const chunk = Buffer.alloc(1 << 20, 7)
+  const chunks = 300 // MB
+  respond = async (_req, res) => {
+    res.writeHead(200, { 'content-type': 'video/mp4', 'content-length': chunks * chunk.length })
+    for (let i = 0; i < chunks; i++) if (!res.write(chunk)) await once(res, 'drain')
+    res.end()
+  }
+  const req = http.request({ host: '127.0.0.1', port, path: '/openrouter/v1/videos/job/content', agent: false })
+  req.end()
+  const [res] = await once(req, 'response')
+  assert.equal(res.headers['content-type'], 'video/mp4')
+  let size = 0
+  for await (const part of res) size += part.length
+  assert.equal(size, chunks * chunk.length)
+  if (process.platform === 'linux') {
+    const peak = Number(/VmHWM:\s+(\d+)/.exec(fs.readFileSync(`/proc/${gateway.pid}/status`, 'utf8'))[1])
+    assert.ok(peak < chunks * 1024, `the gateway peaked at ${peak} kB`)
+  }
+})
+
 test('a stream arrives as it is written', async () => {
   let release
   const gate = new Promise((resolve) => { release = resolve })
