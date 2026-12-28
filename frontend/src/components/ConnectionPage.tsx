@@ -2,22 +2,38 @@ import { useEffect, useState } from 'react'
 import Select from './Select'
 import { Check, Loader2, ChevronDown, KeyRound, Trash2, ExternalLink, Eye, EyeOff } from 'lucide-react'
 import { api } from '../api'
-import type { ConnectionStatus, ProviderStatus } from '../api'
+import type { ConnectionMode, ConnectionStatus, ProviderStatus } from '../api'
 import { loadModelCatalogue, useModelCatalogue, modelName } from './ModelSelector'
 import GatewayModelPicker from './GatewayModelPicker'
 
-type Mode = 'anthropic' | 'gateway'
+/** What differs from one card's form to the next. */
+const FORM: Record<ConnectionMode, { placeholder: string; keys?: { hint: string; label: string; url: string }; check: string }> = {
+  anthropic: {
+    placeholder: 'sk-ant-oat01-…',
+    check: 'Jarvis runs a real test message before saving, so a bad key is caught here rather than failing every conversation later.',
+  },
+  anthropicKey: {
+    placeholder: 'sk-ant-api03-…',
+    keys: { hint: 'Use a Claude API key (starts with sk-ant-api).', label: 'Claude API keys', url: 'https://platform.claude.com/settings/keys' },
+    check: 'Jarvis checks the key with Anthropic before saving, so a bad key is caught here rather than failing every conversation later.',
+  },
+  gateway: {
+    placeholder: 'sk-or-…',
+    keys: { hint: 'Use an OpenRouter key (starts with sk-or-).', label: 'OpenRouter keys', url: 'https://openrouter.ai/keys' },
+    check: 'Jarvis runs a real test message before saving, so a bad key is caught here rather than failing every conversation later.',
+  },
+}
 
 /**
  * Where Jarvis sends its thinking.
  *
- * Two independent providers rather than a mode: with both configured, the model
+ * Independent accesses rather than a mode: with several configured, the model
  * picker offers Claude's models and the gateway's together, and whichever model
  * a conversation is on decides where its turn goes. So each is its own card,
  * and a configured one collapses to a summary — it is settled, and settled
  * things shouldn't occupy a screen.
  */
-/** The two provider cards, embeddable wherever credentials are managed. */
+/** The provider cards, embeddable wherever credentials are managed. */
 export function ProviderConnections() {
   const [status, setStatus] = useState<ConnectionStatus | null>(null)
   const [loading, setLoading] = useState(true)
@@ -38,12 +54,17 @@ export function ProviderConnections() {
     )
   }
 
+  const { anthropic, anthropicKey, gateway } = status!
+  // Only a real choice when both are set up; with one it is simply where
+  // everything goes, and a control that can't be changed is noise.
+  const canChooseDefault = (anthropic.configured || anthropicKey.configured) && gateway.configured
+
   return (
     <div className='flex flex-col gap-3'>
       <p className='text-sm text-text-muted'>
-        Where Jarvis sends its thinking. Set up either or both — with both, new
-        conversations start on whichever you mark as default, and you can still
-        change model per conversation. Changes apply to your next message — no
+        Where Jarvis sends its thinking. Set up one or more — with both Claude
+        and OpenRouter, new conversations start on whichever you mark as default,
+        and you can still change model per conversation. Changes apply to your next message — no
         restart, no redeploy.
       </p>
 
@@ -51,20 +72,27 @@ export function ProviderConnections() {
         mode='anthropic'
         title='Claude subscription'
         subtitle='OAuth token from your Claude plan'
-        status={status!.anthropic}
+        status={anthropic}
         isDefault={status!.defaultProvider === 'anthropic'}
-        // Only a real choice when both are set up; with one it is simply where
-        // everything goes, and a control that can't be changed is noise.
-        canChooseDefault={status!.anthropic.configured && status!.gateway.configured}
+        canChooseDefault={canChooseDefault}
+        onChanged={load}
+      />
+      <ProviderCard
+        mode='anthropicKey'
+        title='Claude API key'
+        subtitle='Claude models, billed per use'
+        status={anthropicKey}
+        isDefault={status!.defaultProvider === 'anthropic'}
+        canChooseDefault={canChooseDefault}
         onChanged={load}
       />
       <ProviderCard
         mode='gateway'
         title='OpenRouter'
         subtitle='Other providers’ models, through one key'
-        status={status!.gateway}
+        status={gateway}
         isDefault={status!.defaultProvider === 'gateway'}
-        canChooseDefault={status!.anthropic.configured && status!.gateway.configured}
+        canChooseDefault={canChooseDefault}
         onChanged={load}
       />
     </div>
@@ -74,7 +102,7 @@ export function ProviderConnections() {
 function ProviderCard({
   mode, title, subtitle, status, isDefault, canChooseDefault, onChanged,
 }: {
-  mode: Mode
+  mode: ConnectionMode
   title: string
   subtitle: string
   status: ProviderStatus
@@ -85,6 +113,7 @@ function ProviderCard({
   // Configured providers start collapsed: the common case is checking that it
   // is still set, not changing it.
   const [open, setOpen] = useState(!status.configured)
+  const { placeholder, keys, check } = FORM[mode]
   const [credential, setCredential] = useState('')
   const [reveal, setReveal] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -115,7 +144,7 @@ function ProviderCard({
   }
 
   async function forget() {
-    if (!confirm(`Remove the ${title.toLowerCase()} credentials?`)) return
+    if (!confirm(`Remove the ${title} credentials?`)) return
     setSaving(true)
     try {
       await api.clearConnection(mode)
@@ -152,7 +181,13 @@ function ProviderCard({
         />
       </button>
 
-      {status.configured && (
+      {status.configured && !status.inUse && (
+        <p className='px-4 py-2.5 border-t border-border text-xs text-text-muted'>
+          Not used while your Claude subscription is connected.
+        </p>
+      )}
+
+      {status.inUse && (
         <ProviderDefaults
           mode={mode}
           isDefault={isDefault}
@@ -164,16 +199,16 @@ function ProviderCard({
 
       {open && (
         <div className='px-4 pb-4 pt-1 flex flex-col gap-3 border-t border-border'>
-          {mode === 'gateway' && (
+          {keys && (
             <p className='text-xs text-text-muted'>
-              Use an OpenRouter key (starts with sk-or-).{' '}
+              {keys.hint}{' '}
               <a
-                href='https://openrouter.ai/keys'
+                href={keys.url}
                 target='_blank'
                 rel='noreferrer'
                 className='text-accent hover:underline inline-flex items-center gap-0.5'
               >
-                OpenRouter keys <ExternalLink size={11} />
+                {keys.label} <ExternalLink size={11} />
               </a>
             </p>
           )}
@@ -183,7 +218,7 @@ function ProviderCard({
               type={reveal ? 'text' : 'password'}
               value={credential}
               onChange={(e) => setCredential(e.target.value)}
-              placeholder={mode === 'gateway' ? 'sk-or-…' : 'sk-ant-oat01-…'}
+              placeholder={placeholder}
               className='w-full bg-bg border border-border rounded-xl px-3 py-2 pr-10 text-sm font-mono text-text-primary outline-none focus:border-accent'
             />
             <button
@@ -203,10 +238,7 @@ function ProviderCard({
             {saving ? 'Verifying…' : 'Verify and save'}
           </button>
 
-          <p className='text-xs text-text-muted'>
-            Jarvis runs a real test message before saving, so a bad key is caught
-            here rather than failing every conversation later.
-          </p>
+          <p className='text-xs text-text-muted'>{check}</p>
 
           {error && <p className='text-danger text-sm'>{error}</p>}
           {saved && <p className='text-green-600 dark:text-green-500 text-sm'>{saved}</p>}
@@ -261,7 +293,7 @@ function Chip({
 function ProviderDefaults({
   mode, isDefault, canChooseDefault, defaultModel, onChanged,
 }: {
-  mode: Mode
+  mode: ConnectionMode
   isDefault: boolean
   canChooseDefault: boolean
   defaultModel: string
@@ -302,7 +334,7 @@ function ProviderDefaults({
             name='default-provider'
             checked={isDefault}
             disabled={saving}
-            onChange={() => save({ provider: mode })}
+            onChange={() => save({ provider: mode === 'gateway' ? 'gateway' : 'anthropic' })}
             className='accent-accent'
           />
           <span className={isDefault ? 'text-text-primary font-medium' : 'text-text-muted'}>

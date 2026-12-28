@@ -161,7 +161,7 @@ export const api = {
   /** What the composer's `/` menu offers — one list whatever the model. */
   getCommands: () => request<{ commands: SlashCommand[] }>('GET', '/commands'),
   getConnection: () => request<ConnectionStatus>('GET', '/auth/connection'),
-  setConnection: (body: { mode: 'anthropic' | 'gateway'; credential: string }) =>
+  setConnection: (body: { mode: ConnectionMode; credential: string }) =>
     request<{ ok: boolean; busy: string[] }>('POST', '/auth/connection', body),
   setConnectionDefaults: (body: {
     provider?: 'anthropic' | 'gateway'
@@ -174,7 +174,7 @@ export const api = {
       anthropicModel: string
       gatewayModel: string
     }>('PUT', '/auth/connection/defaults', body),
-  clearConnection: (provider: 'anthropic' | 'gateway') =>
+  clearConnection: (provider: ConnectionMode) =>
     request<{ ok: boolean }>('DELETE', `/auth/connection/${provider}`),
   // Mirrors the session into an httpOnly cookie so <img>/<a> inside chat and
   // apps can load uploads and proxied connector content, which can't send an
@@ -664,19 +664,26 @@ export interface ModelCatalogue {
   error?: string
 }
 
+/** The model accesses, by the names the connection routes use. */
+export type ConnectionMode = 'anthropic' | 'anthropicKey' | 'gateway'
+
 export interface ProviderStatus {
   configured: boolean
   credentialHint: string
   baseUrl?: string
   /** The model this provider starts new conversations on. */
   defaultModel: string
+  /** False when not configured, or when another access serves the same models first. */
+  inUse: boolean
 }
 
 /** The providers, independently configurable. */
 export interface ConnectionStatus {
   anthropic: ProviderStatus
+  anthropicKey: ProviderStatus
   gateway: ProviderStatus
-  /** Which provider new conversations belong to. Forced when only one is set up. */
+  /** Which models new conversations start on: Claude's (by either access) or the
+   *  gateway's. Forced when only one is set up. */
   defaultProvider: 'anthropic' | 'gateway'
 }
 

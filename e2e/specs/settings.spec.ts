@@ -81,13 +81,34 @@ test.describe('settings', () => {
     await expect(page.getByText('e2e guest')).toHaveCount(0)
   })
 
-  test('customize › models: the two provider cards', async ({ page }) => {
+  test('customize › models: the three provider cards', async ({ page }) => {
     await page.goto('settings/customize')
     await expect(page.getByText('Claude subscription')).toBeVisible()
+    await expect(page.getByText('Claude API key', { exact: true })).toBeVisible()
+    await expect(page.getByPlaceholder('sk-ant-api03-…')).toBeVisible()
     await expect(page.getByText('OpenRouter', { exact: true })).toBeVisible()
     // One gateway, one URL: no Custom chip, no URL field to fill.
     await expect(page.getByRole('button', { name: 'Custom' })).toHaveCount(0)
     await expect(page.getByPlaceholder('https://…')).toHaveCount(0)
+  })
+
+  test('customize › models: with both Claude accesses, the API key is the one not used', async ({ page }) => {
+    const access = (configured: boolean, inUse: boolean, defaultModel: string) => ({ configured, inUse, credentialHint: configured ? 'made-up…key' : '', defaultModel })
+    const show = (subscription: boolean) => page.route('**/api/auth/connection', (route) => route.fulfill({ json: {
+      anthropic: access(subscription, subscription, 'opus'),
+      anthropicKey: access(true, !subscription, 'opus'),
+      gateway: access(false, false, 'google/gemini-3.8-flash'),
+      defaultProvider: 'anthropic',
+    } }))
+    const unused = page.getByText('Not used while your Claude subscription is connected.')
+    await show(true)
+    await page.goto('settings/customize')
+    await expect(unused).toBeVisible()
+    await expect(page.getByLabel('Default model')).toHaveCount(1)
+    await show(false)
+    await page.reload()
+    await expect(page.getByLabel('Default model')).toHaveCount(1)
+    await expect(unused).toHaveCount(0)
   })
 
   test('customize › one, without a key', async ({ page }) => {
