@@ -164,7 +164,7 @@ docker compose logs backend | grep setup
 
 It's there so an instance reachable from the internet before you've finished setting it up can't be claimed by someone else. Set `SETUP_CODE` in `.env` to pin your own instead.
 
-Your Claude credentials aren't frozen at setup: Settings → Connection changes them at any time, and can add OpenRouter. Both are verified before they're saved, and take effect on your next message without a restart. If you go the OpenRouter route, read [Models and providers](#models-and-providers) first — not every model can run the agent.
+Your Claude credentials aren't frozen at setup: Settings → Connection changes them at any time, and can add a Claude API key or OpenRouter. Each is verified before it's saved, and takes effect on your next message without a restart. If you go the OpenRouter route, read [Models and providers](#models-and-providers) first — not every model can run the agent.
 
 No `.env` file is needed. To pre-seed values instead — a headless install, or handing off a pre-configured instance — copy `.env.example` to `.env` and fill in what you want (admin credentials, timezone). Model keys go in Settings instead.
 
@@ -193,10 +193,10 @@ Found a vulnerability? See [SECURITY.md](SECURITY.md).
 
 ## Models and providers
 
-Settings → Connection holds the agent's two providers, a Claude subscription and
-OpenRouter. Either can be the default for new chats, each carries
-its own starting model, and a key is verified with a real test message before it
-is saved.
+Settings → Connection holds the agent's providers: Claude, through a subscription
+or an API key, and OpenRouter. Either can be the default for new chats, each
+carries its own starting model, and a key is tested before it is saved. With both
+a Claude subscription and a Claude API key, the subscription is used.
 
 <p align="center">
   <picture>

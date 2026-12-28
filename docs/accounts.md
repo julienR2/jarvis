@@ -325,7 +325,8 @@ goes out through `egress`, whose refusals also cover its own `localhost`.
 
 ## Model keys
 
-The keys of the person's model accesses (a Claude token, an OpenRouter key) are not in the
+The keys of the person's model accesses (a Claude token, a Claude API key, an
+OpenRouter key) are not in the
 engine's container, where the agent has a shell. The account's `gateway` container
 (`accounts/gateway.mjs`) holds them: the engine sends its model calls there with a
 placeholder, and the gateway puts the real credential on them. A key added or changed
@@ -333,15 +334,18 @@ in Settings applies to the next request.
 
 - The backend writes the keys to `data/gateway/credentials.json`, mounted in the
   gateway alone. The engine's own file only lists which kinds are connected.
-- Each kind has its route, `/claude-subscription` or `/openrouter`, with a fixed address
-  behind it: `api.anthropic.com` or `openrouter.ai/api`.
+- Each kind has its route, `/claude-subscription`, `/claude-api-key` or `/openrouter`,
+  with a fixed address behind it: `api.anthropic.com` for the first two, or
+  `openrouter.ai/api`.
+- With both a Claude token and a Claude API key, the token is used: the subscription is
+  already paid for (`backend/src/model-access.ts`).
 - The gateway passes on `/v1/messages`, `/v1/messages/count_tokens` and `/v1/models`.
   Everything else is a 404. It goes out through `egress`, so public addresses only.
 - When a key is saved in Settings the backend tests it itself, with one small request.
 
 `MODEL_GATEWAY_URL`, set in `accounts/compose.yml` for the backend and the engine,
 turns this on. The original install does not set it: there, the agent can still read
-both keys.
+the keys.
 
 Limits:
 
