@@ -8,6 +8,8 @@
 #   account.sh destroy <id> --yes [--delete-data]
 #   account.sh release        make the last commit what accounts start on
 #   account.sh restart-all    restart every running account, onto that release
+#   account.sh import-original [--dry-run] [--email <email>]
+#                             copy the original install's data into a new account
 #
 # Takes an id and nothing else: no Compose option can come from the caller.
 # Settings are environment variables, for whoever installs it (docs/accounts.md).
@@ -152,14 +154,102 @@ prepare() {
   network
 }
 
+# The containers of the original install that write its data, among those running.
+writers() {
+  docker ps --filter "label=com.docker.compose.project=$1" --format '{{.Label "com.docker.compose.service"}}' \
+    | grep -xE 'backend|engine|playwright|chromium|browser-mcp' | sort -u | tr '\n' ' ' || true
+}
+
+# A container over the original data, read-only: import-original.mjs has the map.
+shipped() { git -C "$REPO" ls-tree --name-only HEAD "agent/$1/" | sed 's#.*/##'; }
+importer() {
+  local home=$1 cmd=$2; shift 2
+  docker run --rm -i --init --pull never --network none \
+    -e SHIPPED_SKILLS="$(shipped skills)" -e SHIPPED_RULES="$(shipped rules)" \
+    -e EDITED="$(git -C "$REPO" status --porcelain -- agent | cut -c4-)" \
+    -v "$REPO/accounts/import-original.mjs:/repo/accounts/import-original.mjs:ro" \
+    -v "$REPO/backend/src/connector-hosts.ts:/repo/backend/src/connector-hosts.ts:ro" \
+    -v "$REPO/agent:/from/agent:ro" ${home:+-v "$home:/from/home:ro"} "$@" \
+    node:25 node /repo/accounts/import-original.mjs "$cmd"
+}
+
+register() { docker compose --progress quiet run --rm --no-deps -T accounts-router node src/register.ts "$@" < /dev/null; }
+
+# What an import that did not finish leaves: nothing. In a container, since part of
+# it may still be root's.
+undo_import() {
+  docker run --rm --pull never --network none -v "$DATA:/to" node:25 find /to -mindepth 1 -delete || true
+  rmdir "$DATA" 2>/dev/null || echo "left behind, to delete: $DATA" >&2
+}
+
+import_original() {
+  local dry='' email='' config project home running root
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --dry-run) dry=1 ;;
+      --email) email=${2:-}; [ -n "$email" ] || die '--email takes an email'; shift ;;
+      *) die 'usage: import-original [--dry-run] [--email <email>]' ;;
+    esac
+    shift
+  done
+  cd "$REPO"
+  config=$(docker compose config --format json) || die 'cannot read the Compose files'
+  project=$(sed -nE 's/^  "name": "(.*)",?$/\1/p' <<< "$config")
+  [ -n "$project" ] || die 'cannot tell the Compose project'
+  home=$(docker volume ls -q --filter "label=com.docker.compose.project=$project" --filter 'label=com.docker.compose.volume=engine-home')
+
+  root=$(docker compose config accounts-router 2>/dev/null | sed -nE 's#^ *source: (.*)/launcher$#\1#p' || true)
+  running=$(writers "$project")
+  if [ -z "$dry" ]; then
+    [ -n "$RELEASE" ] || die 'no release yet: run account.sh release'
+    [ -n "$root" ] || die 'accounts are not turned on here (docs/accounts.md, "Turning it on")'
+    [ "$root" = "$ROOT" ] || die "the accounts of this install are in $root, not $ROOT: set the variables its launcher runs with"
+    [ -z "$running" ] || die "the original install is running, stop it first: docker compose stop $running"
+  fi
+
+  ID=$(head -c 400 /dev/urandom | LC_ALL=C tr -dc 'a-z2-7' | cut -c1-12)
+  DATA=$ROOT/$ID
+  # Also without --dry-run: it refuses what cannot be moved, and shows what will change.
+  email=$(importer "$home" plan -e EMAIL="$email" -e ACCOUNT_ID="$([ -n "$dry" ] || echo "$ID")" \
+    -e FREE_BYTES="$(df -B1 --output=avail "$ROOT" | tail -n 1 | tr -d ' ')" <<< "$config") || exit 1
+  if [ -n "$root" ]; then register --check "$email" || exit 1; fi
+  if [ -n "$dry" ]; then
+    [ -n "$root" ] || echo 'To do first: turn accounts on (docs/accounts.md, "Turning it on").'
+    [ -z "$running" ] || echo "To do first: docker compose stop $running"
+    echo 'Dry run: nothing was copied.'
+    return
+  fi
+
+  mkdir "$DATA"
+  trap undo_import EXIT
+  echo 'Copying...' >&2
+  importer "$home" copy -v "$DATA:/to" < /dev/null || die 'the copy failed'
+  [ -z "$(writers "$project")" ] || die 'the original install was started during the copy'
+  register "$ID" "$email" >&2 || die 'the router did not take the account'
+  trap - EXIT
+  cat <<END
+Copied into account $ID. The original data is as it was. What is left, in this order:
+
+  1. Its ceilings, if the defaults are too low (docs/accounts.md, "Limits"): $DATA/limits.env
+  2. In $REPO/.env, so that nothing starts the original again, its routines with it:
+       ORIGINAL_INSTALL=0
+       ROUTER_DEFAULT_BACKEND=none
+  3. accounts/account.sh up $ID
+  4. docker compose up -d        # removes the original containers, restarts the router
+
+Then the checks of docs/accounts.md, "Moving an original install into an account".
+END
+}
+
 CMD=${1:-}
 ID=${2:-}
 case "$CMD" in
   list|release|restart-all) [ $# = 1 ] || die "$CMD takes no argument" ;;
+  import-original) ID= ;;
   up|down|status|destroy)
     [[ $ID =~ ^[a-z2-7]{12}$ ]] || die 'bad account id'
     [ "$CMD" = destroy ] || [ $# = 2 ] || die 'unexpected argument' ;;
-  *) sed -n '2,10p' "$0" >&2; exit 2 ;;
+  *) sed -n '2,12p' "$0" >&2; exit 2 ;;
 esac
 umask 077
 mkdir -p "$ROOT"
@@ -206,6 +296,10 @@ case "$CMD" in
       fi
     done
     exit "$failed" ;;
+  import-original)
+    lock import
+    shift
+    import_original "$@" ;;
   destroy)
     [ "${3:-}" = --yes ] && [ $# -le 4 ] && [[ ${4:---delete-data} = --delete-data ]] \
       || die 'usage: destroy <id> --yes [--delete-data]'

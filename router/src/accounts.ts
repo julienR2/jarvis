@@ -38,6 +38,8 @@ export interface Registry {
   byId(id: string): Account | undefined
   /** Records and persists. Throws if the email is already taken. */
   add(account: Account): void
+  /** The same for a user of the default install, whose email is then no longer that one's. */
+  addFromDefault(account: Account): void
   /** Lets an account manage the others, and persists. */
   makeAdmin(id: string): void
   /** Forgets the account, its email included, and persists. */
@@ -75,17 +77,20 @@ export function openRegistry(dir: string): Registry {
     writeAtomic(secretFile, secret)
   }
 
+  /** `others`: the entries that stay, none of which may have this email. */
+  const add = (account: Account, others: Account[]) => {
+    const email = account.email.toLowerCase()
+    if (others.some((a) => a.email === email)) throw new Error('email already registered')
+    save([...others, { ...account, email, createdAt: now() }])
+  }
   const mac = (id: string) => createHmac('sha256', secret).update(id).digest()
 
   return {
     all: () => accounts,
     byEmail: (email) => accounts.find((a) => a.email === email.toLowerCase()),
     byId: (id) => accounts.find((a) => a.id === id),
-    add(account) {
-      const email = account.email.toLowerCase()
-      if (accounts.some((a) => a.email === email)) throw new Error('email already registered')
-      save([...accounts, { ...account, email, createdAt: now() }])
-    },
+    add: (account) => add(account, accounts),
+    addFromDefault: (account) => add(account, accounts.filter((a) => a.id !== DEFAULT_ID || a.email !== account.email.toLowerCase())),
     makeAdmin: (id) => save(accounts.map((a) => (a.id === id ? { ...a, admin: true } : a))),
     remove: (id) => save(accounts.filter((a) => a.id !== id)),
     sign: (id) => `${id}.${mac(id).toString('base64url')}`,

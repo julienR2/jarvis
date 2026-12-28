@@ -81,8 +81,11 @@ function ask(socketPath: string, cmd: 'up' | 'down' | 'setup-code', id: string):
   })
 }
 
+/** Where the launcher's stacks answer (accounts/compose.yml). */
+export const accountUrl = (id: string) => `http://acct-${id}:3005`
+
 /** A stack of containers per account, started on demand by the launcher on the host. */
-export function socketLauncher(socketPath: string, defaultBackend: string, backendOf = (id: string) => `http://acct-${id}:3005`): Launcher {
+export function socketLauncher(socketPath: string, defaultBackend: string, backendOf = accountUrl): Launcher {
   // The start in progress, or the last one that worked. Requests arriving
   // together share one.
   const up = new Map<string, { ready: Promise<unknown>; until: number }>()
