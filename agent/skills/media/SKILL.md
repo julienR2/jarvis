@@ -12,13 +12,16 @@ not something the chat model does by itself. Asking a chat model for an image ge
 you a description of one.
 
 Requires `OPENROUTER_API_KEY`, which is set whenever an OpenRouter key is configured
-in Settings → Connectors → Model provider. If it's empty, say so rather than
+in Settings → Customize → Models. If it's empty, say so rather than
 improvising — no other route exists.
+
+Keep `${OPENROUTER_BASE_URL:-…}` in the commands as written. Where it is set, the key
+is a placeholder that works at that address only, and only for the calls below.
 
 ## Images
 
 ```bash
-curl -s https://openrouter.ai/api/v1/images \
+curl -s "${OPENROUTER_BASE_URL:-https://openrouter.ai/api/v1}/images" \
   -H "Authorization: Bearer $OPENROUTER_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
@@ -35,7 +38,7 @@ The image comes back **base64 in `data[0].b64_json`**, with its type in
 ```bash
 DIR="/jarvis/agent/workspace/uploads/$JARVIS_CONVERSATION_ID"
 mkdir -p "$DIR"
-FILE="$DIR/$(uuidgen).png"
+FILE="$DIR/$(cat /proc/sys/kernel/random/uuid).png"
 python3 -c "import json,base64,sys; open(sys.argv[2],'wb').write(base64.b64decode(json.load(open(sys.argv[1]))['data'][0]['b64_json']))" /tmp/img.json "$FILE"
 ```
 
@@ -59,7 +62,7 @@ A generation runs a few cents — mention the cost if the user asks for many.
 Video is asynchronous: submit, then poll.
 
 ```bash
-curl -s https://openrouter.ai/api/v1/videos \
+curl -s "${OPENROUTER_BASE_URL:-https://openrouter.ai/api/v1}/videos" \
   -H "Authorization: Bearer $OPENROUTER_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"model":"google/veo-3.1","prompt":"a serene mountain lake at dawn"}'
@@ -71,11 +74,26 @@ outright by some models (Hailuo takes 768p or 480p) with a `400`. Omit them and 
 provider uses what it actually supports. Add one only when the user asks for it and
 you know that model accepts it.
 
-That returns `202` with `{ "id": "...", "status": "pending" }`. Poll
-`GET https://openrouter.ai/api/v1/videos/<id>` until `status` is `completed`
-(or `failed` / `cancelled` / `expired` — stop on those and report why). The finished
-video arrives as **URLs in `unsigned_urls`**, not base64, so download the first one
-into the uploads folder the same way and link it.
+That returns `202` with `{ "id": "...", "status": "pending" }`. Ask how it is going
+with that id, until `status` is `completed` (or `failed` / `cancelled` / `expired` —
+stop on those and report why):
+
+```bash
+curl -s "${OPENROUTER_BASE_URL:-https://openrouter.ai/api/v1}/videos/<id>" \
+  -H "Authorization: Bearer $OPENROUTER_API_KEY"
+```
+
+Then download it into the uploads folder, and link it like an image. Use the address
+below, not the one in `unsigned_urls`: it is the same file, and that one may not
+accept your key.
+
+```bash
+DIR="/jarvis/agent/workspace/uploads/$JARVIS_CONVERSATION_ID"
+mkdir -p "$DIR"
+FILE="$DIR/$(cat /proc/sys/kernel/random/uuid).mp4"
+curl -sS --fail "${OPENROUTER_BASE_URL:-https://openrouter.ai/api/v1}/videos/<id>/content?index=0" \
+  -H "Authorization: Bearer $OPENROUTER_API_KEY" -o "$FILE" && echo "$FILE"
+```
 
 Polling takes minutes, not seconds. Tell the user it's running rather than going
 silent, and don't poll faster than every 10 seconds.

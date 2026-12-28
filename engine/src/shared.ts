@@ -183,10 +183,16 @@ const GATEWAY_ROLE_MODELS: Record<string, string> = {
  * /v1/images, and wanting one while chatting to Claude is entirely normal. So
  * this is set whenever a key exists, not only on OpenRouter turns.
  *
- * Never with MODEL_GATEWAY_URL: the key is not here.
+ * With MODEL_GATEWAY_URL it is the placeholder, and OPENROUTER_BASE_URL is the
+ * gateway's route, which serves the media endpoints as well. Without, that is
+ * empty, and the media skill calls OpenRouter itself.
  */
 function agentCredentials(): Record<string, string> {
-  return { OPENROUTER_API_KEY: (!MODEL_GATEWAY_URL && accessKey('openrouter')) || '' }
+  const key = accessKey('openrouter') ?? ''
+  return {
+    OPENROUTER_API_KEY: key,
+    OPENROUTER_BASE_URL: key && MODEL_GATEWAY_URL ? `${MODEL_GATEWAY_URL}/openrouter/v1` : '',
+  }
 }
 
 /**

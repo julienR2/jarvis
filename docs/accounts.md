@@ -340,7 +340,12 @@ in Settings applies to the next request.
 - With both a Claude token and a Claude API key, the token is used: the subscription is
   already paid for (`backend/src/model-access.ts`).
 - The gateway passes on `/v1/messages`, `/v1/messages/count_tokens` and `/v1/models`.
-  Everything else is a 404. It goes out through `egress`, so public addresses only.
+  For OpenRouter also what the media skill calls: `POST /v1/images`, `POST /v1/videos`,
+  `GET /v1/videos/<id>` and its `/content`. Everything else is a 404. It
+  goes out through `egress`, so public addresses only.
+- The agent's own tools find the OpenRouter route in `OPENROUTER_BASE_URL`, with the
+  placeholder in `OPENROUTER_API_KEY`. The original install leaves the first empty and
+  puts the key in the second; the media skill then calls OpenRouter directly.
 - When a key is saved in Settings the backend tests it itself, with one small request.
 
 `MODEL_GATEWAY_URL`, set in `accounts/compose.yml` for the backend and the engine,
@@ -354,8 +359,6 @@ Limits:
   them. Nobody else's containers reach it.
 - A key connected before the account ran with a gateway was readable by its agent.
   Replace it if that matters.
-- `OPENROUTER_API_KEY` is not set for the agent, so the media skill (images, video)
-  does not work in an account.
 - The internal secret is still readable by the agent.
 - Claude Code makes a few calls of its own to `api.anthropic.com` (feature flags,
   telemetry), not through the gateway. They carry the placeholder and are refused.

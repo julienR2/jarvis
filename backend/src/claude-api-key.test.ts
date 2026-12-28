@@ -119,6 +119,21 @@ test('with a gateway the CLI gets a placeholder, and the route of its kind', () 
   assert.doesNotMatch(JSON.stringify(both), /made-up/)
 })
 
+test("the agent's own tools get the OpenRouter key, or with a gateway a placeholder and its route", () => {
+  const tools = (gateway?: string) => {
+    const env = cliEnv('opus', gateway)
+    return [env.OPENROUTER_API_KEY, env.OPENROUTER_BASE_URL]
+  }
+  const gateway = 'http://gateway:3129'
+  setModelAccess(SUBSCRIPTION, TOKEN)
+  assert.deepEqual(tools(), ['', ''])
+  assert.deepEqual(tools(gateway), ['', ''])
+  setModelAccess('openrouter', 'fake-router')
+  assert.deepEqual(tools(), ['fake-router', ''])
+  assert.deepEqual(tools(gateway), ['held-by-the-gateway', `${gateway}/openrouter/v1`])
+  assert.doesNotMatch(JSON.stringify(cliEnv('opus', gateway)), /fake-router/)
+})
+
 test('Settings: a key that works is saved, shown shortened, and can be removed', async () => {
   assert.equal((await save(` ${KEY} `)).statusCode, 200)
   assert.deepEqual(asked.map((r) => r.url), ['https://api.anthropic.com/v1/models?limit=1'])

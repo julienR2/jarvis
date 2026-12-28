@@ -19,7 +19,7 @@ test('a key is tested in the environment its turns run in, with one credential',
   ] as const) {
     writeFileSync(process.env.SECRETS_PATH!, JSON.stringify({ connected: [kind], modelAccess: { [kind]: { key: 'fake' } } }))
     // The agent's own tools get the OpenRouter key too; a test has no tools.
-    const { OPENROUTER_API_KEY, ...turn } = providerEnv(model)
+    const { OPENROUTER_API_KEY, OPENROUTER_BASE_URL, ...turn } = providerEnv(model)
     const onTrial = credentialEnv(kind, 'fake')
     assert.deepEqual(onTrial, turn)
     assert.deepEqual(CREDENTIALS.filter((name) => onTrial[name]), [variable])
