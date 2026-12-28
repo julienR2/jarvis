@@ -905,7 +905,7 @@ const CONNECTOR_SEED: Record<string, { name: string; description: string; icon: 
   copyparty: { name: 'Copyparty', description: 'Personal file drive — browse, upload, and manage files', icon: 'HardDrive', fields: [
     { key: 'COPYPARTY_BASE_URL', label: 'Base URL', type: 'text' },
     { key: 'COPYPARTY_PASSWORD', label: 'Password', type: 'password' },
-  ], proxy: { baseUrlField: 'COPYPARTY_BASE_URL', cookieField: { name: 'cppwd', valueField: 'COPYPARTY_PASSWORD' } } },
+  ], proxy: { baseUrlField: 'COPYPARTY_BASE_URL', authHeader: { name: 'PW', valueField: 'COPYPARTY_PASSWORD' } } },
   imagerouter: { name: 'ImageRouter', description: 'Generate AI images (Flux, SDXL, DALL·E, Ideogram…)', icon: 'Image', fields: [
     { key: 'IMAGEROUTER_API_KEY', label: 'API key', type: 'password' },
   ] },
