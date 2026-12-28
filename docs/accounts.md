@@ -117,7 +117,6 @@ accounts-router`: there are only accounts, and nothing is sent to the original b
 - `ROUTER_DEFAULT_EMAILS` and `ROUTER_DEFAULT_APPS_LABEL` no longer apply: the emails that
   logged in to the original install can sign up, and its apps hostname is a 404.
 - `ROUTER_MAX_ACCOUNTS` counts everyone, the admin included.
-- The launcher's APK is not served: only the original install has one.
 
 The original data is not moved, nor its containers stopped: `docker compose up -d` still
 starts them. Its backend has to start once after each change of dependencies, which it
@@ -457,4 +456,4 @@ connector, which host, never the value.
 - Around connectors: a card in the chat to type a secret into, keeping one from
   routines, a person's approval before what cannot be undone (a payment, a push), and
   logging in to a website without giving the agent the password.
-- One time zone for all accounts, and no launcher APK served from an account.
+- One time zone for all accounts.

@@ -228,18 +228,15 @@ export default function Sidebar({
 /**
  * The chats by topic — sections in their own order, then the default group
  * last; inside each, most recent activity first (the store's list order) —
- * each with its threads under it and its unread marks. The sidebar's list,
- * and the list page of the launcher's sheet (ChatView, `?view=sheet`).
+ * each with its threads under it and its unread marks.
  * `onNav` gets the address of what was tapped: `/c/<id>`,
- * `/c/<chat>?thread=<id>`, or `/t/<topic>` — without `topicPages`, a topic's
- * name folds it instead.
+ * `/c/<chat>?thread=<id>`, or `/t/<topic>`.
  */
-export function ChatList({ onNav, onArchive, onRename, onMove, topicPages = true }: {
+function ChatList({ onNav, onArchive, onRename, onMove }: {
   onNav: (path: string) => void
   onArchive: (id: string) => void
   onRename: (id: string, title: string) => void
   onMove: (id: string, sectionId: string | null) => void
-  topicPages?: boolean
 }) {
   const conversations = useChatStore(
     useShallow((s) => s.order.map((id) => s.conversations[id])),
@@ -309,7 +306,6 @@ export function ChatList({ onNav, onArchive, onRename, onMove, topicPages = true
           childrenOf={children}
           threadsOpen={threadsOpen}
           onToggleThreads={toggleThreads}
-          topicPages={topicPages}
         />
       ))}
     </>
@@ -337,7 +333,6 @@ function SectionGroup({
   childrenOf,
   threadsOpen,
   onToggleThreads,
-  topicPages,
 }: {
   section: Section | null
   convs: Conversation[]
@@ -356,8 +351,6 @@ function SectionGroup({
   childrenOf: Map<string, ChatThreads>
   threadsOpen: string[]
   onToggleThreads: (id: string) => void
-  /** A topic's name opens its page; false: it folds the list, like the chevron. */
-  topicPages: boolean
 }) {
   const renameSection = useChatStore((s) => s.renameSection)
   const deleteSection = useChatStore((s) => s.deleteSection)
@@ -410,8 +403,8 @@ function SectionGroup({
           <ChevronRight size={11} className={`transition-transform ${collapsed ? '' : 'rotate-90'}`} />
         </button>
         <button
-          onClick={section && topicPages ? () => onNav(`/t/${section.id}`) : onToggle}
-          title={section && topicPages ? 'Open the category' : undefined}
+          onClick={section ? () => onNav(`/t/${section.id}`) : onToggle}
+          title={section ? 'Open the category' : undefined}
           className={`flex-1 self-stretch flex items-center pl-1.5 pr-3 min-w-0 text-[11px] font-semibold uppercase tracking-wider transition-colors ${section && activePath === `/t/${section.id}` ? 'text-text-primary' : 'text-text-muted hover:text-text-secondary'}`}
         >
           <span className='truncate'>{section ? section.name : 'Chats'}</span>

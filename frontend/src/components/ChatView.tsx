@@ -5,7 +5,7 @@ import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import ReactMarkdown from 'react-markdown'
 import rehypeRaw from 'rehype-raw'
 import remarkGfm from 'remark-gfm'
-import { Loader2, ArrowDown, EyeOff, FileText, Hash, Clock, Link2, Archive, MessageSquare, Minimize2, PanelRight, PanelRightClose, Maximize2, LayoutGrid, List } from 'lucide-react'
+import { Loader2, ArrowDown, EyeOff, FileText, Hash, Clock, Link2, Archive, MessageSquare, Minimize2, PanelRight, PanelRightClose, Maximize2, LayoutGrid } from 'lucide-react'
 import {
   api,
   pendingQuestionOf,
@@ -31,9 +31,6 @@ import { useChatTabs, useTabsStore } from '../stores/tabsStore'
 import { PanelOpenerContext, usePanelOpener } from '../lib/panelOpener'
 import ResizeHandle from './ResizeHandle'
 import { useIsDesktop } from '../hooks/useIsDesktop'
-import { useLauncherSheet } from '../hooks/useLauncherSheet'
-import { useSheetPager, type PageStep } from '../hooks/useSheetPager'
-import { ChatList } from './Sidebar'
 import { SidebarToggle } from './ContentLayout'
 import RunsPill from './RunsPill'
 import RunBlock from './RunBlock'
@@ -318,17 +315,6 @@ export default function ChatView({
   // with the previous chat's panes would mount this one's composer hidden.
   if (pane.id !== conversationId) setPane({ id: conversationId, view: openingView() })
   const paneView = pane.id === conversationId ? pane.view : openingView()
-  // `?view=sheet`: the launcher's sheet — the chat page in a native frame
-  // (hooks/useLauncherSheet). Read by the threads inside it too, so not gated
-  // on `embedded`. It stays in the address; `&tab=app|chat` opens it on that
-  // pane, this visit only, and is dropped from the address once taken.
-  const sheetView = useLauncherSheet()
-  const paneParam = sheetView && !embedded ? searchParams.get('tab') : null
-  useEffect(() => {
-    if (paneParam !== 'app' && paneParam !== 'chat') return
-    setPane({ id: conversationId, view: paneParam })
-    setSearchParams((p) => { p.delete('tab'); return p }, { replace: true })
-  }, [paneParam, conversationId])
 
   // Two areas: the main one — the chat's own tab, then whatever was moved
   // there — and the side panel — the app and a dossier's memory, then
@@ -1269,89 +1255,16 @@ export default function ChatView({
       ) : <>{tabActions(sideActive)}{titleActions}{showChatButton}</>}
     />
   ) : null
-  // The sheet tells the launcher what it shows, read when it needs it: where
-  // its bar sends (the thread whose tab is shown, else the chat) and its strip
-  // line (the chat, the thread, the last reply, a dot when unread).
-  const sheetShown = chatShown ? mainActive : sideActive
-  const sheetThread = sheetShown.startsWith('thread:') && sheetShown !== 'thread:new' ? sheetShown.slice('thread:'.length) : null
-  const sheetTarget = sheetThread ?? conversationId
-  const sheetLast = useChatStore((s) => {
-    if (!sheetView || embedded || !sheetTarget) return ''
-    const list = s.messages[sheetTarget] ?? []
-    for (let i = list.length - 1; i >= 0; i--) {
-      if (list[i].role === 'assistant' && !list[i].type && list[i].content.trim()) return list[i].content
-    }
-    return ''
-  })
-  const sheetUnread = (conv?.unread_count ?? 0) > 0 || threadNews.length > 0
-  useEffect(() => {
-    if (!sheetView || embedded || !conversationId) return
-    const w = window as { jarvisSheet?: unknown }
-    w.jarvisSheet = {
-      chat: conversationId,
-      title: conv?.title ?? '',
-      tab: sheetShown,
-      thread: sheetThread,
-      threadTitle: sheetThread ? threadTabs.find((t) => t.key === sheetShown)?.title ?? '' : null,
-      newThread: sheetShown === 'thread:new',
-      target: sheetTarget,
-      last: sheetLast.replace(/\s+/g, ' ').slice(0, 200),
-      unread: sheetUnread,
-    }
-    return () => { delete w.jarvisSheet }
-  })
-  // The sheet's pages (docs/launcher.md, *The sheet*): its tabs, in the
-  // strip's order, swiped through sideways; before the first, the list of
-  // chats by topic, which replaces the sidebar there. Shown for this chat
-  // only: going to another one (from the list) leaves it.
-  const pager = sheetView && !embedded && !!conversationId
-  const [listFor, setListFor] = useState<string | null>(null)
-  const listShown = pager && listFor === conversationId
-  const pages = ['list', 'chat', ...mainKeys, ...sideKeys]
-  const page = listShown ? 'list' : sheetShown
-  const turn = (step: PageStep) => {
-    const next = pages[pages.indexOf(page) + step]
-    if (!next) return
-    if (next === 'list') return setListFor(conversationId ?? null)
-    setListFor(null)
-    pickTab(next)
-  }
-  const pagerRef = useSheetPager(pager, (step) => !!pages[pages.indexOf(page) + step], turn)
-  // News elsewhere: a dot on the list's button, as on the sidebar's.
-  const newsElsewhere = useChatStore((s) => pager && s.order.some((id) => id !== conversationId && (s.conversations[id]?.unread_count ?? 0) > 0))
-  // Picked in the list: shown here, in the sheet — the launcher reads it
-  // from jarvisSheet, as any tab change, and aims its bar at it.
-  const openFromList = (path: string) => {
-    setListFor(null)
-    const to = new URL(path, window.location.origin)
-    if (to.pathname === `/c/${conversationId}` && !to.searchParams.get('thread')) return pickTab('chat')
-    to.searchParams.set('view', 'sheet')
-    navigate(to.pathname + to.search)
-  }
-  const listButton = (
-    <button
-      type='button'
-      onClick={() => setListFor(listShown ? null : conversationId ?? null)}
-      aria-label='All chats'
-      aria-pressed={listShown}
-      title='All chats'
-      data-testid='sheet-list-button'
-      className={`relative shrink-0 p-1.5 rounded-lg transition-colors ${listShown ? 'bg-selected text-text-primary' : 'text-text-muted hover:text-text-primary'}`}
-    >
-      <List size={18} />
-      {newsElsewhere && <span className='absolute top-1 right-1 w-2 h-2 rounded-full bg-accent' />}
-    </button>
-  )
   const phoneStrip = !embedded && !isDesktop && conversationId ? (
     <TabStrip
       label='Chat tabs'
       testId='phone-strip'
-      leading={sheetView ? listButton : <SidebarToggle />}
+      leading={<SidebarToggle />}
       items={[...items(['chat', ...mainKeys]), ...(sideKeys.length ? ['divider' as const] : []), ...items(sideKeys)] as StripEntry[]}
-      active={listShown ? '' : chatShown ? mainActive : sideActive}
-      onSelect={(key) => { setListFor(null); pickTab(key) }}
-      onNew={ownThreads ? () => { setListFor(null); startEmptyThread('side') } : undefined}
-      actions={listShown ? null : <>{tabActions(chatShown ? mainActive : sideActive)}{titleActions}</>}
+      active={chatShown ? mainActive : sideActive}
+      onSelect={(key) => pickTab(key)}
+      onNew={ownThreads ? () => startEmptyThread('side') : undefined}
+      actions={<>{tabActions(chatShown ? mainActive : sideActive)}{titleActions}</>}
     />
   ) : null
   const archivedNode = archivedShown ? <ArchivedThreads threads={archivedThreads} onOpen={openThread} onRestore={(id) => archiveThread(id, false)} /> : null
@@ -1406,27 +1319,11 @@ export default function ChatView({
     )}
     <div className='flex flex-col h-full'>
       {/* A phone: one strip above whichever area is shown, so switching tabs
-          never moves the page under the finger. In the launcher's sheet it is
-          the card's top edge, which drags the card (ui/PanelFrame). */}
-      {pager ? <div data-sheet-edge=''>{phoneStrip}</div> : phoneStrip}
-
-      {/* The sheet's pages move under the finger; elsewhere this box is not there. */}
-      <div ref={pagerRef} className={pager ? 'relative flex flex-1 min-h-0 flex-col' : 'contents'}>
-      {listShown && (
-        // It scrolls at half too, like an app (ui/PanelFrame).
-        <div data-sheet-own='' data-testid='sheet-chat-list' className='flex-1 min-h-0 overflow-y-auto px-2 pt-1 pb-4 flex flex-col'>
-          <ChatList
-            topicPages={false}
-            onNav={openFromList}
-            onArchive={(id) => useChatStore.getState().setArchived(id, true)}
-            onRename={(id, title) => useChatStore.getState().patchConversation(id, { title })}
-            onMove={(id, sectionId) => useChatStore.getState().patchConversation(id, { section_id: sectionId })}
-          />
-        </div>
-      )}
+          never moves the page under the finger. */}
+      {phoneStrip}
 
       {/* Areas */}
-      <div ref={splitRef} className={`relative flex-1 min-h-0 ${listShown ? 'hidden' : 'flex'}`}>
+      <div ref={splitRef} className='relative flex flex-1 min-h-0'>
         {/* The main area — takes whatever the side panel leaves on desktop */}
         <div
           className={`flex flex-col h-full min-w-0 ${
@@ -1596,8 +1493,8 @@ export default function ChatView({
             </div>
           )}
 
-          {/* Input — none in the launcher's sheet: its native bar is the composer */}
-          {!sheetView && <ChatInput
+          {/* Input */}
+          <ChatInput
             // One per chat: what is recording or half-picked in one never
             // carries into the next. The draft itself lives in lib/drafts.
             key={conversationId}
@@ -1630,7 +1527,7 @@ export default function ChatView({
                 }
               : undefined}
             routineKind={routineAsked}
-          />}
+          />
             </>}
           />
         </div>
@@ -1706,7 +1603,6 @@ export default function ChatView({
           </div>
         )}
 
-      </div>
       </div>
     </div>
     </PanelOpenerContext.Provider>

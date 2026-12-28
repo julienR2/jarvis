@@ -388,18 +388,14 @@ export function createRouter(cfg: Config): http.Server {
   }
 
   /**
-   * What the login page, the installed web app and the phone's launcher ask
-   * before anyone is signed in, when there is no default to answer it. The rest
-   * is a 401.
+   * What the login page and the installed web app ask before anyone is signed
+   * in, when there is no default to answer it. The rest is a 401.
    */
   async function visitor(req: http.IncomingMessage, res: http.ServerResponse, path: string): Promise<void> {
     switch (`${req.method} ${path}`) {
       case 'GET /api/auth/setup-status': return send(res, 200, { needsSetup: firstRun(), hasToken: false })
       case 'POST /api/auth/setup': return setup(req, res)
       case 'GET /api/manifest.webmanifest': return send(res, 200, MANIFEST, { 'content-type': 'application/manifest+json', 'cache-control': 'no-cache' })
-      // No account serves one. Not a 401: the phone would take itself for signed out.
-      case 'GET /api/launcher/version.json':
-      case 'GET /api/launcher/jarvis-launcher.apk': return send(res, 404, { error: 'No launcher has been built on this instance' })
       default: return send(res, 401, { error: 'Unauthorized' })
     }
   }

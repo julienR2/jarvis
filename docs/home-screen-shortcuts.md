@@ -1,6 +1,7 @@
 # Home-screen shortcuts — what was tried, and what to do instead
 
-Superseded by [launcher.md](launcher.md) (December 2026): the wrapper became a launcher.
+The wrapper below was built, as a whole Android home screen, and removed in
+December 2026: it is on the branch `archive/android-launcher`.
 
 Status: **parked**, December 2026. Pick up again after the sandbox work
 (`docs/multi-tenant-sandboxes.md`).

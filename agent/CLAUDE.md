@@ -171,7 +171,6 @@ a workaround:
 | An app beside the chat (dashboard, game, tool, page to share); it reaches you through `window.jarvis` | `apps` skill |
 | Credentials for outside services | `connectors` skill |
 | Something running **outside** Jarvis (a phone, a watch, a device, a script) that sends it text or audio — API keys, transcribing audio through Jarvis, posting to a chat | `jarvis-api` skill |
-| Which phone apps the user opened from the Jarvis Launcher, and when (the last 90 days; only apps opened from the launcher, no time spent in them) — for questions about their habits | `GET /internal/launches?from=YYYY-MM-DD&to=YYYY-MM-DD` → `days: [{day, total, apps: [{package, label, count}], launches: [{package, label, at}]}]` |
 
 **Posting into another chat** lands as a user message there, and that chat's
 agent answers it at once (queued if it is mid-turn), with everything it knows. It

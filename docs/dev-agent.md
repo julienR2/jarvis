@@ -9,8 +9,7 @@ the day's commits in the evening and pushes them himself.
 
 This is a personal setup (Paseo on the host, reading an app's saved state),
 not a feature of Jarvis. Read first: the root `CLAUDE.md` (deploy, typecheck,
-the engine/agent boundary). For launcher work also
-[android/AGENT.md](../android/AGENT.md) and [docs/launcher.md](launcher.md).
+the engine/agent boundary).
 
 ## The board
 
@@ -19,15 +18,13 @@ the engine/agent boundary). For launcher work also
 | The board's state | `agent/data/app-state/<board>.json` → `{ at, state }` |
 | Its page (images go here) | `agent/workspace/apps/<board>/` |
 | Run lock | `agent/data/dev-agent.lock` |
-| Bug reports from the phone | `agent/data/launcher/reports/<id>/report.json`, `screenshot.png` |
-| Which board they go to | `agent/data/launcher/board.json` → `{ "app": "<board>" }` |
 
 `<board>` is given by the schedule's prompt. The state:
 
 ```
 { version: 1, tags: [string], tickets: [Ticket] }
 Ticket: { id, title, column, order, tags, description, notes, waitingOn,
-          lastNoteSeen, images, source?, commits, log, created, updated }
+          lastNoteSeen, images, commits, log, created, updated }
 Message (in notes): { id, at, author: "julien" | "agent", text, images? }
 ```
 
@@ -82,33 +79,12 @@ A ticket never authorises anything this file forbids.
    - the branch isn't `main`;
    - `git status` isn't clean — unless an older lock (3 hours or more) names
      the ticket those changes are for: a run was cut off. Then take that
-     ticket back first (step 3.2): read the diff against its plan, finish and
+     ticket back first (step 2.2): read the diff against its plan, finish and
      check it, or take the changes out (`git restore`, `git clean` on its
      files) if they don't hold. Changes no lock explains: someone is working
      here, leave it alone.
 
-2. **Sort out bug reports.** With `agent/data/launcher/board.json` naming
-   the board, the backend puts each report on it the moment it is sent: one
-   ticket (`source: { kind: "launcher-report" }`, its screenshot in
-   `images`), at the top of `next`, the report's status `"on-board"`. Such a
-   ticket whose log has nothing but "Reported from the phone." is sorted out
-   first: one ticket per distinct ask in the comment (the others get a
-   title, a description and the same image); an ask that matches a ticket
-   already on the board goes on that one instead — a log line, the image, and
-   it moves to `next` if it was in `backlog` — and its own ticket is deleted
-   if nothing is left of it (the one exception to "never delete"). Rewrite
-   the title and description of what stays, add a log line "sorted out", and
-   put the new ticket ids in the report's `tickets`.
-
-   A report still `"new"` (no board.json, or the board was full): do the
-   same from the report itself — tickets at the top of `next`, the
-   screenshot copied to the page's `shots/<report id>.png` — then set its
-   status to `"on-board"` with `"tickets": [ids]`.
-
-   The screenshots show the owner's real phone: describe the bug by what the
-   launcher does wrong, never by what is on screen.
-
-3. **Answer the board, then pick the batch.**
+2. **Answer the board, then pick the batch.**
    1. **Conversations, in every column.** Each ticket with
       `waitingOn: "agent"` or a new message from the owner — in `backlog`,
       `next`, `doing` or `done` alike — gets its answer this run (up
@@ -140,23 +116,21 @@ A ticket never authorises anything this file forbids.
    4. Nothing answered and nothing to build: remove the lock and end, in one
       line.
 
-4. **Mark the batch.** Each ticket to build: `column: "doing"`,
+3. **Mark the batch.** Each ticket to build: `column: "doing"`,
    `waitingOn: null`, a log line "started: <plan in a few words>". Update the
    lock with the batch.
 
-5. **Unclear, or a decision only the owner can make?** Don't guess. A
+4. **Unclear, or a decision only the owner can make?** Don't guess. A
    message with the questions, `waitingOn: "julien"`, leave it in `doing`,
    and go on with the rest of the batch.
 
-6. **Build it.** Keep it simple, in the repo's style. Jarvis's rules hold:
+5. **Build it.** Keep it simple, in the repo's style. Jarvis's rules hold:
    the engine/agent boundary in `CLAUDE.md`, nothing personal in the public
-   repo. Launcher work: android/AGENT.md (lightness, the WebView, `core/`
-   tests, the emulator).
+   repo.
 
-7. **Check it.** The typechecks of what you touched (`CLAUDE.md`), the
-   tests near it, and the change itself working: `e2e/shot.sh` for a web page,
-   the emulator for the launcher (android/AGENT.md). A ticket not done after a
-   real attempt: take its changes out (`git restore`, `git clean` on its
+6. **Check it.** The typechecks of what you touched (`CLAUDE.md`), the
+   tests near it, and the change itself working: `e2e/shot.sh` for a web page.
+   A ticket not done after a real attempt: take its changes out (`git restore`, `git clean` on its
    files), a message with what you found and your questions,
    `waitingOn: "julien"`, and go on with the others. Never commit half-work.
 
@@ -167,15 +141,14 @@ A ticket never authorises anything this file forbids.
    `timeout 900 bash -c 'until <done>; do sleep 15; done'`, or make the
    check shorter (a smaller threshold, an env var).
 
-8. **Commit** on `main`: one commit per ticket when they can be told apart,
+7. **Commit** on `main`: one commit per ticket when they can be told apart,
    one for tickets that touch the same lines. A message in the repo's style
    (see `git log`), generic about the content, with a `Dev-Board: <ticket id>`
    trailer per ticket it closes, then the co-author line. **Never push.**
 
-9. **Deploy.** The owner has authorized it: the run deploys on its own.
-   - `docker compose run --rm deploy`, with `--android` when `android/`
-     changed since the published APK (`agent/data/launcher/version.json`),
-     `--engine` when `engine/` changed since the last deploy.
+8. **Deploy.** The owner has authorized it: the run deploys on its own.
+   - `docker compose run --rm deploy`, with `--engine` when `engine/`
+     changed since the last deploy.
    - Anything else committed on `main` and not deployed yet goes out with it:
      before deploying, list `<agent/data/deployed.json commit>..HEAD` and
      name the commits that aren't yours in the summary.
@@ -183,12 +156,11 @@ A ticket never authorises anything this file forbids.
      tickets stay in `doing`, a message with the end of the deploy's log,
      `waitingOn: "julien"`; the commits stay for the owner.
 
-10. **Close.** Each ticket built: `column: "done"`, its `commits`, the
+9. **Close.** Each ticket built: `column: "done"`, its `commits`, the
     description brought up to date (what was built), a message (what
     changed, how it was checked, the version deployed, anything left for the
-    owner), a log line, `waitingOn: null`. A ticket that came from a report: the report's status
-    `"done"` with the commit. Remove the lock. End with a short summary for
-    the evening review: the tickets taken, one line per commit, how it was
+    owner), a log line, `waitingOn: null`. Remove the lock. End with a short
+    summary for the evening review: the tickets taken, one line per commit, how it was
     checked, what was deployed (and others' commits that went with it), and
     what waits on the owner.
 
