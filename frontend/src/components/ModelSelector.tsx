@@ -74,6 +74,7 @@ let snapshot: Catalogue = {
   anthropic: MODELS,
   gateway: [],
   allowCustom: false,
+  connected: true,
 }
 const listeners = new Set<() => void>()
 
@@ -93,6 +94,8 @@ export interface Catalogue {
   /** The gateway's catalogue — empty when no gateway is configured. */
   gateway: ModelOption[]
   allowCustom: boolean
+  /** False when no model access is connected. True until the server has said. */
+  connected: boolean
 }
 
 function subscribe(fn: () => void): () => void {
@@ -136,6 +139,7 @@ export async function loadModelCatalogue(
     anthropic?: ModelOption[]
     gateway?: ModelOption[]
     allowCustom?: boolean
+    connected: boolean
   }>,
 ): Promise<void> {
   try {
@@ -151,6 +155,7 @@ export async function loadModelCatalogue(
       anthropic: liveAnthropic,
       gateway: liveGateway,
       allowCustom: liveAllowCustom,
+      connected: cat.connected,
     }
     listeners.forEach((fn) => fn())
   } catch {

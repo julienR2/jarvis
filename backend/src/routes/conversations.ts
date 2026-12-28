@@ -25,6 +25,8 @@ import {
 } from '../questions.js'
 import { generateTitle, mediaTitle, UNTITLED } from '../titles.js'
 import { resolveModel } from '../models.js'
+import { accessFor } from '../model-access.js'
+import { connectedKinds } from '../secrets.js'
 import { forkEngineSession, warmSession } from '../engine.js'
 import { modelKind } from '../catalogue.js'
 import { generateMedia } from '../media.js'
@@ -514,7 +516,24 @@ export function processMessage(
 
   return userMsgId
 
+  /** The turn never began: say why in the chat, and close the run it was for. */
+  function notStarted(reason: string) {
+    emitConversationError(conversationId, reason)
+    emitConversationEvent(conversationId, { type: 'thinking', thinking: false })
+    if (options?.runId) finishRun(options.runId, 'error', { error: reason })
+  }
+
   function dispatchToAgent() {
+  // Left to the CLI, this fails as "Not logged in · Please run /login".
+  const connected = connectedKinds()
+  if (!accessFor(model, connected)) {
+    return notStarted(
+      connected.length
+        ? `Nothing connected can run ${model}. Pick another model, or connect one in Settings → Capabilities → Models.`
+        : 'No model is connected yet. Connect one in Settings → Capabilities → Models, then send this again.',
+    )
+  }
+
   // Feed the message into the conversation's persistent session. If a turn is
   // already running the CLI steers/queues it — never refused. The engine owns
   // the process lifecycle; we just stream its events back into an event
@@ -565,11 +584,7 @@ export function processMessage(
     })
     .catch((err) => {
       console.error('[msg] sendMessage failed:', err)
-      emitConversationError(
-        conversationId,
-        `Failed to start Claude: ${err?.message ?? err}`,
-      )
-      emitConversationEvent(conversationId, { type: 'thinking', thinking: false })
+      notStarted(`Failed to start Claude: ${err?.message ?? err}`)
     })
   }
 }

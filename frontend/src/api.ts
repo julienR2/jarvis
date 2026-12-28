@@ -661,6 +661,8 @@ export interface ModelCatalogue {
   default: string
   /** Gateways serve more than they list; let the user type an id. */
   allowCustom?: boolean
+  /** False when no model access is connected: nothing can answer. */
+  connected: boolean
   error?: string
 }
 

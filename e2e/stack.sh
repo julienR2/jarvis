@@ -91,6 +91,10 @@ stack_up() {
   setsid env PORT="$ENGINE_PORT" node "$E2E_DIR/stub-engine.mjs" > "$RUN/engine.log" 2>&1 &
   PIDS+=($!)
 
+  # A model access that opens nothing, so its chats are those of an install that
+  # is set up. The spare backend has none, as a new account.
+  echo '{"modelAccess":{"claude-subscription":{"key":"made-up-e2e-token"}}}' > "$RUN/secrets.json"
+
   # The fixtures seed under the first user, so the backend must create one at
   # boot. The engine container has no ADMIN_* of its own; these never leave $RUN.
   echo "· throwaway backend on :$API_PORT (state in $RUN)" >&2
