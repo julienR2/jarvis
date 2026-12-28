@@ -189,10 +189,30 @@ function agentCredentials(): Record<string, string> {
   return { OPENROUTER_API_KEY: (!MODEL_GATEWAY_URL && accessKey('openrouter')) || '' }
 }
 
-// The credential env for a claude spawn, given the model being run. Callers
-// spread this over the child env; keys set to '' are cleared rather than
-// inherited, so a stale value in the engine's own environment can't leak into
-// a request.
+/**
+ * The credential env of the CLI for one access and its key. Callers spread this
+ * over the child env; keys set to '' are cleared rather than inherited, so a
+ * stale value in the engine's own environment can't leak into a request.
+ *
+ * One credential, never two: the CLI sends every one it is given, the token as
+ * `Authorization: Bearer` and the API key as `x-api-key`. OpenRouter's is a
+ * token, and its guide asks for ANTHROPIC_API_KEY to be empty.
+ */
+export function credentialEnv(kind: AccessKind, key: string): Record<string, string> {
+  const openRouter = kind === 'openrouter'
+  const direct = openRouter ? OPENROUTER_URL : ''
+  return {
+    ANTHROPIC_BASE_URL: MODEL_GATEWAY_URL ? `${MODEL_GATEWAY_URL}/${kind}` : direct,
+    ANTHROPIC_AUTH_TOKEN: openRouter ? key : '',
+    ANTHROPIC_API_KEY: kind === 'claude-api-key' ? key : '',
+    CLAUDE_CODE_OAUTH_TOKEN: kind === 'claude-subscription' ? key : '',
+    // Cleared for Claude, where those ids mean nothing, so a gateway's role
+    // pins can't follow a conversation back.
+    ...Object.fromEntries(Object.entries(GATEWAY_ROLE_MODELS).map(([k, v]) => [k, openRouter ? v : ''])),
+  }
+}
+
+// The credential env for a claude spawn, given the model being run.
 //
 // Several accesses may be connected. The model decides (model-access.ts), so a
 // conversation on GPT and one on Claude can run side by side on the same
@@ -200,36 +220,10 @@ function agentCredentials(): Record<string, string> {
 // sent to a third-party host.
 export function providerEnv(model?: string | null): Record<string, string> {
   const access = accessOf(model)
-  const openRouterKey = accessKey('openrouter')
-  if (openRouterKey && access === 'openrouter') {
-    return {
-      ANTHROPIC_BASE_URL: MODEL_GATEWAY_URL ? `${MODEL_GATEWAY_URL}/openrouter` : OPENROUTER_URL,
-      ANTHROPIC_AUTH_TOKEN: openRouterKey,
-      // Blanked, not set to the key. OpenRouter's guide is explicit: the token
-      // goes in ANTHROPIC_AUTH_TOKEN and ANTHROPIC_API_KEY must be empty, or
-      // the two conflict.
-      ANTHROPIC_API_KEY: '',
-      CLAUDE_CODE_OAUTH_TOKEN: '',
-      ...GATEWAY_ROLE_MODELS,
-      ...agentCredentials(),
-    }
-  }
-  // Claude, and any model nothing connected can serve: the turn fails with
-  // Anthropic's own error. One credential, never both: the CLI sends the token
-  // as `Authorization: Bearer` and the API key as `x-api-key`, and given the two
-  // it would pick for itself which one pays.
-  const claude = access === 'claude-api-key' ? access : 'claude-subscription'
-  const key = accessKey(claude) ?? ''
-  return {
-    CLAUDE_CODE_OAUTH_TOKEN: claude === 'claude-subscription' ? key : '',
-    ANTHROPIC_API_KEY: claude === 'claude-api-key' ? key : '',
-    ANTHROPIC_BASE_URL: MODEL_GATEWAY_URL ? `${MODEL_GATEWAY_URL}/${claude}` : '',
-    ANTHROPIC_AUTH_TOKEN: '',
-    // Cleared so a gateway's role pins can't follow a conversation back to the
-    // Anthropic route, where those ids mean nothing.
-    ...Object.fromEntries(Object.keys(GATEWAY_ROLE_MODELS).map((k) => [k, ''])),
-    ...agentCredentials(),
-  }
+  // A model nothing connected can serve: Claude with no credential, and the
+  // turn fails with Anthropic's own error.
+  const kind = accessKey(access) ? access : 'claude-subscription'
+  return { ...credentialEnv(kind, accessKey(kind) ?? ''), ...agentCredentials() }
 }
 
 // Constant-time comparison for the Bearer secret check.

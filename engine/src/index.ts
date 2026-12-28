@@ -1,6 +1,6 @@
 import Fastify from 'fastify'
 import { forkSession, query } from '@anthropic-ai/claude-agent-sdk'
-import { WORKSPACE_DIR, internalSecret, secureEquals } from './shared.js'
+import { WORKSPACE_DIR, credentialEnv, internalSecret, secureEquals } from './shared.js'
 import {
   ensureSession,
   warmSession,
@@ -14,7 +14,7 @@ import {
   type SessionEvent,
 } from './sessions.js'
 import { listCommands } from './commands.js'
-import { OPENROUTER_URL, type AccessKind } from './model-access.js'
+import type { AccessKind } from './model-access.js'
 
 const PORT = parseInt(process.env.PORT || '3010')
 
@@ -207,7 +207,8 @@ app.get<{ Params: { conversationId: string } }>(
 // POST /verify-connection — does this credential actually work?
 //
 // The only trustworthy check is the real thing: run the CLI through the SDK,
-// as a turn does, with the candidate credentials, and see whether it answers.
+// as a turn does, with the candidate credentials set as a turn sets them, and
+// see whether it answers.
 // A format check would happily accept the expired/mistyped token that leaves
 // an instance failing every turn with no way back (the CLI only reports it at
 // spawn time, which the chat surfaces as an opaque exit code). The backend tests
@@ -216,20 +217,6 @@ app.post<{
   Body: { kind: Exclude<AccessKind, 'claude-api-key'>; key: string }
 }>('/verify-connection', async (req) => {
   const { kind, key } = req.body
-
-  const credentials: Record<string, string> = kind === 'openrouter'
-    ? {
-        ANTHROPIC_BASE_URL: OPENROUTER_URL,
-        ANTHROPIC_AUTH_TOKEN: key,
-        ANTHROPIC_API_KEY: key,
-        CLAUDE_CODE_OAUTH_TOKEN: '',
-      }
-    : {
-        CLAUDE_CODE_OAUTH_TOKEN: key,
-        ANTHROPIC_BASE_URL: '',
-        ANTHROPIC_AUTH_TOKEN: '',
-        ANTHROPIC_API_KEY: '',
-      }
 
   const { JWT_SECRET, ADMIN_PASSWORD, ADMIN_EMAIL, ...inherited } = process.env
   void JWT_SECRET; void ADMIN_PASSWORD; void ADMIN_EMAIL
@@ -246,7 +233,7 @@ app.post<{
     prompt: 'Reply with the single word: ok',
     options: {
       cwd: WORKSPACE_DIR,
-      env: { ...inherited, ...credentials },
+      env: { ...inherited, ...credentialEnv(kind, key) },
       tools: [],
       maxTurns: 1,
       persistSession: false,
