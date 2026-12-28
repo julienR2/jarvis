@@ -1,8 +1,9 @@
 import { useState, useRef, useSyncExternalStore } from 'react'
-import { ChevronDown, Check, Brain } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { AlertTriangle, ChevronDown, Check, Brain } from 'lucide-react'
 import GatewayModelPicker from './GatewayModelPicker'
 import Popover from './Popover'
-import { kindsFor } from '../lib/modelAccess'
+import { accessFor, kindsFor, type AccessKind } from '../lib/modelAccess'
 import type { Effort } from '../api'
 
 export interface ModelOption {
@@ -74,7 +75,7 @@ let snapshot: Catalogue = {
   anthropic: MODELS,
   gateway: [],
   allowCustom: false,
-  connected: true,
+  connected: null,
 }
 const listeners = new Set<() => void>()
 
@@ -94,8 +95,8 @@ export interface Catalogue {
   /** The gateway's catalogue — empty when no gateway is configured. */
   gateway: ModelOption[]
   allowCustom: boolean
-  /** False when no model access is connected. True until the server has said. */
-  connected: boolean
+  /** The model accesses there are. Null until the server has said. */
+  connected: AccessKind[] | null
 }
 
 function subscribe(fn: () => void): () => void {
@@ -139,7 +140,7 @@ export async function loadModelCatalogue(
     anthropic?: ModelOption[]
     gateway?: ModelOption[]
     allowCustom?: boolean
-    connected: boolean
+    connected: AccessKind[]
   }>,
 ): Promise<void> {
   try {
@@ -238,9 +239,11 @@ export function modelSupportsEffort(id: string): boolean {
 export function modelName(id: string): string {
   const known = getModels().find(m => m.id === id)
   if (known) return known.name
+  // OpenRouter's, no longer listed: its own name, without the vendor.
+  if (isGatewayModel(id)) return id.slice(id.indexOf('/') + 1)
   const raw = id.replace(/^claude-/, '').replace(/-\d{8}.*$/, '')
   const [family, ...vParts] = raw.split('-')
-  return `${family.charAt(0).toUpperCase()}${family.slice(1)} ${vParts.join('.')}`
+  return `${family.charAt(0).toUpperCase()}${family.slice(1)} ${vParts.join('.')}`.trimEnd()
 }
 
 interface Props {
@@ -259,10 +262,17 @@ export default function ModelSelector({ model, effort, onModelChange, onEffortCh
   const [showMenu, setShowMenu] = useState(false)
   const btnRef = useRef<HTMLButtonElement>(null)
 
-  const { models: catalogue, anthropic, gateway } = useModelCatalogue()
+  const { models: catalogue, anthropic, gateway, connected } = useModelCatalogue()
   const [picking, setPicking] = useState(false)
+  const grouped = anthropic.length > 0 && gateway.length > 0
+  const onGateway = isGatewayModel(model)
   const selectedModel: ModelOption = catalogue.find(m => sameModel(m.id, model)) || { id: model, name: modelName(model), desc: '' }
   const supportsEffort = modelSupportsEffort(model)
+  // Its access was removed: said here, never swapped for another model.
+  const stranded = !!connected && !accessFor(model, connected)
+  const toConnect = connected
+    ? [!accessFor(null, connected) && 'Claude', !connected.includes('openrouter') && 'OpenRouter'].filter(Boolean).join(' or ')
+    : ''
 
   return (
     <div className="relative min-w-0">
@@ -271,13 +281,15 @@ export default function ModelSelector({ model, effort, onModelChange, onEffortCh
         onClick={() => setShowMenu(v => !v)}
         disabled={disabled}
         title="Model"
+        aria-invalid={stranded}
         className={subtle
           ? `flex items-center gap-1 min-w-0 max-w-[220px] whitespace-nowrap px-2 py-1.5 rounded-xl text-xs text-text-muted hover:text-text-primary hover:bg-surface2 transition-colors disabled:opacity-30 ${showMenu ? 'bg-surface2 text-text-primary' : ''}`
           : 'flex items-center gap-1.5 min-w-0 max-w-[260px] whitespace-nowrap px-2.5 py-1.5 rounded-xl text-xs font-medium text-text-secondary bg-bg hover:bg-border/60 transition-colors disabled:opacity-30'}
       >
+        {stranded && <AlertTriangle size={12} className='shrink-0 text-warning' />}
         {/* Name and version on one baseline: centred, the smaller version sat high. */}
         <span className='flex min-w-0 items-baseline gap-1' title={selectedModel.version ? `${selectedModel.name} ${selectedModel.version}` : selectedModel.name}>
-          <span className={`truncate ${subtle ? '' : 'text-text-primary font-semibold'}`}>{selectedModel.name}</span>
+          <span className={`truncate ${stranded ? 'text-warning' : subtle ? '' : 'text-text-primary font-semibold'}`}>{selectedModel.name}</span>
           {selectedModel.version && <span className='shrink-0 text-[10px] text-text-muted font-normal tabular-nums'>{selectedModel.version}</span>}
         </span>
         {supportsEffort && effort === 'high' && (
@@ -296,6 +308,13 @@ export default function ModelSelector({ model, effort, onModelChange, onEffortCh
       >
           {/* Models list */}
           <div className="p-1">
+            {stranded && (
+              <p className='mb-1 rounded-lg bg-warning/10 px-2 py-1.5 text-xs text-text-primary' data-testid='model-stranded'>
+                Nothing connected can run {selectedModel.name}.
+                {(anthropic.length > 0 || gateway.length > 0) && ' Pick another model.'}
+              </p>
+            )}
+            {grouped && <GroupTitle>Claude</GroupTitle>}
             {anthropic.map((m) => (
               <button
                 key={m.id}
@@ -316,6 +335,7 @@ export default function ModelSelector({ model, effort, onModelChange, onEffortCh
                 {sameModel(model, m.id) && <Check size={13} className="text-accent shrink-0" />}
               </button>
             ))}
+            {grouped && <GroupTitle>OpenRouter</GroupTitle>}
             {gateway.length > 0 && (
               // Same rule as chat: Anthropic's few are listed, a gateway's
               // hundreds open a searchable picker, and both appear when both
@@ -323,24 +343,33 @@ export default function ModelSelector({ model, effort, onModelChange, onEffortCh
               <button
                 onClick={() => { setShowMenu(false); setPicking(true) }}
                 className={`w-full flex items-center gap-2 text-left px-2 py-1.5 rounded-lg transition-colors ${
-                  isGatewayModel(model) ? 'bg-selected' : 'hover:bg-surface2'
+                  onGateway ? 'bg-selected' : 'hover:bg-surface2'
                 }`}
               >
                 <span className='flex-1 min-w-0'>
                   <span
                     className={`block text-sm truncate ${
-                      isGatewayModel(model) ? 'text-accent' : 'text-text-primary'
+                      onGateway ? 'text-accent' : 'text-text-primary'
                     }`}
-                    title={isGatewayModel(model) ? selectedModel.name : undefined}
+                    title={onGateway ? selectedModel.name : undefined}
                   >
-                    {isGatewayModel(model) ? selectedModel.name : 'OpenRouter'}
+                    {onGateway ? selectedModel.name : 'Choose a model'}
                   </span>
                   <span className='block text-[11px] text-text-muted truncate'>
-                    {gateway.length} models
+                    {gateway.length} models on OpenRouter
                   </span>
                 </span>
                 <ChevronDown size={13} className='shrink-0 -rotate-90 text-text-muted' />
               </button>
+            )}
+            {connected?.includes('openrouter') && gateway.length === 0 && (
+              <p className='px-2 py-1.5 text-[11px] text-text-muted'>OpenRouter's models can't be listed right now.</p>
+            )}
+            {toConnect && (
+              <p className='px-2 py-1.5 text-[11px] text-text-muted'>
+                More models:{' '}
+                <Link to='/settings/customize' onClick={() => setShowMenu(false)} className='text-accent hover:underline'>connect {toConnect} in Settings</Link>
+              </p>
             )}
           </div>
 
@@ -363,4 +392,8 @@ export default function ModelSelector({ model, effort, onModelChange, onEffortCh
       )}
     </div>
   )
+}
+
+function GroupTitle({ children }: { children: string }) {
+  return <p className='px-2 pb-0.5 pt-1.5 text-[11px] uppercase tracking-wide text-text-muted'>{children}</p>
 }

@@ -85,7 +85,7 @@ interface Props {
 }
 
 export default function ChatInput({ onSend, onSendNow, transcribing: transcribingElsewhere, onSendAudio, onCancel, isProcessing, conversationId, onTyping, draftKey, autoFocus, focusKey, placeholder, question, reviewInChat, compact, initialText, initialFiles, onInitialFilesConsumed, quote, onClearQuote, model, effort = 'default', onModelChange, onEffortChange, onCreateRoutine, routineKind }: Props) {
-  const { connected } = useModelCatalogue()
+  const noModel = useModelCatalogue().connected?.length === 0
   const [ownKey] = useState(() => `tmp:${Math.random().toString(36).slice(2)}`)
   const key = draftKey ?? conversationId ?? ownKey
   const keyRef = useRef(key)
@@ -394,7 +394,7 @@ export default function ChatInput({ onSend, onSendNow, transcribing: transcribin
           {slash.open && (
             <SlashMenu items={slash.items} active={slash.active} onHover={slash.setActive} onPick={slash.pick} />
           )}
-          {!connected && onModelChange && !question && (
+          {noModel && onModelChange && !question && (
             <p className='border-b border-border px-4 py-2.5 text-[13px] text-text-secondary' data-testid='no-model'>
               No model is connected, so Jarvis can't answer yet.{' '}
               <Link to='/settings/customize' className='font-medium text-accent hover:underline'>Connect one in Settings</Link>
@@ -548,7 +548,7 @@ export default function ChatInput({ onSend, onSendNow, transcribing: transcribin
               </button>
               {/* Not while answering: an answer continues the turn that asked,
                   on whatever it runs on — it is not a new message. */}
-              {connected && model && !question && onModelChange && onEffortChange && (
+              {!noModel && model && !question && onModelChange && onEffortChange && (
                 <ModelSelector model={model} effort={effort} onModelChange={onModelChange} onEffortChange={onEffortChange} subtle />
               )}
             </div>

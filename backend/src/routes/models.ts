@@ -41,7 +41,9 @@ export async function modelRoutes(app: FastifyInstance) {
       // defaults to the gateway's route rather than a bare id it can't reach.
       default: defaultModel(),
       allowCustom: !!access.openrouter,
-      connected: connectedKinds().length > 0,
+      // The accesses there are: with model-access.ts, what says whether a chat's
+      // model can still run, and what is left to connect.
+      connected: connectedKinds(),
       error,
     }
   })

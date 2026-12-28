@@ -50,7 +50,7 @@ async function send(model: string) {
 }
 
 test('any connected access counts, whichever its kind', async () => {
-  const says = async () => [(await app.inject('/auth/setup-status')).json().hasModel, (await app.inject('/api/models')).json().connected]
+  const says = async () => [(await app.inject('/auth/setup-status')).json().hasModel, (await app.inject('/api/models')).json().connected.length > 0]
   assert.deepEqual(await says(), [false, false])
   for (const kind of ['claude-subscription', 'claude-api-key'] as const) {
     setModelAccess(kind, 'fake')

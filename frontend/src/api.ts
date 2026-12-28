@@ -1,5 +1,6 @@
 import { API_BASE, BASE_PATH } from './base'
 import type { Recording } from './lib/dictation'
+import type { AccessKind } from './lib/modelAccess'
 
 const BASE = API_BASE
 
@@ -659,8 +660,8 @@ export interface ModelCatalogue {
   default: string
   /** Gateways serve more than they list; let the user type an id. */
   allowCustom?: boolean
-  /** False when no model access is connected: nothing can answer. */
-  connected: boolean
+  /** The model accesses there are; with none, nothing can answer. */
+  connected: AccessKind[]
   error?: string
 }
 

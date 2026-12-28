@@ -115,7 +115,7 @@ test.describe('onboarding › connect a model', () => {
   })
 
   test('skipped: the composer says no model is connected and leads to Settings', async ({ page }) => {
-    await page.route('**/api/models', (route) => route.fulfill({ json: { provider: 'anthropic', models: [], anthropic: [], gateway: [], default: 'opus', connected: false } }))
+    await page.route('**/api/models', (route) => route.fulfill({ json: { provider: 'anthropic', models: [], anthropic: [], gateway: [], default: 'opus', connected: [] } }))
     await page.getByRole('button', { name: 'Skip for now' }).click()
     await expect(page.getByTestId('no-model')).toBeVisible()
     await expect(page.getByTitle('Model', { exact: true })).toHaveCount(0)
