@@ -160,6 +160,28 @@ writers() {
     | grep -xE 'backend|engine|playwright|chromium|browser-mcp' | sort -u | tr '\n' ' ' || true
 }
 
+# The names the original backend and engine can resolve: its services, and every
+# container on their Docker networks, by name and alias. The importer has no
+# network to ask. The networks are read from those two containers, which a stopped
+# install still has; once they are gone, from the Compose config.
+reachable() {
+  local project=$1 config=$2 networks network ids
+  docker compose config --services || return 1
+  ids=$(docker ps -aq --filter "label=com.docker.compose.project=$project" --filter label=com.docker.compose.service=backend
+    docker ps -aq --filter "label=com.docker.compose.project=$project" --filter label=com.docker.compose.service=engine) || return 1
+  if [ -n "$ids" ]; then
+    networks=$(docker inspect -f '{{range $name, $_ := .NetworkSettings.Networks}}{{println $name}}{{end}}' $ids) || return 1
+  else
+    networks=$(sed -n '/^  "networks": {/,/^  }/s/^      "name": "\(.*\)",\{0,1\}$/\1/p' <<< "$config")
+  fi
+  for network in $(sort -u <<< "$networks"); do
+    ids=$(docker ps -aq --filter "network=$network") || return 1
+    [ -n "$ids" ] || continue
+    docker inspect -f "{{println .Name}}{{with index .NetworkSettings.Networks \"$network\"}}{{range .Aliases}}{{println .}}{{end}}{{range .DNSNames}}{{println .}}{{end}}{{end}}" $ids \
+      | sed 's#^/##' || return 1
+  done
+}
+
 # A container over the original data, read-only: import-original.mjs has the map.
 shipped() { git -C "$REPO" ls-tree --name-only HEAD "agent/$1/" | sed 's#.*/##'; }
 importer() {
@@ -183,7 +205,7 @@ undo_import() {
 }
 
 import_original() {
-  local dry='' email='' config project home running root
+  local dry='' email='' config project home running root names
   while [ $# -gt 0 ]; do
     case "$1" in
       --dry-run) dry=1 ;;
@@ -200,6 +222,7 @@ import_original() {
 
   root=$(docker compose config accounts-router 2>/dev/null | sed -nE 's#^ *source: (.*)/launcher$#\1#p' || true)
   running=$(writers "$project")
+  names=$(reachable "$project" "$config") || die 'cannot tell which names the original install reaches'
   if [ -z "$dry" ]; then
     [ -n "$RELEASE" ] || die 'no release yet: run account.sh release'
     [ -n "$root" ] || die 'accounts are not turned on here (docs/accounts.md, "Turning it on")'
@@ -211,6 +234,7 @@ import_original() {
   DATA=$ROOT/$ID
   # Also without --dry-run: it refuses what cannot be moved, and shows what will change.
   email=$(importer "$home" plan -e EMAIL="$email" -e ACCOUNT_ID="$([ -n "$dry" ] || echo "$ID")" \
+    -e REACHABLE="$names" \
     -e FREE_BYTES="$(df -B1 --output=avail "$ROOT" | tail -n 1 | tr -d ' ')" <<< "$config") || exit 1
   if [ -n "$root" ]; then register --check "$email" || exit 1; fi
   if [ -n "$dry" ]; then

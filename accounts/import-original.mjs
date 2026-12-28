@@ -62,7 +62,7 @@ const size = (n) => (n < 1e6 ? `${Math.ceil(n / 1e3)} kB` : n < 1e9 ? `${Math.ro
 
 // ── What will not be as before ───────────────────────────────────────────────
 
-/** Certainly not a public address. A name that only the local DNS knows is not seen. */
+/** Certainly not a public address. */
 const LOCAL = String.raw`([A-Za-z0-9_-]+|10\.[0-9.]+|127\.[0-9.]+|192\.168\.[0-9.]+|169\.254\.[0-9.]+|172\.(1[6-9]|2[0-9]|3[01])\.[0-9.]+|[A-Za-z0-9.-]+\.(local|lan|internal|home\.arpa))`
 const LOCAL_URL = String.raw`https?://${LOCAL}(:[0-9]+)?([^A-Za-z0-9.:@_-]|$)`
 /** Reached under the same name from an account's engine. */
@@ -70,6 +70,14 @@ const OWN = ['backend', 'engine', 'playwright', 'chromium', 'localhost', '127.0.
 const MODEL_KEYS = 'OPENROUTER_API_KEY|CLAUDE_CODE_OAUTH_TOKEN|ANTHROPIC_(API_KEY|AUTH_TOKEN)'
 
 const localHosts = (text) => [...text.matchAll(new RegExp(LOCAL_URL, 'g'))].filter((m) => !OWN.includes(m[1])).map((m) => m[1] + (m[4] ?? ''))
+const nameOf = (host) => host.replace(/:\d+$/, '').toLowerCase()
+/** What the original can resolve by itself: its containers' names and aliases, from account.sh. */
+const REACHABLE = new Set(lines(env.REACHABLE).map((name) => name.toLowerCase()))
+/**
+ * Files hold other people's text too, installed packages and their test data: there,
+ * only a name the original really reaches counts, and no IP or `.local` one.
+ */
+const reached = (host) => REACHABLE.has(nameOf(host)) && !/^[\d.]+$|\.local$/.test(nameOf(host))
 const modelKeys = (text) => [...text.matchAll(new RegExp(MODEL_KEYS, 'g'))].map((m) => m[0])
 
 /** [file, match] of what the person or the agent wrote; not uploads, nor installed packages. */
@@ -83,11 +91,17 @@ function grep(pattern) {
   return lines(out).map((line) => line.split('\0')).map(([file, match]) => [file.slice(AGENT.length + 1), match ?? ''])
 }
 
-/** `found`: [where, what] pairs, told once per `what`. */
-function group(found, tell) {
-  const places = new Map()
-  for (const [where, what] of found) places.set(what, (places.get(what) ?? new Set()).add(where))
-  return [...places].map(([what, at]) => tell(what, [...at].slice(0, 6).join(', ') + (at.size > 6 ? ` and ${at.size - 6} more` : '')))
+/** `found`: [where, what] pairs, told once per `key(what)`, in every form it was found in. */
+function group(found, tell, key = (what) => what) {
+  const groups = new Map()
+  for (const [where, what] of found) {
+    const at = groups.get(key(what)) ?? { forms: new Set(), places: new Set() }
+    groups.set(key(what), at)
+    at.forms.add(what)
+    at.places.add(where)
+  }
+  return [...groups.values()].map(({ forms, places }) => tell([...forms].join(' and '),
+    [...places].slice(0, 3).join(', ') + (places.size > 3 ? ` and ${places.size - 3} more` : '')))
 }
 
 function fromCompose(config) {
@@ -119,6 +133,7 @@ function fromDatabase(db) {
   /** Nothing, on a database from before that table or column. */
   const all = (sql) => { try { return db.prepare(sql).all() } catch { return [] } }
   const notes = []
+  const unknown = []
   for (const c of all('SELECT id, fields_json, hosts_json, hide_values FROM connectors ORDER BY id')) {
     const fields = JSON.parse(c.fields_json)
     const at = fields.flatMap((f) => localHosts(f.value ?? ''))
@@ -127,9 +142,10 @@ function fromDatabase(db) {
     const own = fields.some((f) => URL.canParse(f.value) && new URL(f.value).protocol === 'https:' && !new URL(f.value).port)
     const secret = fields.some((f) => f.value && f.type !== 'text' && f.type !== 'email')
     if (secret && !c.hide_values && !JSON.parse(c.hosts_json).length && !service?.hosts && !service?.mail && !own) {
-      notes.push(`connector ${c.id}: no host is known for its secret. Unless it is a login or a signing key, the agent does not get it until you add one in Settings → Connectors`)
+      unknown.push(c.id)
     }
   }
+  if (unknown.length) notes.push(`no host is known for the secret of these connectors: ${unknown.join(', ')}. Unless one is a login or a signing key, the agent does not get it until you add a host in Settings → Connectors`)
   // router/src/owners.ts and server.ts tell them by their shape.
   const [odd] = all(`SELECT (SELECT count(*) FROM webhooks WHERE length(token) != 36) AS hooks, (SELECT count(*) FROM conversations WHERE length(app_token) != 32) AS apps`)
   if (odd?.hooks) notes.push(`${odd.hooks} webhook(s) with a URL of an unusual shape, which stops working: make them again`)
@@ -139,11 +155,11 @@ function fromDatabase(db) {
     ...all('SELECT name, prompt AS text FROM webhooks').map((r) => [`webhook "${r.name}"`, r.text]),
     ...all('SELECT name, context AS text FROM sections').map((r) => [`topic "${r.name}"`, r.text]),
   ]
-  const found = (inText, pattern) => [
+  const found = (inText, pattern, inFiles = () => true) => [
     ...prompts.flatMap(([where, text]) => inText(text).map((what) => [where, what])),
-    ...grep(pattern).flatMap(([file, match]) => inText(match).map((what) => [file, what])),
+    ...grep(pattern).flatMap(([file, match]) => inText(match).filter(inFiles).map((what) => [file, what])),
   ]
-  notes.push(...group(found(localHosts, LOCAL_URL), (host, at) => `${host}, not a public address, so out of the agent's reach: named in ${at}`))
+  notes.push(...group(found(localHosts, LOCAL_URL, reached), (host, at) => `${host}, not a public address, so out of the agent's reach: named in ${at}`, nameOf))
   notes.push(...group(found(modelKeys, MODEL_KEYS), (name, at) => `$${name}, not given to an account's agent: named in ${at}`))
   const repoDocs = ['conversation_tabs', 'section_docs'].flatMap((t) => all(`SELECT target FROM ${t} WHERE kind = 'doc' AND target LIKE '/jarvis/%' AND target NOT LIKE '/jarvis/agent/%'`))
   if (repoDocs.length) notes.push(`${repoDocs.length} tab(s) showing a file of the Jarvis repository, which an account does not have`)

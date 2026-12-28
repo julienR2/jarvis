@@ -149,6 +149,9 @@ Steps, in the checkout:
 
 1. See what would be copied, and what will not follow. It changes nothing, and the install
    can run. Deal with that list first: a connector on a local address needs a public one.
+   In files, a local address is listed only if it is the name or alias of a container the
+   original reaches over Docker: IPs, `.local` and names your own DNS knows are not. What
+   the database holds (connectors, prompts) is checked for any address that is not public.
 
    ```bash
    accounts/account.sh import-original --dry-run      # several users: --email <email>

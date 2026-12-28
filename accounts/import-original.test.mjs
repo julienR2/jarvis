@@ -42,6 +42,14 @@ const imported = () => fs.readdirSync(root).filter((f) => /^[a-z2-7]{12}$/.test(
 put(dir, 'bin/docker', `#!/bin/bash
 case "$*" in
   'compose config --format json') cat "${dir}/config.json" ;;
+  'compose config --services') printf '%s\\n' backend engine frontend accounts-router ;;
+  'ps -aq '*service=backend) [ -n "$REMOVED" ] || echo b1 ;;
+  'ps -aq '*service=engine) [ -n "$REMOVED" ] || echo e1 ;;
+  'ps -aq --filter network=made-up_default') echo b1 n1 ;;
+  'ps -aq --filter network=shared') echo n2 ;;
+  'inspect -f {{range '*) echo made-up_default; echo shared ;;
+  'inspect -f '*made-up_default*) printf '/made-up-backend-1\\nbackend\\n/made-up-files-1\\nfiles\\n' ;;
+  'inspect -f '*shared*) printf '/n8n\\nAutomation\\nhome.local\\n' ;;
   'compose config accounts-router') [ -n "$NO_ROUTER" ] || echo "        source: \${ROUTER_ROOT:-${root}}/launcher" ;;
   'compose --progress quiet run '*src/register.ts*)
     ROUTER_DATA=${routerData} exec "$NODE" ${here}/router/src/register.ts "\${@:11}" ;;
@@ -99,6 +107,7 @@ function database(users = ['Sam@example.org'], change = () => {}) {
 
 const config = (extra = {}) => put(dir, 'config.json', JSON.stringify({
   name: 'made-up',
+  networks: { default: { name: 'made-up_default' }, shared: { name: 'shared', external: true } },
   services: {
     backend: { volumes: [{ target: '/jarvis' }], networks: { default: null } },
     engine: { volumes: [{ target: '/jarvis/agent' }], networks: { default: null }, environment: { PORT: '3010' } },
@@ -195,11 +204,12 @@ test('it says what will not follow', () => {
     const secret = (value = 'made-up-secret') => ({ key: 'TOKEN', value, type: 'password' })
     connector.run('nas', JSON.stringify([{ key: 'URL', value: 'http://192.168.1.9:5000', type: 'text' }, secret()]), '[]')
     connector.run('odd', JSON.stringify([secret()]), '[]')
+    connector.run('zed', JSON.stringify([secret()]), '[]')
     connector.run('github', JSON.stringify([secret()]), '[]')
     connector.run('shop', JSON.stringify([secret()]), '["api.shop.example"]')
     connector.run('own', JSON.stringify([{ key: 'URL', value: 'https://own.example.org', type: 'text' }, secret()]), '[]')
   })
-  put(agent, 'skills/mine/run.sh', 'curl "http://10.0.0.8:80/" -H "Bearer $OPENROUTER_API_KEY"')
+  put(agent, 'skills/mine/run.sh', 'curl "http://automation:5678/" -H "Bearer $OPENROUTER_API_KEY"')
   put(agent, 'mcp.json', 'changed')
   config({
     engine: { volumes: [{ target: '/jarvis/agent' }, { target: '/media' }], networks: { default: null, shared: null }, environment: { PORT: '3010', MINE: '1' } },
@@ -209,11 +219,29 @@ test('it says what will not follow', () => {
   for (const expected of [
     /secrets\.before-model-access\.json/, /\.credentials\.json/, /personal rules.*mine\.md/, /agent\/mcp\.json was edited/,
     /^ {2}- \/media, mounted in the engine/, /network `shared` of the engine/, /MINE, set for the engine/,
-    /connector nas: 192\.168\.1\.9:5000 is not/, /connector odd: no host/,
-    /files:3923, .*routine "Backup"/, /10\.0\.0\.8:80, .*skills\/mine\/run\.sh/, /\$OPENROUTER_API_KEY, .*skills\/mine\/run\.sh/,
+    /connector nas: 192\.168\.1\.9:5000 is not/, /secret of these connectors: odd, zed\. Unless/,
+    /files:3923, .*routine "Backup"/, /automation:5678, .*skills\/mine\/run\.sh/, /\$OPENROUTER_API_KEY, .*skills\/mine\/run\.sh/,
     /home-apps\.example\.org/, /^ {2}- 1 webhook\(s\) with a URL of an unusual shape/,
   ]) assert.equal(notes.filter((n) => expected.test(n)).length, 1, `${expected} in\n${notes.join('\n')}`)
   assert.equal(notes.length, 14, notes.join('\n'))
+})
+
+test('in files, only a name the original really reaches is reported, once', () => {
+  // As the test data of an installed package has them.
+  put(agent, 'workspace/tool/urls.py', ['foo', 'a', 'host:9000', '0xffffffff', 'example.local', 'home.local', '10.0.1.58:8080', '127.1', 'db.internal']
+    .map((host) => `parse("http://${host}/")`).join('\n'))
+  for (const n of [1, 2, 3, 4, 5]) put(agent, `workspace/f${n}.sh`, 'curl http://n8n:5678/x http://N8N/y')
+  database(['sam@example.org'], (db) => db.exec("INSERT INTO crons VALUES ('r1', 'Lamp', 'curl http://lamp.local/on')"))
+
+  const local = () => run(['--dry-run']).stderr.split('\n').filter((l) => l.includes('not a public address'))
+  const [lamp, n8n, ...rest] = local()
+  assert.deepEqual(rest, [])
+  assert.match(lamp, /lamp\.local, .*routine "Lamp"/)
+  assert.match(n8n, /n8n:5678 and N8N, .*named in workspace\/f\d\.sh, workspace\/f\d\.sh, workspace\/f\d\.sh and 2 more$/i)
+
+  // Without the containers of the original, the networks are those of its Compose file.
+  assert.equal(run(['--dry-run'], { REMOVED: '1' }).status, 0)
+  assert.equal(run(['--dry-run'], { REMOVED: '1' }).stderr.includes('n8n:5678'), true)
 })
 
 test('several users: one has to be chosen, and the others are named', () => {
