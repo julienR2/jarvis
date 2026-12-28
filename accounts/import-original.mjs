@@ -130,6 +130,10 @@ function fromDatabase(db) {
       notes.push(`connector ${c.id}: no host is known for its secret. Unless it is a login or a signing key, the agent does not get it until you add one in Settings → Connectors`)
     }
   }
+  // router/src/owners.ts and server.ts tell them by their shape.
+  const [odd] = all(`SELECT (SELECT count(*) FROM webhooks WHERE length(token) != 36) AS hooks, (SELECT count(*) FROM conversations WHERE length(app_token) != 32) AS apps`)
+  if (odd?.hooks) notes.push(`${odd.hooks} webhook(s) with a URL of an unusual shape, which stops working: make them again`)
+  if (odd?.apps) notes.push(`${odd.apps} app(s) with a link of an unusual shape, which stops working: revoke it, for a new one`)
   const prompts = [
     ...all('SELECT name, prompt AS text FROM crons').map((r) => [`routine "${r.name}"`, r.text]),
     ...all('SELECT name, prompt AS text FROM webhooks').map((r) => [`webhook "${r.name}"`, r.text]),

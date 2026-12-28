@@ -4,6 +4,7 @@
 // mounts it was given; the rest it only answers.
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -80,11 +81,13 @@ function database(users = ['Sam@example.org'], change = () => {}) {
   const db = new DatabaseSync(path.join(made, 'jarvis.db'))
   db.exec(`PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0;
     CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL);
-    CREATE TABLE conversations (id TEXT PRIMARY KEY, title TEXT);
+    CREATE TABLE conversations (id TEXT PRIMARY KEY, title TEXT, app_token TEXT);
+    CREATE TABLE webhooks (id TEXT PRIMARY KEY, name TEXT, prompt TEXT, token TEXT);
     CREATE TABLE crons (id TEXT PRIMARY KEY, name TEXT, prompt TEXT);
     CREATE TABLE connectors (id TEXT PRIMARY KEY, fields_json TEXT, hosts_json TEXT DEFAULT '[]', hide_values INTEGER DEFAULT 0);
     PRAGMA wal_checkpoint(TRUNCATE);
-    INSERT INTO conversations VALUES ('c1', 'From before')`)
+    INSERT INTO conversations VALUES ('c1', 'From before', '${'a'.repeat(32)}');
+    INSERT INTO webhooks VALUES ('w1', 'Door', 'Say who', '${randomUUID()}')`)
   for (const email of users) db.prepare("INSERT INTO users (email, password_hash) VALUES (?, 'made-up-hash')").run(email)
   change(db)
   for (const f of ['jarvis.db', 'jarvis.db-wal']) {
@@ -187,6 +190,7 @@ test('a dry run copies nothing, on an install that runs or has no accounts yet',
 test('it says what will not follow', () => {
   database(['sam@example.org'], (db) => {
     db.exec("INSERT INTO crons VALUES ('r1', 'Backup', 'curl http://files:3923/x, then http://backend:3005/internal and https://example.org/')")
+    db.exec("INSERT INTO webhooks VALUES ('w2', 'Old', '', 'made-up')")
     const connector = db.prepare('INSERT INTO connectors VALUES (?, ?, ?, 0)')
     const secret = (value = 'made-up-secret') => ({ key: 'TOKEN', value, type: 'password' })
     connector.run('nas', JSON.stringify([{ key: 'URL', value: 'http://192.168.1.9:5000', type: 'text' }, secret()]), '[]')
@@ -207,9 +211,9 @@ test('it says what will not follow', () => {
     /^ {2}- \/media, mounted in the engine/, /network `shared` of the engine/, /MINE, set for the engine/,
     /connector nas: 192\.168\.1\.9:5000 is not/, /connector odd: no host/,
     /files:3923, .*routine "Backup"/, /10\.0\.0\.8:80, .*skills\/mine\/run\.sh/, /\$OPENROUTER_API_KEY, .*skills\/mine\/run\.sh/,
-    /home-apps\.example\.org/,
+    /home-apps\.example\.org/, /^ {2}- 1 webhook\(s\) with a URL of an unusual shape/,
   ]) assert.equal(notes.filter((n) => expected.test(n)).length, 1, `${expected} in\n${notes.join('\n')}`)
-  assert.equal(notes.length, 13, notes.join('\n'))
+  assert.equal(notes.length, 14, notes.join('\n'))
 })
 
 test('several users: one has to be chosen, and the others are named', () => {
