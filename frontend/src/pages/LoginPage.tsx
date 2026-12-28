@@ -174,7 +174,7 @@ export default function LoginPage() {
                 className='w-full bg-bg border border-border text-text-primary rounded-xl px-3.5 py-2.5 text-sm font-mono focus:border-accent transition-colors'
               />
               <p className='text-xs text-text-muted mt-1.5'>
-                Run <code className='bg-bg px-1 rounded'>docker compose logs backend | grep setup</code>
+                Run <code className='bg-bg px-1 rounded'>docker compose logs | grep "setup code"</code>
               </p>
             </div>
           </>

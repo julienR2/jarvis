@@ -349,7 +349,7 @@ function AccountStep({
             />
             <p className="text-xs text-text-muted mt-1.5">
               Printed in your server logs at startup — run{' '}
-              <code className="bg-bg px-1 rounded">docker compose logs backend | grep setup</code>.
+              <code className="bg-bg px-1 rounded">docker compose logs | grep "setup code"</code>.
               This proves you own the server.
             </p>
           </div>
