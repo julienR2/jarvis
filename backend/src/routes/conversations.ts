@@ -24,7 +24,7 @@ import {
   questionsOf,
 } from '../questions.js'
 import { generateTitle, mediaTitle, UNTITLED } from '../titles.js'
-import { resolveModel } from '../models.js'
+import { cannotRun, resolveModel } from '../models.js'
 import { accessFor } from '../model-access.js'
 import { connectedKinds } from '../secrets.js'
 import { forkEngineSession, warmSession } from '../engine.js'
@@ -529,7 +529,7 @@ export function processMessage(
   if (!accessFor(model, connected)) {
     return notStarted(
       connected.length
-        ? `Nothing connected can run ${model}. Pick another model, or connect one in Settings → Capabilities → Models.`
+        ? cannotRun(model)
         : 'No model is connected yet. Connect one in Settings → Capabilities → Models, then send this again.',
     )
   }

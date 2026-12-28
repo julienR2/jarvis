@@ -6,7 +6,7 @@ import { config } from '../config.js'
 import { verifyConnection, recycleSessions } from '../engine.js'
 import { secureEquals } from '../security.js'
 import { accessFor, kindsFor, type AccessKind } from '../model-access.js'
-import { defaultKind, makeDefault, setStartModel, startModel } from '../models.js'
+import { defaultKind, makeDefault, modelRefusal, setStartModel, startModel } from '../models.js'
 import { extractRequestToken, SESSION_COOKIE } from '../request-auth.js'
 import type { UserRow } from '../types.js'
 import { connectedKinds, modelAccess, readSecrets, setModelAccess, writeSecrets } from '../secrets.js'
@@ -243,6 +243,10 @@ export async function authRoutes(app: FastifyInstance) {
     if (gatewayModel && !kindsFor(gatewayModel).includes(KIND.gateway)) {
       return reply.code(400).send({ error: 'A gateway default must be a namespaced model id (e.g. "google/gemini-3.8-flash")' })
     }
+
+    const refused = modelRefusal(anthropicModel) ?? modelRefusal(gatewayModel)
+      ?? (body.provider ? modelRefusal(startModel(KIND[body.provider])) : null)
+    if (refused) return reply.code(400).send({ error: refused })
 
     if (body.provider) makeDefault(KIND[body.provider])
     // Empty goes back to the builtin default.

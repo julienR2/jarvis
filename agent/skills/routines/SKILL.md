@@ -85,7 +85,7 @@ changes; what you leave out is kept. The response is `{created|updated, cron|web
 | `thread_id` | | unattached only: an existing conversation to run in (used by `routine-setup`). Ignored for a routine under a chat, whose own conversation only holds its settings |
 | `notify` | | `auto` \| `subscribe` \| `unsubscribe` \| `silent` (fact 3) |
 | `enabled` | | `false` pauses without deleting |
-| `model` | | a model id; `null` = the instance default. Pin a cheap one for frequent, simple runs |
+| `model` | | a model id; `null` = the instance default. Pin a cheap one for frequent, simple runs. Refused when no connected model access can run it |
 | `effort` | | `high` = think hard; else the default |
 | `user_message_key` | webhook | a payload field shown as the run's message in the thread (e.g. `message` for dictation) |
 | `thread_per_fire` | webhook | under a chat, every call opens a thread already; this is for an unattached webhook, whose calls then get threads under its own chat. Either way a call whose payload has a `thread_key` (an email's thread id, say) goes back into the thread that key opened, which resumes its session: a reply in the same exchange is handled with what was said before. One thread per email, per order, per ticket |

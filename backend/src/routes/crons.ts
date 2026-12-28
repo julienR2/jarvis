@@ -3,6 +3,7 @@ import cron from 'node-cron'
 import { getDb, uuid, normalizeEffort } from '../db.js'
 import { schedule, rescheduleAll, fireCron, nextRun } from '../crons.js'
 import { afterRoutineWrite, chatOf, checkRoutineRefs, ensureThread, setThreadNotify, syncThreadParent, renameThread, validNotify } from '../threads.js'
+import { modelRefusal } from '../models.js'
 import type { CronRow } from '../types.js'
 
 function conversationExists(id: string): boolean {
@@ -57,7 +58,7 @@ export async function cronRoutes(app: FastifyInstance) {
       return reply.code(400).send({ error: 'Unknown conversation' })
     }
 
-    const problem = checkRoutineRefs({ thread_id: body.thread_id })
+    const problem = checkRoutineRefs({ thread_id: body.thread_id }) ?? modelRefusal(body.model)
     if (problem) return reply.code(400).send({ error: problem })
     const id = uuid()
     const enabled = body.enabled !== false ? 1 : 0
@@ -119,6 +120,7 @@ export async function cronRoutes(app: FastifyInstance) {
     }
 
     const problem = checkRoutineRefs({ conversation_id: updated.conversation_id, thread_id: existing.thread_id ?? undefined })
+      ?? modelRefusal(body.model, existing.model)
     if (problem) return reply.code(400).send({ error: problem })
 
     getDb()

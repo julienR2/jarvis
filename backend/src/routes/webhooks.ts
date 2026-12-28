@@ -3,6 +3,7 @@ import { getDb, uuid, normalizeEffort } from '../db.js'
 import { fireWebhook, fireWebhookShare, fireWebhookSync, type SharedContent } from '../webhooks.js'
 import { stopRunsFor } from '../runs.js'
 import { afterRoutineWrite, chatOf, checkRoutineRefs, ensureThread, setThreadNotify, syncThreadParent, renameThread, threadNotifyOf } from '../threads.js'
+import { modelRefusal } from '../models.js'
 import type { WebhookRow } from '../types.js'
 
 function conversationExists(id: string): boolean {
@@ -40,7 +41,7 @@ export async function webhookRoutes(app: FastifyInstance) {
       return reply.code(400).send({ error: 'Unknown conversation' })
     }
 
-    const problem = checkRoutineRefs({ thread_id: body.thread_id })
+    const problem = checkRoutineRefs({ thread_id: body.thread_id }) ?? modelRefusal(body.model)
     if (problem) return reply.code(400).send({ error: problem })
     const id = uuid()
     const token = uuid()
@@ -94,6 +95,7 @@ export async function webhookRoutes(app: FastifyInstance) {
     }
 
     const problem = checkRoutineRefs({ conversation_id: updated.conversation_id, thread_id: existing.thread_id ?? undefined })
+      ?? modelRefusal(body.model, existing.model)
     if (problem) return reply.code(400).send({ error: problem })
 
     getDb()

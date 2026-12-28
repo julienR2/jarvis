@@ -175,6 +175,25 @@ export function fastModel(): string {
   return defaultKind() === 'openrouter' ? GATEWAY_PREFIX + FAST_MODEL : FAST_MODEL
 }
 
+/** Said wherever a model no connected access serves is sent to, or chosen. */
+export function cannotRun(model: string): string {
+  return `Nothing connected can run ${model}. Pick another model, or connect one in Settings → Capabilities → Models.`
+}
+
+/**
+ * Why a chosen model must not be saved, or null when it may be.
+ *
+ * `current` is what the row already holds: keeping it is fine, so a routine
+ * whose access was removed can still be renamed or paused. With nothing
+ * connected at all there is no better choice to ask for, and every run already
+ * says so.
+ */
+export function modelRefusal(model: string | null | undefined, current?: string | null): string | null {
+  const connected = connectedKinds()
+  if (!model || model === current || !connected.length || accessFor(model, connected)) return null
+  return cannotRun(model)
+}
+
 /** Resolve a stored/optional model id, falling back to the instance default. */
 export function resolveModel(model?: string | null): string {
   return concreteModel(model ?? defaultModel())

@@ -14,6 +14,7 @@ import { agentUpdateConnector, getAllConnectors, getConnector, holdsSecret, isSe
 import { listOneConnections, oneActive } from '../one.js'
 import { archiveAppDir } from '../app-archive.js'
 import { schedule, rescheduleAll, fireCron } from '../crons.js'
+import { modelRefusal } from '../models.js'
 import { fireWebhook, fireWebhookSync } from '../webhooks.js'
 import { getSection, setSectionContext, topicConversations, MAX_CONTEXT_CHARS } from '../topics.js'
 import { emitConversationEvent, emitGlobalEvent } from '../sse.js'
@@ -127,6 +128,8 @@ export async function internalRoutes(app: FastifyInstance) {
       ? getDb().prepare('SELECT * FROM crons WHERE id = ?').get(body.id)
       : body.name ? getDb().prepare('SELECT * FROM crons WHERE name = ?').get(body.name) : undefined) as CronRow | undefined
     if (body.id && !existing) return reply.code(404).send({ error: 'Cron not found' })
+    const refused = modelRefusal(body.model, existing?.model)
+    if (refused) return reply.code(400).send({ error: refused })
 
     if (existing) {
       getDb()
@@ -618,6 +621,8 @@ export async function internalRoutes(app: FastifyInstance) {
       ? getDb().prepare('SELECT * FROM webhooks WHERE id = ?').get(body.id)
       : body.name ? getDb().prepare('SELECT * FROM webhooks WHERE name = ?').get(body.name) : undefined) as WebhookRow | undefined
     if (body.id && !existing) return reply.code(404).send({ error: 'Webhook not found' })
+    const refused = modelRefusal(body.model, existing?.model)
+    if (refused) return reply.code(400).send({ error: refused })
 
     if (existing) {
       if (body.thread_per_fire !== undefined) {
