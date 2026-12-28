@@ -109,11 +109,10 @@ export function createRouter(cfg: Config): http.Server {
   const others = () => registry.all().filter((a) => a.id !== DEFAULT_ID)
   const everyone = () => (DEFAULT ? [DEFAULT, ...others()] : others())
 
-  if (!DEFAULT) {
-    // What is left of one that was removed: its user signs up, and its keys move, like anyone's.
-    if (registry.byId(DEFAULT_ID)) registry.remove(DEFAULT_ID)
-    owners.forget(DEFAULT_ID)
-  }
+  // What is left of a default that was removed: its user signs up like anyone.
+  if (!DEFAULT && registry.byId(DEFAULT_ID)) registry.remove(DEFAULT_ID)
+  // And the keys of those gone while we were not running (register.ts) move with their data.
+  owners.keep((id) => everyone().some((a) => a.id === id))
   /** Nobody here yet: the first account is created with this code, and is the admin. */
   const firstRun = () => !DEFAULT && !registry.all().length
   const setupCode = randomBytes(6).toString('hex')

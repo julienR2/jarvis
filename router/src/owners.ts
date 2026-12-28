@@ -111,8 +111,11 @@ export function openOwners(dir: string) {
   }
 
   /** The account is gone: so is everything that led to it. */
-  function forget(id: string): void {
-    const kept = [...owners].filter(([, owner]) => owner !== id)
+  const forget = (id: string): void => keep((owner) => owner !== id)
+
+  /** Forgets what led to any other account. */
+  function keep(stays: (id: string) => boolean): void {
+    const kept = [...owners].filter(([, owner]) => stays(owner))
     if (kept.length === owners.size) return
     owners = new Map(kept)
     save()
@@ -156,5 +159,5 @@ export function openOwners(dir: string) {
     }
   }
 
-  return { recall, remember, forget, startSearch, find }
+  return { recall, remember, forget, keep, startSearch, find }
 }

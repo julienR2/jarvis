@@ -1192,3 +1192,32 @@ test('the default is only turned off by saying so', () => {
   assert.match(start({}).stderr, /DEFAULT_BACKEND is required/)
   assert.match(start({ DEFAULT_BACKEND: 'none' }).stdout, /First-run setup code/)
 })
+
+const register = (dataDir: string, ...args: string[]) =>
+  spawnSync(process.execPath, [join(import.meta.dirname, '../src/register.ts'), ...args], { env: { ROUTER_DATA: dataDir }, encoding: 'utf8' }).status
+
+test("the default's user moves into an account and back: the same session and keys lead there each time", async () => {
+  const main = await backend('main', ['julia@example.com'], [KEY])
+  const moved = await backend('moved', ['julia@example.com'], [KEY]) // the copy
+  const { path } = await launcherSocket()
+  const config = { launcherSocket: path, accountUrl: () => moved.url }
+  const r = await router({ ...config, defaultBackend: main.url })
+  await post(`${r.url}/api/auth/login`, { email: 'julia@example.com', password: 'password' })
+  const dataDir = r.config.dataDir
+
+  /** The router as it is after a restart, with the default or without. */
+  const now = async (defaultBackend?: string) => {
+    const { url } = await router({ ...config, dataDir, defaultBackend })
+    const by = async (token: string) => who(await fetch(`${url}/api/x`, bearer(token)))
+    assert.equal((await post(`${url}/api/auth/login`, { email: 'julia@example.com', password: 'password' })).status, 200)
+    return { me: (await call(url, 'GET', '/api/accounts/me')).json, session: await by(JULIA), key: await by(KEY) }
+  }
+  for (const id of ['bbbbbbbbbbbb', 'cccccccccccc']) {
+    assert.equal(register(dataDir, id, 'Julia@example.com'), 0)
+    assert.deepEqual(await now(), { me: { id, admin: true, appsOrigin: null }, session: 'moved', key: 'moved' })
+    assert.equal(register(dataDir, 'dddddddddddd', 'julia@example.com'), 1)
+    assert.equal(register(dataDir, '--check', 'julia@example.com'), 1)
+    assert.equal(register(dataDir, '--remove', id), 0)
+    assert.deepEqual(await now(main.url), { me: { id: 'default', admin: true, appsOrigin: null }, session: 'main', key: 'main' })
+  }
+})
