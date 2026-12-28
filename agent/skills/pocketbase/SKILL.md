@@ -10,7 +10,7 @@ Self-hosted [PocketBase](https://pocketbase.io) backend running in the homelab n
 
 ## Credentials
 
-Uses the **`pocketbase`** connector → sets `$POCKETBASE_URL` (typically `http://pocketbase:8080`), `$POCKETBASE_EMAIL`, `$POCKETBASE_PASSWORD`. Load them per *Connectors* in CLAUDE.md, in the same shell block as the commands that use them.
+Uses the **`pocketbase`** connector → sets `$POCKETBASE_URL` (its address, e.g. `https://pocketbase.example.org`), `$POCKETBASE_EMAIL`, `$POCKETBASE_PASSWORD`. Load them per *Connectors* in CLAUDE.md, in the same shell block as the commands that use them.
 
 ---
 
