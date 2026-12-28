@@ -294,12 +294,13 @@ export function initDb(): void {
     console.log('[db] effort reset to the model default on every row (switch model)')
   }
 
-  // Migration: add onboarded flag to users (existing users are considered already onboarded)
+  // Migration: add onboarded flag to users. Whoever was there before the flag has
+  // nothing to be walked through. Only then: run at every start, this skipped
+  // the first run of anyone whose backend restarted in the middle of it.
   try {
     db.exec(`ALTER TABLE users ADD COLUMN onboarded INTEGER NOT NULL DEFAULT 0`)
+    db.exec(`UPDATE users SET onboarded = 1`)
   } catch { /* already exists */ }
-  // Backfill: ensure any pre-onboarding users are marked as onboarded
-  db.exec(`UPDATE users SET onboarded = 1 WHERE onboarded = 0 AND created_at < unixepoch() - 60`)
 
   // Migration: add notify + user_message_key to webhooks
   try {
