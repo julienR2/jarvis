@@ -23,6 +23,7 @@ services:
       /repo/engine/node_modules /repo/backend/node_modules /repo/frontend/node_modules
       /repo/e2e/node_modules &&
       chown -R 1000:1000 /agent/data /agent/workspace /e2e-deploy /engine-deploy &&
+      chown 1000:1000 /backend-modules &&
       chown 1000:1000 /repo/engine/node_modules /repo/backend/node_modules
       /repo/frontend/node_modules /repo/e2e/node_modules"
     volumes:
@@ -30,6 +31,7 @@ services:
       - ./:/repo
       - deploy-e2e-node-modules:/e2e-deploy
       - deploy-engine-node-modules:/engine-deploy
+      - backend-node-modules:/backend-modules
     restart: 'no'
 
   # No container_name anywhere: Compose prefixes containers with the project
@@ -37,7 +39,12 @@ services:
   # Services reach each other by service name (backend, engine, stt, ...).
   # Pin names in docker-compose.override.yml if something external (e.g. a
   # reverse proxy) routes by container name.
+  #
+  # `scale`, here and on engine, playwright and the browser: ORIGINAL_INSTALL=0 in
+  # .env when everyone has an account (docs/accounts.md). `up` then removes these
+  # containers and never starts them again; data and volumes stay.
   backend:
+    scale: ${ORIGINAL_INSTALL:-1}
     build: ./backend
     working_dir: /jarvis/backend
     # No file watcher: this is the instance you talk to, and a half-saved edit
@@ -104,6 +111,7 @@ services:
   # credentials come from agent/data/engine/, a mirror the backend writes with
   # only the values the agent's environment carries anyway (backend/src/secrets.ts).
   engine:
+    scale: ${ORIGINAL_INSTALL:-1}
     build: ./engine
     working_dir: /jarvis/engine
     # `npm ci`, not install: the package directory is read-only here, and only
@@ -146,10 +154,12 @@ services:
   #     engine's, which the agent's user owns;
   #   - a PATH without any node_modules/.bin, and bash by absolute path;
   #   - no .env: deploy.sh reads the one secret it needs from secrets.json.
-  # The backend's and frontend's node_modules are shared read-only: the agent
-  # has them read-only too, and only their own services write them.
+  # It installs the backend's dependencies too, in the volume every backend uses;
+  # the frontend's it only reads. The agent mounts neither.
   #
-  #   docker compose run --rm deploy [--dry-run] [--fast] [--engine] [--all]
+  #   scripts/ship.sh [--dry-run] [--fast] [--engine] [--all]
+  #
+  # which runs this, then what only the host can do.
   deploy:
     profiles: [ tools ]
     build: ./engine
@@ -157,7 +167,7 @@ services:
     entrypoint: [ "/bin/bash", "/jarvis/scripts/deploy.sh" ]
     volumes:
       - ./:/jarvis
-      - backend-node-modules:/jarvis/backend/node_modules:ro
+      - backend-node-modules:/jarvis/backend/node_modules
       - frontend-node-modules:/jarvis/frontend/node_modules:ro
       - deploy-engine-node-modules:/jarvis/engine/node_modules
       - deploy-e2e-node-modules:/jarvis/e2e/node_modules
@@ -165,6 +175,7 @@ services:
       PATH: /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
       BACKEND_URL: http://backend:3005
       ENGINE_URL: http://engine:3010
+      ORIGINAL_INSTALL: ${ORIGINAL_INSTALL:-1}
       TZ: ${TZ:-UTC}
       # Baked into the frontend build (see .env.example). Vite reads only
       # frontend/.env, never the root one, so it is handed over here.
@@ -220,6 +231,7 @@ services:
     logging: *default-logging
 
   playwright:
+    scale: ${ORIGINAL_INSTALL:-1}
     image: mcr.microsoft.com/playwright/mcp
     command: [ "--port", "8931", "--host", "0.0.0.0", "--allowed-hosts", "*", "--headless", "--isolated", "--output-dir", "/uploads" ]
     volumes:
@@ -242,6 +254,7 @@ services:
   # It publishes no port: the backend proxies it behind your Jarvis login, so
   # there is no second password and nothing extra exposed.
   chromium:
+    scale: ${ORIGINAL_INSTALL:-1}
     profiles: [ browser ]
     image: lscr.io/linuxserver/chromium:latest
     security_opt:
@@ -274,6 +287,7 @@ services:
   # Shares chromium's network namespace, so it has no address of its own and is
   # reached as `chromium:8931`.
   browser-mcp:
+    scale: ${ORIGINAL_INSTALL:-1}
     profiles: [ browser ]
     image: mcr.microsoft.com/playwright/mcp
     network_mode: 'service:chromium'
@@ -317,13 +331,13 @@ services:
 volumes:
   stt-models:
   # One per service, each populated by that service's own `npm install` on boot.
-  # Named rather than anonymous so the engine can mount the backend's and the
-  # frontend's read-only — that is what lets the agent typecheck its own edits.
+  # The backend's by the deploy tool as well: accounts' backends only read it.
   backend-node-modules:
   frontend-node-modules:
   engine-home:
   engine-node-modules:
   # The e2e runner's and the engine's again, for the deploy tool: the engine's
-  # own are writable by the agent, so deploy never loads them.
+  # own are writable by the agent, so deploy never loads them. Accounts' engines
+  # run on the second one.
   deploy-e2e-node-modules:
   deploy-engine-node-modules:

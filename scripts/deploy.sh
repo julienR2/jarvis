@@ -13,9 +13,14 @@
 #             Agent SDK, pinned in engine/package.json, installed on the engine's start.
 #   Dockerfile / compose / frontend deps   reported for the host to run
 #
-# Run it FROM THE HOST, never from inside Jarvis:
+# Those restarts are the original install's; with ORIGINAL_INSTALL=0 (.env) there is
+# none. Accounts (docs/accounts.md) take their code from a release, made on the host
+# after this, and their dependencies from the volumes this fills.
 #
-#   docker compose run --rm deploy [--fast] [--dry-run] [--allow-dirty] [--engine] [--all]
+# Run it FROM THE HOST, never from inside Jarvis, through the script that also does
+# the host's part (images, accounts):
+#
+#   scripts/ship.sh [--fast] [--dry-run] [--allow-dirty] [--engine] [--all]
 #
 # The `deploy` service mounts the whole repo, data included, and is not running
 # otherwise. The agent cannot start it: its container has no Docker, and it
@@ -24,7 +29,9 @@
 set -euo pipefail
 
 REPO=/jarvis
-MARKER="$REPO/agent/data/deployed.json"
+# The commit deployed last. In .git: no install's data, and nothing the agent mounts.
+MARKER=refs/jarvis/deployed
+ORIGINAL=${ORIGINAL_INSTALL:-1}
 FAST=0 DRY=0 ALLOW_DIRTY=0 ENGINE_OK=0 FORCE_ALL=0
 for a in "$@"; do
   case "$a" in
@@ -32,8 +39,8 @@ for a in "$@"; do
     --dry-run) DRY=1 ;;          # decide and report, change nothing
     --allow-dirty) ALLOW_DIRTY=1 ;;  # deploy uncommitted work (records HEAD anyway)
     --engine) ENGINE_OK=1 ;;     # allowed to restart the engine
-    --all) FORCE_ALL=1 ;;        # ignore the marker, treat everything as changed
-    -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
+    --all) FORCE_ALL=1 ;;        # ignore the marker, treat everything as changed, reinstall dependencies
+    -h|--help) sed -n '2,28p' "$0"; exit 0 ;;
     *) echo "unknown flag: $a" >&2; exit 2 ;;
   esac
 done
@@ -57,10 +64,43 @@ if [ "$DIRTY" -gt 0 ] && [ "$ALLOW_DIRTY" = 0 ]; then
   exit 1
 fi
 
-LAST=$(python3 -c "import json;print(json.load(open('$MARKER'))['commit'])" 2>/dev/null || true)
+LAST=$(git rev-parse -q --verify "$MARKER" || true)
+
+# ── dependencies ─────────────────────────────────────────────────────────────
+# The backend's volume and this container's own engine one, which are also what
+# accounts run on, read-only. Compared with the lockfile rather than with the last
+# commit: a new or half-filled volume counts as out of date too. npm keeps the
+# record of what it installed, and leaves out what is for another platform.
+installed() {
+  python3 - "$REPO/$1" <<'PY'
+import json,sys
+have,want=(json.load(open(f"{sys.argv[1]}/{f}"))["packages"] for f in ("node_modules/.package-lock.json","package-lock.json"))
+for path,p in want.items():
+    if path and (path in have or not p.get("optional")) and have.get(path,{}).get("version")!=p.get("version"): sys.exit(1)
+PY
+}
+# Installed aside first: accounts are running on the volume, and a failed `npm ci`
+# leaves it empty. The record goes out first and in last, so that an interrupted
+# copy counts as out of date.
+install() {
+  local to="$REPO/$1/node_modules" new
+  new=$(mktemp -d)
+  cp "$REPO/$1/package.json" "$REPO/$1/package-lock.json" "$new/"
+  npm --prefix "$new" ci --no-audit --no-fund --no-update-notifier --loglevel error >/dev/null || { echo "✗ $1 npm ci failed — the installed dependencies were not touched"; exit 1; }
+  rm -f "$to/.package-lock.json"
+  find "$to" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+  mv "$new/node_modules/.package-lock.json" "$new/record"
+  cp -a "$new/node_modules/." "$to/"
+  cp -a "$new/record" "$to/.package-lock.json"
+  rm -rf "$new"
+}
+STALE=()
+for svc in backend engine; do
+  { [ "$FORCE_ALL" = 0 ] && installed "$svc" 2>/dev/null; } || STALE+=("$svc")
+done
 
 # ── what changed ─────────────────────────────────────────────────────────────
-FE=0 BE=0 EN=0 FE_BLOCKED=0 HOST=() NOTES=()
+FE=0 BE=0 EN=0 FE_BLOCKED=0 HOST=()
 if [ -z "$LAST" ] || [ "$FORCE_ALL" = 1 ]; then
   FE=1 BE=1 EN=1
   CHANGED="(all)"
@@ -68,8 +108,10 @@ if [ -z "$LAST" ] || [ "$FORCE_ALL" = 1 ]; then
     # First run: nothing to diff against. Bring frontend and backend in line
     # with disk; leave the engine alone unless asked — it is what you are
     # talking through, and there is no evidence it changed.
-    echo "· no deploy marker yet — frontend and backend treated as changed, engine only with --engine"
-    [ "$ENGINE_OK" = 1 ] || EN=0
+    if [ "$ORIGINAL" != 0 ] && [ "$ENGINE_OK" = 0 ]; then
+      echo "· no deploy marker yet — frontend and backend treated as changed, engine only with --engine"
+      EN=0
+    fi
   fi
 else
   CHANGED=$( { git diff --name-only "$LAST" HEAD 2>/dev/null; printf '%s\n' "$DIRTY_FILES"; } | grep . | sort -u || true)
@@ -77,13 +119,10 @@ else
     [ -z "$f" ] && continue
     case "$f" in
       frontend/package.json|frontend/package-lock.json) HOST+=("frontend dependencies changed — the frontend container installs them on start, and nothing in here can: on the host, docker compose up -d --force-recreate frontend") ;;
-      # Backend and engine install their dependencies on start too, but the
-      # typecheck below runs against the modules already installed — so a new
-      # dependency fails it until the service has restarted once. Say so.
-      backend/package.json|backend/package-lock.json) BE=1; NOTES+=("backend dependencies changed — they install on its restart; if the typecheck fails on a missing module, restart it first (docker compose restart backend) and rerun deploy") ;;
-      # The `claude` CLI ships in one of these (the Agent SDK), so a version bump takes
-      # this same path: an engine restart, no image rebuild, no Docker.
-      engine/package.json|engine/package-lock.json) EN=1; NOTES+=("engine dependencies changed (the claude CLI ships in the Agent SDK) — they install on its restart; if the engine typecheck fails on a missing module, deploy with --engine (it restarts) and rerun deploy afterwards") ;;
+      # scripts/ship.sh has built the images by now, this one included.
+      backend/Dockerfile|engine/Dockerfile)
+        if [ "$f" = backend/Dockerfile ]; then BE=1; else EN=1; fi
+        [ "$ORIGINAL" = 0 ] || HOST+=("$f changed — the running container keeps its image until: docker compose build backend engine deploy && docker compose up -d") ;;
       # The preview server reads its proxy table once, at start — a build alone
       # does not carry a change here. Still built below, for the bundle side.
       frontend/vite.config.ts) FE=1; HOST+=("frontend/vite.config.ts changed — the preview proxy only reloads on \`docker compose up -d frontend\`") ;;
@@ -105,29 +144,26 @@ if [ "$FE" = 1 ] && [ -d "$REPO/frontend/dist" ] && ! { [ -w "$REPO/frontend/dis
 fi
 
 echo "deploy $SHORT$( [ "$DIRTY" -gt 0 ] && echo " (+$DIRTY uncommitted)")"
-[ -n "$LAST" ] && echo "· since $(git rev-parse --short "$LAST" 2>/dev/null || echo "$LAST"): $(printf '%s\n' "$CHANGED" | grep -c . || echo 0) file(s)"
+[ -n "$LAST" ] && echo "· since $(git rev-parse --short "$LAST" 2>/dev/null || echo "$LAST"): $(printf '%s\n' "$CHANGED" | grep -c . || true) file(s)"
 echo "· plan: frontend=$FE backend=$BE engine=$EN host=${#HOST[@]}"
-for n in "${NOTES[@]:-}"; do [ -n "$n" ] && echo "! note: $n"; done
+[ "${#STALE[@]}" = 0 ] || echo "· dependencies to install: ${STALE[*]}"
 
-if [ "$FE" = 0 ] && [ "$BE" = 0 ] && [ "$EN" = 0 ] && [ "${#HOST[@]}" = 0 ]; then
+if [ "$FE" = 0 ] && [ "$BE" = 0 ] && [ "$EN" = 0 ] && [ "${#HOST[@]}" = 0 ] && [ "${#STALE[@]}" = 0 ]; then
   echo "✓ nothing to deploy"
-  [ "$DRY" = 1 ] || python3 - "$MARKER" "$HEAD" "$DIRTY" <<'PY'
-import json,sys,time
-json.dump({"commit":sys.argv[2],"at":int(time.time()),"services":[],"dirty":int(sys.argv[3])},open(sys.argv[1],'w'))
-PY
+  [ "$DRY" = 1 ] || git update-ref "$MARKER" "$HEAD"
   exit 0
 fi
 
 # ── checks ───────────────────────────────────────────────────────────────────
+if [ "$DRY" = 1 ] && [ "${#STALE[@]}" -gt 0 ]; then
+  echo "· dry run — stopping here: the checks need those dependencies, and installing them would change what accounts run on"
+  for h in "${HOST[@]:-}"; do [ -n "$h" ] && echo "  host: $h"; done
+  exit 0
+fi
+for svc in "${STALE[@]}"; do echo "· installing $svc dependencies"; install "$svc"; done
 [ "$BE" = 1 ] && { echo "· typecheck backend";  npm --prefix "$REPO/backend"  run -s typecheck >/dev/null || { echo "✗ backend typecheck failed"; npm --prefix "$REPO/backend" run -s typecheck 2>&1 | tail -15; exit 1; }; }
 [ "$FE" = 1 ] && { echo "· typecheck frontend"; npm --prefix "$REPO/frontend" run -s typecheck >/dev/null || { echo "✗ frontend typecheck failed"; npm --prefix "$REPO/frontend" run -s typecheck 2>&1 | tail -15; exit 1; }; }
 if [ "$EN" = 1 ]; then
-  # Into this container's own volume, from the lockfile: never the engine's
-  # node_modules, which the agent can write.
-  echo "· installing engine dependencies"
-  npm --prefix "$REPO/engine" ci --no-audit --no-fund --silent >/dev/null || { echo "✗ engine npm ci failed"; exit 1; }
-fi
-if [ "$EN" = 1 ] && [ -x "$REPO/engine/node_modules/.bin/tsc" ]; then
   echo "· typecheck engine"; "$REPO/engine/node_modules/.bin/tsc" --noEmit -p "$REPO/engine" >/dev/null || { echo "✗ engine typecheck failed"; "$REPO/engine/node_modules/.bin/tsc" --noEmit -p "$REPO/engine" 2>&1 | tail -15; exit 1; }
 fi
 if [ "$FAST" = 0 ]; then
@@ -155,14 +191,13 @@ fi
 # Accounts (docs/accounts.md) run an exported release, not this checkout. Their
 # router answering is the sign they are on: nothing here reads .env.
 if { [ "$BE" = 1 ] || [ "$EN" = 1 ]; } && curl -fsS -m 2 -o /dev/null http://accounts-router:3000/health 2>/dev/null; then
-  HOST+=("accounts keep running the previous release until: accounts/account.sh release && accounts/account.sh restart-all (above all after an engine change: running accounts share the engine dependencies deploy reinstalls)")
+  HOST+=("accounts run the previous release until restarted on this one: scripts/ship.sh does it next. After a deploy run by hand: accounts/account.sh release && accounts/account.sh restart-all")
 fi
 
 [ "$DRY" = 1 ] && { echo "· dry run — stopping here"; for h in "${HOST[@]:-}"; do [ -n "$h" ] && echo "  host: $h"; done; exit 0; }
 
-DONE=()
-if [ "$BE" = 1 ] || [ "$EN" = 1 ]; then
-  [ -n "$INTERNAL_SECRET" ] || { echo "✗ no internal secret (agent/data/secrets.json unreadable?)"; exit 1; }
+if [ "$ORIGINAL" != 0 ] && { [ "$BE" = 1 ] || [ "$EN" = 1 ]; }; then
+  [ -n "$INTERNAL_SECRET" ] || { echo "✗ no internal secret (agent/data/secrets.json unreadable?). If only accounts run here, set ORIGINAL_INSTALL=0 in .env"; exit 1; }
 fi
 
 # ── frontend ─────────────────────────────────────────────────────────────────
@@ -194,12 +229,11 @@ if [ "$FE" = 1 ]; then
   done
   rm -rf dist-build
   cd "$REPO"
-  DONE+=(frontend)
   echo "✓ frontend deployed — open tabs get the reload banner"
 fi
 
 # ── backend ──────────────────────────────────────────────────────────────────
-if [ "$BE" = 1 ]; then
+if [ "$BE" = 1 ] && [ "$ORIGINAL" != 0 ]; then
   echo "· restarting backend"
   H="X-Internal-Secret: $INTERNAL_SECRET"
   # /health reports uptime; a real restart brings it back near zero. That is
@@ -225,26 +259,24 @@ if [ "$BE" = 1 ]; then
     if [ "$U0" -ge 0 ] && [ "$U1" -ge 0 ] && [ "$U1" -gt "$U0" ]; then
       echo "✗ backend answered but never restarted (uptime ${U0}s → ${U1}s) — old code still running"; exit 1
     fi
-    DONE+=(backend)
     echo "✓ backend back in $((MS/1000)).$(( (MS%1000)/100 ))s (uptime now ${U1}s)"
   else
-    echo "✗ backend did not answer /health within 30s — see docker compose logs backend"; exit 1
+    echo "✗ backend did not answer /health within 30s — see docker compose logs backend. If only accounts run here, set ORIGINAL_INSTALL=0 in .env"; exit 1
   fi
 fi
 
 # ── engine ───────────────────────────────────────────────────────────────────
-if [ "$EN" = 1 ]; then
+if [ "$EN" = 1 ] && [ "$ORIGINAL" != 0 ]; then
   if [ "$ENGINE_OK" = 1 ]; then
     # The engine exits and its restart policy brings it back on the new code,
     # reinstalling its dependencies on the way.
     if curl -fsS -m 5 -X POST -H "Authorization: Bearer $INTERNAL_SECRET" "$ENGINE_URL/restart" >/dev/null; then
-      DONE+=(engine)
       echo "✓ engine restarting — running conversations' Claude processes end; their next message resumes them"
     else
       echo "✗ engine did not accept the restart — docker compose restart engine"; exit 1
     fi
   else
-    echo "! engine changed but not restarted — rerun with --engine (it ends running conversations for a few seconds)"
+    echo "! engine changed but not restarted — rerun with --engine --all (it ends running conversations for a few seconds)"
   fi
 fi
 
@@ -253,10 +285,6 @@ for h in "${HOST[@]:-}"; do [ -n "$h" ] && echo "! host: $h"; done
 if [ "$FE_BLOCKED" = 1 ]; then
   echo "· marker not updated — rerun deploy after the host step so the frontend catches up"
 else
-  python3 - "$MARKER" "$HEAD" "$DIRTY" "${DONE[@]:-}" <<'PY'
-import json,sys,time
-m,commit,dirty,*services=sys.argv[1:]
-json.dump({"commit":commit,"at":int(time.time()),"services":[s for s in services if s],"dirty":int(dirty)},open(m,'w'))
-PY
-  echo "· recorded $SHORT in agent/data/deployed.json"
+  git update-ref "$MARKER" "$HEAD"
+  echo "· recorded $SHORT as deployed ($MARKER)"
 fi

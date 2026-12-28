@@ -38,7 +38,7 @@ for clone in "${CLONES[@]}"; do
   dir=$(cd "$clone" && pwd)
   name=$(basename "$dir")
   echo "── $name"
-  [ "$dir" != "$SRC" ] || { echo "✗ that is this checkout — deploy it with: docker compose run --rm deploy"; exit 1; }
+  [ "$dir" != "$SRC" ] || { echo "✗ that is this checkout — deploy it with: scripts/ship.sh"; exit 1; }
 
   if [ -n "$(git -C "$dir" status --porcelain)" ]; then
     echo "✗ local changes in $dir — an instance carries no code of its own:"

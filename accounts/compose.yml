@@ -27,8 +27,9 @@
 # Without them each backend generates its own into its own secrets.json.
 
 x-service: &service
-  # The main stack's images and dependencies. Never pulled, never installed
-  # here: `npm install` in two accounts would write the same volume at once.
+  # The checkout's images (docker compose build backend engine) and dependencies.
+  # Never pulled, never installed here: `npm install` in two accounts would write
+  # the same volume at once.
   pull_policy: never
   init: true
   # After a crash and after a reboot, so that routines run. `account.sh down` stops
@@ -336,7 +337,7 @@ networks:
     name: ${ACCOUNTS_NETWORK:-jarvis-accounts}-out
 
 volumes:
-  # Written by the main backend alone.
+  # Filled by the deploy tool, like the next one. The original backend also writes it.
   backend-node-modules:
     external: true
     name: ${ACCOUNT_BACKEND_MODULES:-jarvis_backend-node-modules}
