@@ -128,6 +128,9 @@ export interface Session {
   // A graceful close was initiated (reap, eviction, provider change) — the
   // exit handler must not report it as an error.
   closing: boolean
+  // The spawn-time config changed during its turn (recycleIdleSessions): the
+  // turn finishes on the old one, and the next message gets a new process.
+  outdated: boolean
   // Escalation timer armed by interrupt() and graceful closes.
   killTimer: NodeJS.Timeout | null
   stderrTail: string
@@ -277,6 +280,7 @@ export function ensureSession(opts: EnsureOptions): Session {
   if (!existing) return createSession(opts)
   // On its way out (one-shot done, reaped, evicted): its input is closed, so a
   // message written to it would vanish. Replace it; open streams follow.
+  retireOutdated(existing)
   if (existing.closing) return createSession({ ...opts, inheritSubscribers: existing.subscribers })
 
   const model = opts.model ?? existing.model
@@ -367,6 +371,7 @@ function createSession(opts: EnsureOptions): Session {
     ready: Promise.resolve(),
     oneShot: opts.oneShot ?? false,
     closing: false,
+    outdated: false,
     killTimer: null,
     stderrTail: '',
     contextWindow: windowForModel(opts.model),
@@ -394,6 +399,7 @@ function createSession(opts: EnsureOptions): Session {
  */
 export function warmSession(opts: EnsureOptions): 'existing' | 'started' | 'skipped' {
   const existing = sessions.get(opts.conversationId)
+  if (existing) retireOutdated(existing)
   if (existing && !existing.closing) return 'existing'
   if (sessions.size >= MAX_SESSIONS) return 'skipped'
   console.log(`[session] ${opts.conversationId}: warming`)
@@ -1474,8 +1480,9 @@ export function killSession(conversationId: string): boolean {
  * Used after a config change the CLI only reads at spawn time — installing or
  * a provider switch, say. Nothing is lost: the backend keeps the claude session
  * id and the replacement starts with --resume, so the conversation picks up
- * where it left off, now with the new config. Busy sessions are left alone
- * (killing a live turn would strand it) and reported back to the caller.
+ * where it left off, now with the new config. Busy sessions finish their turn
+ * (killing it would strand it), are replaced at the message after it, and are
+ * reported back to the caller.
  */
 export function recycleIdleSessions(): { recycled: string[]; busy: string[] } {
   const recycled: string[] = []
@@ -1483,6 +1490,7 @@ export function recycleIdleSessions(): { recycled: string[]; busy: string[] } {
   for (const sess of sessions.values()) {
     if (sess.closing) continue
     if (sess.status === 'busy') {
+      sess.outdated = true
       busy.push(sess.conversationId)
       continue
     }
@@ -1495,6 +1503,11 @@ export function recycleIdleSessions(): { recycled: string[]; busy: string[] } {
     )
   }
   return { recycled, busy }
+}
+
+/** Close a session whose config changed during its turn, now that the turn is over. */
+function retireOutdated(sess: Session): void {
+  if (sess.outdated && !sess.closing && sess.status === 'idle') closeSession(sess, { graceful: true })
 }
 
 function closeSession(sess: Session, opts: { graceful: boolean }): void {

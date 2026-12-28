@@ -283,7 +283,7 @@ app.post('/restart', async () => {
 
 // POST /recycle — close idle sessions so the next turn spawns with fresh
 // config (a provider switch). Busy sessions finish their turn on
-// the old config and are reported back.
+// the old config, are replaced after it, and are reported back.
 app.post('/recycle', async () => recycleIdleSessions())
 
 // GET /commands — the slash commands a chat can run (see commands.ts).
