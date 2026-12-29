@@ -41,8 +41,8 @@ the skill is for and the requests that should activate it.
 
 ## Writing one
 
-Build the body in a file, then send it as JSON with python3 (jq is not
-installed) — that handles the quoting:
+Build the body in a file, then send it as JSON with python3 — that handles the
+quoting:
 
 ```bash
 cat > /tmp/skill.md <<'MD'

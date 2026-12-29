@@ -227,7 +227,7 @@ Read them on demand — this is always current and needs no restart.
 A skill only tells you *which* connector id it needs — the mechanism lives in the
 `connectors` skill. **Invoke it before using any external service's credentials.**
 It has the full reference: the shell loader, inventory, adding/editing, the proxy
-passthrough, and which mailbox maps to whom. (jq is not installed; use `python3`.)
+passthrough, and which mailbox maps to whom.
 Some connectors withhold their secret values from you on purpose (`access:
 "proxy"`): you call the service through the backend's proxy, which adds the
 credential. Never look for the value another way.
