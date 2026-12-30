@@ -15,8 +15,11 @@ const person = { authorization: 'Bearer test-person' }
 
 test('the rows suggested for a service give the keys its shipped skill reads', () => {
   const skills = join(import.meta.dirname, '../../agent/skills')
+  // Shipped: those .gitignore lets through. A checkout also holds its owner's own.
+  const ignore = readFileSync(join(import.meta.dirname, '../../.gitignore'), 'utf8')
+  const shipped = new Set([...ignore.matchAll(/^!agent\/skills\/([^/\n]+)\/$/gm)].map((m) => m[1]))
   const checked: string[] = []
-  for (const dir of readdirSync(skills)) {
+  for (const dir of readdirSync(skills).filter((d) => shipped.has(d))) {
     const line = readFileSync(join(skills, dir, 'SKILL.md'), 'utf8').split('\n').find((l) => /^Uses the \*\*`/.test(l))
     if (!line) continue
     const id = /`([^`]+)`/.exec(line)![1]
