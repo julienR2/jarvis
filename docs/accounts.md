@@ -12,20 +12,39 @@ browser → frontend → router ──┬─ acct-<id>:3005 ── engine, brows
              (shared network) └─ stt:9000
 ```
 
-Off by default: without the steps below there is no router and nothing here runs.
+This is how Jarvis runs. Without the steps below there is no router and nothing here runs.
 On an install already in use, its data is out of reach from the moment the router is in
 front, until it is moved into an account ("Moving an original install into an account").
 
 ## Turning it on
 
+On a fresh clone, one command does all of this section, and ends with the address and the
+setup code:
+
+```bash
+scripts/install.sh
+```
+
+It can be run again: it looks before each step, and stops rather than change a `.env` line
+or a launcher that says otherwise. It needs Linux with a systemd user session, Docker
+Engine 28 and Compose 2.24 or later, Node 22 or later, git, and uid 1000. It is for a first
+install with the default settings. An older install with data, a second one on the same host
+or one with `ACCOUNTS_…` settings is done by hand.
+
+The images and volumes are those of a Compose project called `jarvis`: the script writes
+`COMPOSE_PROJECT_NAME=jarvis` in `.env`, so the checkout can have any name. It takes the
+steps below in another order: 2, 3 and 4 with `ORIGINAL_INSTALL=0`, then
+`docker compose up -d`, then the deploy and the images of step 1. By hand:
+
 1. The main stack has run once (`frontend/dist`), and so has one deploy
    (`scripts/ship.sh`): it builds the images and fills the dependency volumes accounts
-   use. Neither needs the original backend. Accounts never pull an image: if the
-   install does not run the browser of Settings → Browser, get it once with
-   `docker compose --profile browser pull chromium browser-mcp`.
+   use. Neither needs the original backend. Accounts never pull an image: get those of
+   `accounts/compose.yml` once, with `docker pull` (`node:25`,
+   `mcr.microsoft.com/playwright/mcp`, `lscr.io/linuxserver/chromium:latest`).
 2. `accounts/account.sh release` exports the last commit and creates the
-   `jarvis-accounts` network.
-3. Install the launcher, `~/.config/systemd/user/jarvis-launcher.service`, with the
+   `jarvis-accounts` network, which has to exist before step 4.
+3. Install the launcher, which makes the directory the router mounts,
+   `~/.config/systemd/user/jarvis-launcher.service`, with the
    absolute paths of node (22 or later) and of the checkout:
 
    ```ini
