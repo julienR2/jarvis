@@ -75,6 +75,15 @@ stack_wait_for() {
 }
 
 stack_up() {
+  # One stack at a time for a checkout, whichever container asks: each is a backend, a
+  # vite server and two browsers, and six at once exhausted the host's memory. Held
+  # for as long as anything of this stack lives.
+  exec 8>"$E2E_DIR/.stack.lock"
+  if ! flock -n 8; then
+    echo "· another e2e stack runs on this checkout: waiting for it, ${E2E_LOCK_WAIT:-900} s at most" >&2
+    flock -w "${E2E_LOCK_WAIT:-900}" 8 || { echo "it still runs: not started" >&2; return 3; }
+  fi
+
   for port in "$API_PORT" "$WEB_PORT" "$ENGINE_PORT" "$SPARE_PORT" "$ROUTER_PORT"; do
     # A TCP connect, not an HTTP probe: the backend answers 404 on `/` and would
     # go unnoticed by anything that only accepts a 2xx as "in use".

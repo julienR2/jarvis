@@ -54,7 +54,8 @@ steps below in another order: 2, 3 and 4 with `ORIGINAL_INSTALL=0`, then
    [Service]
    ExecStart=%h/.local/node/bin/node %h/workspace/jarvis/main/accounts/launcher.mjs
    # Settings of account.sh, if any: Environment=ACCOUNTS_SUBNETS=10.213
-   Restart=on-failure
+   # always: stopped with SIGTERM (a memory watchdog) it exits cleanly, which is no failure
+   Restart=always
 
    [Install]
    WantedBy=default.target

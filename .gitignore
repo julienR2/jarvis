@@ -60,6 +60,7 @@ agent/rules/*
 
 # e2e artefacts (screenshots, traces) from a failed run
 e2e/results/
+e2e/.stack.lock
 
 # landing page build output
 site/_site/

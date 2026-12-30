@@ -44,7 +44,9 @@ previewed by pointing at it. Instead `e2e/` starts a throwaway stack on demand �
 the source on disk, its own `mktemp` database seeded with fixtures, a vite dev
 server and a stub engine — and `e2e/shot.sh --out <dir> <route>…` screenshots
 it. About ten seconds, and prod's data is never opened. It runs wherever the
-suite does: in the deploy container, not in the agent's.
+suite does: in the deploy container, not in the agent's. One stack at a time for a
+checkout: a second one waits for the first, then gives up (`e2e/stack.sh`). Never start
+several in parallel to go faster: each takes about 3 GB.
 
 **Recovery strategy**: done with git on the host, in the repo. First discard
 uncommitted changes (`git restore`, or `git clean` for new files). If the repo

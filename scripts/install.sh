@@ -82,7 +82,8 @@ Description=Starts Jarvis accounts for the router
 
 [Service]
 ExecStart=$NODE $PWD/accounts/launcher.mjs
-Restart=on-failure
+# always: stopped with SIGTERM (a memory watchdog) it exits cleanly, which is no failure
+Restart=always
 
 [Install]
 WantedBy=default.target
