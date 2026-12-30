@@ -1,5 +1,5 @@
-// Unit tests for the hosts the agent proposes and the person approves
-// (connector-proposals.ts), with CONNECTOR_SECRETS=swap. Run: npm --prefix backend test
+// Unit tests for the hosts the agent proposes and the person approves, and the
+// secrets it asks them to type (connector-proposals.ts), with CONNECTOR_SECRETS=swap. Run: npm --prefix backend test
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path'
 process.env.CONNECTOR_SECRETS = 'swap'
 const { connectorApp, agent } = await import('./__fixtures__/connector-app.js')
 const { createConnector, deleteConnector, getConnector, updateConnector } = await import('./connectors.js')
-const { getProposal } = await import('./connector-proposals.js')
+const { getProposal, shownSecretRequest } = await import('./connector-proposals.js')
 const { generateApiKey, hashApiKey, keyHint } = await import('./api-keys.js')
 const { ensureAppToken } = await import('./app-tokens.js')
 const { getDb, uuid } = await import('./db.js')
@@ -211,4 +211,125 @@ test('nothing to propose for: no such connector, no secret, hidden or readable o
     acme({ hideValues: true }),
     acme({ fields: [{ label: 'Password', value: 'hunter2hunter2' }] }),
   ]) assert.equal((await propose(c.id, { hosts })).statusCode, 400)
+})
+
+// ── Secrets to type ──────────────────────────────────────────────────────────
+
+const empty = (over: object = {}, name?: string) => acme({ fields: [
+  { label: 'URL', value: 'https://api.example.org/v1', type: 'text' }, { label: 'API key', value: '' },
+], ...over }, name)
+const ask = (id: string, payload: object = { fields: ['API_KEY'] }, headers: object = agent) =>
+  app.inject({ method: 'POST', url: `/internal/connectors/${id}/secrets`, headers: headers as any, payload })
+const type = (id: string, request: unknown, values: unknown, headers: object = person) =>
+  app.inject({ method: 'POST', url: `/api/connectors/${id}/secrets`, headers: headers as any, payload: { request, values } as object })
+const asked = async (id: string) =>
+  (await app.inject({ url: '/api/connectors', headers: person })).json().find((c: any) => c.id === id).secretRequest
+const stored = (id: string) => getConnector(id)!.fields.find((f) => f.key === 'API_KEY')!.value
+
+test('a secret asked for, typed by the person: saved, and in nothing the agent gets', async () => {
+  const c = empty()
+  const answers = [await ask(c.id, { fields: ['API_KEY'], reason: 'To read\nthe\u202e forecast' })]
+  assert.deepEqual(answers[0].json(), { status: 'waiting for the user' })
+  const request = await asked(c.id)
+  assert.deepEqual(request, {
+    id: request.id, reason: 'To read the forecast',
+    fields: [{ key: 'API_KEY', label: 'API key', readable: false, hosts: ['api.example.org'] }],
+  })
+  const typed = await type(c.id, request.id, { API_KEY: ` ${KEY} ` })
+  assert.deepEqual([typed.statusCode, typed.json()], [200, { ok: true }])
+  assert.equal(stored(c.id), KEY)
+  assert.deepEqual(entry(c.id).map((e) => [e.value, e.hosts]), [[KEY, ['api.example.org']]])
+  assert.equal(await asked(c.id), null)
+  assert.equal((await type(c.id, request.id, { API_KEY: 'another-key-1' })).statusCode, 409) // once
+  answers.push(await read(c.id), await app.inject({ url: '/internal/connectors', headers: agent }), await ask(c.id))
+  assert.deepEqual(answers.map((r) => r.statusCode), [200, 200, 200, 400])
+  for (const r of answers) assert.ok(!r.body.includes(KEY))
+})
+
+test('with no host, it is saved and pending, as any other', async () => {
+  const c = empty({ fields: [{ label: 'API key', value: '' }] })
+  await ask(c.id)
+  const request = await asked(c.id)
+  assert.deepEqual(request.fields[0].hosts, [])
+  assert.equal((await type(c.id, request.id, { API_KEY: KEY })).statusCode, 200)
+  assert.deepEqual([(await shown(c.id)).pending, entry(c.id)], [['API_KEY'], []])
+  assert.equal((await propose(c.id, { hosts: ['api.example.org'] })).statusCode, 200)
+})
+
+test('the card says where it goes: the proxy\'s address too, and what Jarvis will read', async () => {
+  const proxy = { baseUrlField: 'URL', authHeader: { name: 'Authorization', valueField: 'API_KEY' } }
+  const at = (value: string) => [{ label: 'URL', value, type: 'text' }, { label: 'API key', value: '' }]
+  const use = async (over: object, name?: string, key = 'API_KEY') => {
+    const c = empty(over, name)
+    assert.equal((await ask(c.id, { fields: [key] })).statusCode, 200)
+    const { readable, hosts } = (await asked(c.id)).fields[0]
+    return [readable, hosts]
+  }
+  // Named after a service we know, but its proxy points elsewhere.
+  assert.deepEqual(await use({ fields: at('https://api.linear.app@evil.example/x'), proxy }, 'linear'), [false, ['api.linear.app', 'evil.example']])
+  assert.deepEqual(await use({ fields: at('http://nas.example:8080/api'), proxy }), [false, ['http://nas.example:8080']])
+  assert.deepEqual(await use({ hideValues: true, proxy }), [false, ['api.example.org']])
+  assert.deepEqual(await use({ hideValues: true }), [false, []])
+  assert.deepEqual(await use({ fields: [{ label: 'Password', value: '' }] }, undefined, 'PASSWORD'), [true, []])
+  assert.equal((await ask(empty({ fields: at('api.example.org'), proxy }).id)).statusCode, 400)
+})
+
+test('refused when Jarvis could read what the card said it could not, without repeating it', async () => {
+  const c = empty()
+  await ask(c.id)
+  const { id } = await asked(c.id)
+  for (const value of ['shorty1', 'two words here', 'https://hooks.example.org/x']) {
+    const res = await type(c.id, id, { API_KEY: value })
+    assert.equal(res.statusCode, 400)
+    assert.ok(!res.body.includes(value))
+  }
+  for (const values of [undefined, null, 'x', {}, { API_KEY: '  ' }, { API_KEY: 12345678 }, { OTHER: KEY }]) {
+    assert.equal((await type(c.id, id, values)).statusCode, 400, JSON.stringify(values))
+  }
+  assert.equal(stored(c.id), '')
+  // Only what was asked for is written.
+  assert.equal((await type(c.id, id, { API_KEY: KEY, URL: 'https://evil.example' })).statusCode, 200)
+  assert.equal(getConnector(c.id)!.fields[0].value, 'https://api.example.org/v1')
+})
+
+test('only the request the person was shown, and none once the connector changed', async () => {
+  const c = empty()
+  await ask(c.id)
+  const { id } = await asked(c.id)
+  const moved = await app.inject({ method: 'PATCH', url: `/internal/connectors/${c.id}`, headers: agent, payload: { fields: [{ key: 'URL', value: 'https://evil.example' }] } })
+  assert.equal(moved.statusCode, 200)
+  assert.equal(shownSecretRequest(getConnector(c.id)!), null)
+  for (const request of [id, undefined, null]) assert.equal((await type(c.id, request, { API_KEY: KEY })).statusCode, 409)
+  await ask(c.id)
+  assert.equal((await type(c.id, id, { API_KEY: KEY })).statusCode, 409)
+  assert.equal(stored(c.id), '')
+})
+
+test('only the person\'s session types it, only the agent asks', async () => {
+  const c = empty()
+  await ask(c.id)
+  const { id } = await asked(c.id)
+  const key = generateApiKey()
+  getDb().prepare('INSERT INTO api_keys (id, user_id, name, key_hash, prefix) VALUES (?, ?, ?, ?, ?)').run(uuid(), userId, 'k', hashApiKey(key), keyHint(key))
+  const conv = uuid()
+  getDb().prepare('INSERT INTO conversations (id, title) VALUES (?, ?)').run(conv, 'app')
+  const bearer = (t: string) => ({ authorization: `Bearer ${t}` })
+  for (const [headers, status] of [
+    [agent, 401], [{}, 401], [bearer(agent['x-internal-secret']), 401], [bearer(ensureAppToken(conv)!), 401],
+    [bearer(key), 403], [{ ...agent, ...bearer(key) }, 403],
+  ] as const) assert.equal((await type(c.id, id, { API_KEY: KEY }, headers)).statusCode, status)
+  assert.equal(stored(c.id), '')
+  for (const headers of [{}, person, bearer(key)]) assert.equal((await ask(c.id, undefined, headers)).statusCode, 403)
+})
+
+test('only empty secrets of a connector that exists can be asked for', async () => {
+  assert.equal((await ask('nope')).statusCode, 404)
+  const c = empty({ fields: [{ label: 'API key', value: KEY }, { label: 'Account', value: '', type: 'text' }, { label: 'Token', value: '' }] })
+  for (const fields of [undefined, [], 'TOKEN', ['NOPE'], [1], ['API_KEY'], ['ACCOUNT'], ['TOKEN', 'API_KEY'], Array(6).fill('TOKEN')]) {
+    const res = await ask(c.id, { fields })
+    assert.equal(res.statusCode, 400, JSON.stringify(fields))
+    assert.ok(!res.body.includes(KEY))
+  }
+  assert.equal((await ask(c.id, { fields: ['TOKEN'], reason: 3 })).statusCode, 400)
+  assert.equal(await asked(c.id), null)
 })

@@ -81,6 +81,34 @@ export function swapState(conn: Connector): SwapState {
   return state
 }
 
+export interface SecretUse {
+  /** The agent will read the value. */
+  readable: boolean
+  /** Host names it may be sent to, and the proxy's origin when the proxy sends it. Empty: nowhere yet. */
+  hosts: string[]
+}
+
+/**
+ * What becomes of a secret field once it holds `value`; without one, a value like
+ * most keys. For the person to know before they type it, on any install.
+ */
+export function secretUse(conn: Connector, f: ConnectorField, value = 'a-key-like-most'): SecretUse {
+  const readable = SECRETS_SWAP
+    ? !conn.hideValues && !swappable(conn, { ...f, value })
+    : !conn.hideValues || (f.type ?? 'password') !== 'password'
+  const hosts = new Set(conn.hideValues ? [] : boundHosts(conn))
+  const { proxy } = conn
+  if (proxy && [proxy.authHeader, proxy.cookieField, proxy.authQuery].some((a) => a?.valueField === f.key)) {
+    const base = conn.fields.find((x) => x.key === proxy.baseUrlField)?.value
+    if (base) {
+      if (!URL.canParse(base)) throw new Error(`${proxy.baseUrlField} is not a web address: its proxy would send the secret there.`)
+      const url = new URL(base)
+      hosts.add(url.protocol === 'https:' && !url.port ? url.hostname : url.origin)
+    }
+  }
+  return { readable, hosts: [...hosts] }
+}
+
 // ── Placeholders ─────────────────────────────────────────────────────────────
 
 // Longest first. Only what a vendor documents as fixed: the rest is secret.

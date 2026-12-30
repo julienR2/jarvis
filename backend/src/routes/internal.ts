@@ -8,7 +8,7 @@ import { readFileSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import { getDb, uuid, normalizeEffort } from '../db.js'
 import { processMessage, type Attachment } from './conversations.js'
-import { getProposal, proposeHosts } from '../connector-proposals.js'
+import { getProposal, proposeHosts, requestSecrets } from '../connector-proposals.js'
 import { swapState } from '../connector-swap.js'
 import { agentUpdateConnector, getAllConnectors, getConnector, holdsSecret, isSecretField, type AgentConnectorInput, type ConnectorField } from '../connectors.js'
 import { listOneConnections, oneActive } from '../one.js'
@@ -948,6 +948,19 @@ export async function internalRoutes(app: FastifyInstance) {
       return { ...proposal, status: 'waiting for the user' }
     } catch (err: any) {
       return reply.code(400).send({ error: err?.message ?? 'Invalid proposal' })
+    }
+  })
+
+  // POST /connectors/:id/secrets { fields, reason? } — the agent asks the person to
+  // type empty secrets. Same: only recorded, and answered with a route of their own.
+  app.post<{ Params: { id: string } }>('/connectors/:id/secrets', async (req, reply) => {
+    if (!checkSecret(req, reply)) return
+    if (!getConnector(req.params.id)) return reply.code(404).send({ error: 'Unknown connector' })
+    try {
+      requestSecrets(req.params.id, (req.body ?? {}) as { fields?: unknown; reason?: unknown })
+      return { status: 'waiting for the user' }
+    } catch (err: any) {
+      return reply.code(400).send({ error: err?.message ?? 'Invalid request' })
     }
   })
 

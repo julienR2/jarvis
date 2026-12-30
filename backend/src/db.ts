@@ -830,6 +830,10 @@ export function initDb(): void {
   try {
     db.exec(`ALTER TABLE connectors ADD COLUMN hosts_proposal_json TEXT`)
   } catch { /* already exists */ }
+  // Empty secrets the agent asks the person to type (connector-proposals.ts). Never a value.
+  try {
+    db.exec(`ALTER TABLE connectors ADD COLUMN secret_request_json TEXT`)
+  } catch { /* already exists */ }
   // What the agent holds in place of a secret it may use (connector-swap.ts).
   db.exec(`
     CREATE TABLE IF NOT EXISTS connector_placeholders (

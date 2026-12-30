@@ -746,6 +746,7 @@ function toolLabel(name: string, input: any): string {
 
   if (name === REVIEW_TOOL) return input?.note ? `Text for you to review: ${input.note}` : 'Text for you to review'
   if (name === HOSTS_TOOL) return 'Asking where a key may be sent'
+  if (name === SECRETS_TOOL) return 'Asking you for a secret'
 
   // MCP tools arrive as mcp__<server>__<action>.
   const mcp = /^mcp__([^_]+(?:_[^_]+)*?)__(.+)$/.exec(name)
@@ -1184,14 +1185,17 @@ function parkAsk(
 export const REVIEW_TOOL = 'mcp__jarvis__review_text'
 /** Asks where a connector's secret may be sent; same. */
 const HOSTS_TOOL = 'mcp__jarvis__propose_hosts'
+/** Asks the person to type a connector's secret; same. */
+const SECRETS_TOOL = 'mcp__jarvis__request_secrets'
 /** The notify tool: it leaves its own line (the outcome), so its call gets none. */
 const NOTIFY_TOOL = 'mcp__jarvis__notify'
 
 /**
  * Jarvis's own tools, served in-process: review_text, a text the person is
  * about to send or publish, shown in the chat to edit and approve; notify, the
- * model asking for a badge or a push (backend notify.ts); and, where connectors'
- * secrets are placeholders, propose_hosts (backend connector-proposals.ts).
+ * model asking for a badge or a push (backend notify.ts); request_secrets, a card
+ * to type a connector's secret into; and, where connectors' secrets are
+ * placeholders, propose_hosts (both backend connector-proposals.ts).
  *
  * review_text parks itself rather than going through canUseTool: in `auto` permission
  * mode the classifier may wave an MCP call through without asking, and this
@@ -1260,6 +1264,7 @@ function jarvisServer(sess: Session) {
           return { content: [{ type: 'text' as const, text }] }
         },
       ),
+      secretsTool(sess),
       ...(process.env.CONNECTOR_SECRETS === 'swap' ? [hostsTool(sess)] : []),
     ],
   })
@@ -1280,32 +1285,57 @@ const hostsTool = (sess: Session) =>
       hosts: z.array(z.string()).min(1).max(5).describe('Full host names the service\'s own documentation gives, e.g. ["api.example.com"].'),
       reason: z.string().max(200).optional().describe('One short sentence, in their language: what it is needed for.'),
     },
-    async (args, extra) => {
-      const text = await callProposeHosts(args).then(
-        async (refused) => {
-          if (refused) return `Not asked: ${refused}`
-          const signal = (extra as { signal?: AbortSignal } | undefined)?.signal ?? new AbortController().signal
-          const answer = await parkAsk(sess, HOSTS_TOOL, args, null, signal)
-          const said = answer.behavior === 'allow' ? 'The user answered.' : answer.message || 'The user refused.'
-          return `${said}\n\nRead the connector again: \`hosts\` says where its secrets may go now. Do not propose a refused host again unless they ask.`
-        },
-        (err: Error) => `Not asked: ${err.message}`,
-      )
-      return { content: [{ type: 'text' as const, text }] }
-    },
+    async (args, extra) => askAbout(sess, HOSTS_TOOL, 'hosts', args, extra, (answer) => {
+      const said = answer.behavior === 'allow' ? 'The user answered.' : answer.message || 'The user refused.'
+      return `${said}\n\nRead the connector again: \`hosts\` says where its secrets may go now. Do not propose a refused host again unless they ask.`
+    }),
   )
 
+/** The same for empty secrets: the card sends them to the backend, and nothing of them comes back here. */
+const secretsTool = (sess: Session) =>
+  tool(
+    'request_secrets',
+    'Ask the user to type a connector\'s secret (an API key, a token, a password) in a card in the chat. It goes straight ' +
+      'to the connector, never through you. Use it every time instead of asking them to paste one in the chat. Only for ' +
+      'fields of an existing connector that are still empty.',
+    {
+      connector: z.string().min(1).describe('The connector\'s id.'),
+      fields: z.array(z.string()).min(1).max(5).describe('The keys of its empty secret fields, e.g. ["API_KEY"].'),
+      reason: z.string().max(200).optional().describe('One short sentence, in their language: what it is for. Where to find it goes in the chat, before the call.'),
+    },
+    async (args, extra) => askAbout(sess, SECRETS_TOOL, 'secrets', args, extra, (answer) =>
+      answer.behavior === 'allow'
+        ? 'The user typed it and it is saved. Read the connector again: its answer says how to use it.'
+        : `${answer.message || 'The user declined.'}\n\nDo not ask for the value in the chat, and do not show this card again unless they want it.`),
+  )
+
+/** Records a request about a connector with the backend, then waits for the person. */
+async function askAbout(
+  sess: Session,
+  toolName: string,
+  what: 'hosts' | 'secrets',
+  args: { connector: string } & Record<string, unknown>,
+  extra: unknown,
+  outcome: (answer: PermissionResult) => string,
+) {
+  const refused = await recordRequest(what, args).catch((err: Error) => err.message)
+  if (refused !== null) return { content: [{ type: 'text' as const, text: `Not asked: ${refused}` }] }
+  const signal = (extra as { signal?: AbortSignal } | undefined)?.signal ?? new AbortController().signal
+  const answer = await parkAsk(sess, toolName, args, null, signal)
+  return { content: [{ type: 'text' as const, text: outcome(answer) }] }
+}
+
 /** Null once recorded, or why it was not. */
-async function callProposeHosts(args: { connector: string; hosts: string[]; reason?: string }): Promise<string | null> {
+async function recordRequest(what: 'hosts' | 'secrets', { connector, ...body }: { connector: string } & Record<string, unknown>): Promise<string | null> {
   const backend = process.env.BACKEND_URL || 'http://backend:3005'
-  const res = await fetch(`${backend}/internal/connectors/${encodeURIComponent(args.connector)}/hosts`, {
+  const res = await fetch(`${backend}/internal/connectors/${encodeURIComponent(connector)}/${what}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Internal-Secret': internalSecret() ?? '' },
-    body: JSON.stringify({ hosts: args.hosts, reason: args.reason }),
+    body: JSON.stringify(body),
   })
   if (res.ok) return null
-  const body = (await res.json().catch(() => ({}))) as { error?: string }
-  return body.error ?? `the backend answered ${res.status}`
+  const answer = (await res.json().catch(() => ({}))) as { error?: string }
+  return answer.error ?? `the backend answered ${res.status}`
 }
 
 /** Hand a notify call to the backend, which knows the chat's mode. */

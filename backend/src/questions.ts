@@ -87,6 +87,9 @@ export const REVIEW_TOOL = 'mcp__jarvis__review_text'
  */
 export const HOSTS_TOOL = 'mcp__jarvis__propose_hosts'
 
+/** Same, for empty secrets of a connector the person types in the card. The values never come back here. */
+export const SECRETS_TOOL = 'mcp__jarvis__request_secrets'
+
 /** A review_text draft: the text, and what goes out with it. */
 export interface ReviewDraft {
   text: string
@@ -133,6 +136,7 @@ export function describePending(q: Pick<PendingQuestion, 'tool_name' | 'input'>)
   const review = reviewOf(q)
   if (review) return `Review before sending: ${review.note || (review.to && `to ${review.to}`) || firstLine(review.text)}`
   if (q.tool_name === HOSTS_TOOL) return `Where may the key of "${q.input.connector}" be sent?`
+  if (q.tool_name === SECRETS_TOOL) return `A secret to type for "${q.input.connector}"`
   const input = q.input as Record<string, unknown>
   const detail =
     typeof input.description === 'string' ? input.description

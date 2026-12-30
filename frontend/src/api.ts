@@ -520,6 +520,9 @@ export const api = {
   /** Answer the hosts Jarvis proposes, as they were shown. Refused (409) if they changed since. */
   answerHosts: (id: string, hosts: string[], answer: 'approve' | 'refuse') =>
     request<{ ok: true }>('POST', `/connectors/${id}/hosts/${answer}`, { hosts }),
+  /** Give the secrets Jarvis asks for, straight to the connector. Refused (409) if the request changed since. */
+  fillSecrets: (id: string, requestId: string, values: Record<string, string>) =>
+    request<{ ok: true }>('POST', `/connectors/${id}/secrets`, { request: requestId, values }),
   deleteConnector: (id: string) => request<{ ok: boolean }>('DELETE', `/connectors/${id}`),
 
   // One (withone.ai) — managed connectors
@@ -813,6 +816,9 @@ export const REVIEW_TOOL = 'mcp__jarvis__review_text'
 /** Hosts proposed for a connector's secrets. The card shows what the backend holds (HostsRequest). */
 export const HOSTS_TOOL = 'mcp__jarvis__propose_hosts'
 
+/** A connector's empty secrets, to type in the card (SecretsRequest). */
+export const SECRETS_TOOL = 'mcp__jarvis__request_secrets'
+
 export interface ReviewDraft {
   text: string
   /** A few words on what it is and where it goes, when Jarvis gave them. */
@@ -846,6 +852,7 @@ export function describePending(q: PendingQuestion): string {
   const review = reviewOf(q)
   if (review) return `Review before sending: ${review.note || (review.to && `to ${review.to}`) || review.text.trim().split('\n')[0]}`
   if (q.tool_name === HOSTS_TOOL) return `Where may the key of "${q.input.connector}" be sent?`
+  if (q.tool_name === SECRETS_TOOL) return `A secret to type for "${q.input.connector}"`
   const input = q.input as Record<string, unknown>
   const detail =
     typeof input.description === 'string' ? input.description
@@ -1142,6 +1149,12 @@ export interface ConnectorInfo {
     /** Hosts it proposes, waiting for an answer. */
     proposal: { hosts: string[]; reason: string } | null
   }
+  /** Empty secrets Jarvis asks for, and what becomes of each once typed. */
+  secretRequest?: {
+    id: string
+    reason: string
+    fields: Array<{ key: string; label: string; readable: boolean; hosts: string[] }>
+  } | null
   created_at: number
   updated_at: number
 }

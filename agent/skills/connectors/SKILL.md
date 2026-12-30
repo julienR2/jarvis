@@ -54,6 +54,22 @@ Each connector has an `access`, which the user sets in Settings → Connectors.
   Never try to find the value another way, and never ask the user to paste it
   into the chat: keeping it out of your reach is the whole point.
 
+### A secret that is missing
+
+Never ask the user to paste a secret (API key, token, password) in the chat: it
+would stay there. When a connector's secret field is empty, call your
+`request_secrets` tool (connector id, field keys, a short reason). It shows a card
+where they type it, which goes straight to the connector, and waits. Say first, in
+the chat, where to find the key. Then read the connector again.
+
+- Only for an empty secret field of a connector that exists. A URL, an address or
+  an account id is no secret: ask for it in the chat.
+- Set the rest first (the service's URL, the proxy): the card shows where the
+  secret will go, and any change to the connector drops the request.
+- To replace a secret already there, send them to Settings → Connectors.
+- If they decline, do not insist, and do not ask for the value another way.
+- Without that tool, ask them to fill it in Settings → Connectors.
+
 ### Placeholders
 
 On some installs a secret field comes back with `"placeholder": true`: its
@@ -180,8 +196,11 @@ form already has the right rows. Editing opens the same form; everything else
 each field is derived from its label automatically; existing keys are preserved.
 
 **Creating** a connector is the user's: `/api/connectors` needs a user session,
-which you never hold. When a service needs credentials that aren't there, tell
-the user exactly which fields to add (labels and where to find the values).
+which you never hold. When a service has no connector, ask them to add one there:
+its name is enough. Then add its fields yourself, as below, with the secret ones
+empty (`"value": "", "type": "password"`), and ask for those with `request_secrets`
+(see [A secret that is missing](#a-secret-that-is-missing)). A connector that already
+holds a secret may refuse your change (403): then tell the user exactly which fields to add there.
 
 **Changing** one you can do yourself, when its `access` is `values` — you
 already read everything it holds. Add a field, give one a new value, set or
@@ -190,7 +209,8 @@ remove its proxy:
 ```bash
 curl -s -X PATCH -H "X-Internal-Secret: $INTERNAL_SECRET" -H "Content-Type: application/json" \
   "$BACKEND_URL/internal/connectors/<id>" -d '{
-    "fields": [{ "label": "API token", "value": "…", "type": "password" }],
+    "fields": [{ "label": "Service URL", "value": "https://api.example.org", "type": "text" },
+               { "label": "API token", "value": "", "type": "password" }],
     "proxy": { "baseUrlField": "SERVICE_URL",
                "authHeader": { "name": "Authorization", "valueField": "API_TOKEN", "prefix": "Bearer " } }
   }'
@@ -224,7 +244,8 @@ superuser is, and should not have to. Decide as a careful administrator would:
 
 Ask first only when the change cannot be undone, gives an app more than
 read access, or needs something you cannot get yourself (a key only the user
-can create — then say exactly where to click, in their words). Refused (403) for a connector whose `access` is `proxy`
+can create — then say exactly where to click, in their words, and take it with
+`request_secrets`). Refused (403) for a connector whose `access` is `proxy`
 or `none`: that one only the user changes, in Settings → Connectors.
 
 There is **no hardcoded connector catalog** — every connector is just a DB row.

@@ -5,7 +5,7 @@ import { conversationByAppToken } from '../app-tokens.js'
 import { SECRETS_SWAP } from '../secrets.js'
 import { hasInternalSecret } from '../security.js'
 import { SERVICES } from '../connector-hosts.js'
-import { answerProposal, getProposal } from '../connector-proposals.js'
+import { answerProposal, fillSecrets, getProposal, shownSecretRequest } from '../connector-proposals.js'
 import { swapState } from '../connector-swap.js'
 import type { Connector, ConnectorInput } from '../connectors.js'
 import {
@@ -35,6 +35,7 @@ export async function connectorRoutes(app: FastifyInstance) {
   app.get('/', auth, async () => {
     return getAllConnectors().map((c) => ({
       ...withSwap(c),
+      secretRequest: shownSecretRequest(c),
       fields: c.fields.map(({ key, label, type }) => ({ key, label, type })),
     }))
   })
@@ -98,6 +99,20 @@ export async function connectorRoutes(app: FastifyInstance) {
       return { ok: true }
     })
   }
+
+  // POST /:id/secrets { request, values } — the secrets Jarvis asked for, typed in its
+  // card. Same rule. The value goes from here to the connector, and into no answer.
+  app.post<{ Params: { id: string } }>('/:id/secrets', sessionOnly, async (req, reply) => {
+    const { request, values } = (req.body ?? {}) as { request?: unknown; values?: unknown }
+    try {
+      if (!fillSecrets(req.params.id, request, values)) {
+        return reply.code(409).send({ error: 'This request changed, or was already answered.' })
+      }
+    } catch (err: any) {
+      return reply.code(400).send({ error: err?.message ?? 'Invalid value' })
+    }
+    return { ok: true }
+  })
 
   // ── Proxy ──────────────────────────────────────────────────────────────────
   // Parse form-encoded bodies for the write proxy (act=rm etc.)

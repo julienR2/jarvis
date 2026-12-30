@@ -82,12 +82,17 @@ export function HostsAnswer({ question, onDecide }: {
   if (connector?.swap?.proposal) {
     return <HostsRequest connector={connector} onAnswered={(a) => onDecide(a === 'approve' ? 'allow' : 'deny')} onChanged={load} />
   }
+  return <Settled onContinue={() => onDecide('deny', 'Already settled in Settings → Connectors.')} />
+}
+
+/** What Jarvis waits for no longer stands: let it go on. */
+export function Settled({ onContinue }: { onContinue: () => void }) {
   return (
     <div className='flex flex-wrap items-center gap-2 text-[13px] text-text-primary'>
       This request was already answered, or the connector changed.
       <button
         type='button'
-        onClick={() => onDecide('deny', 'Already settled in Settings → Connectors.')}
+        onClick={onContinue}
         className='rounded-lg border border-border px-3 py-1.5 text-text-secondary transition-colors hover:text-text-primary'
       >
         Continue

@@ -520,6 +520,15 @@ change to the connector drops it. Approved hosts are added to those it had, and 
 the hosts set on the connector (1. above). An `http://` service, or one on another port,
 has no host to approve: use the backend's proxy, below.
 
+**The agent asks for a secret with a card** (its `request_secrets` tool, or
+`POST /internal/connectors/<id>/secrets`), on every install. The person types it in the
+chat's card, which sends it to `POST /api/connectors/<id>/secrets`: into the connector,
+never into the chat, the tool's answer or the engine. Same rule as for hosts: only their
+session, only the request they were shown, and any change to the connector drops it.
+Only empty secret fields can be asked for; changing one stays in Settings. The card says
+where each value will be sent, or that the agent will be able to read it, and refuses a
+value that would be readable when it said otherwise.
+
 **A secret that cannot be put in is readable**, as on the original install: mail (IMAP,
 SMTP), website logins, keys that sign, SSH, a value with a space or shorter than 8
 characters. A key that signs is never sent: something is computed with it, and with a
@@ -595,6 +604,6 @@ connector, which host, never the value.
   stopped, is not found (above). A hook called while disabled can stay unknown for
   up to a minute after it is enabled.
 - No disk quota. `ACCOUNTS_ROOT` is not in any backup set up here.
-- Around connectors: a card in the chat to type a secret into, keeping one from
-  routines, a person's approval before what cannot be undone (a payment, a push), and
-  logging in to a website without giving the agent the password.
+- Around connectors: keeping a secret from routines, a person's approval before what
+  cannot be undone (a payment, a push), and logging in to a website without giving the
+  agent the password.

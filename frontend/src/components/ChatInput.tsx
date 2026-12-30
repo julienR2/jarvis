@@ -7,7 +7,7 @@ import ReviewCard from './ReviewCard'
 import ModelSelector, { useModelCatalogue } from './ModelSelector'
 import { SlashMenu, useSlashMenu } from './SlashMenu'
 import { newSetup, routineFrom, RoutinePills, RoutineStrip, type NewRoutine, type RoutineSetup } from './RoutineStrip'
-import { api, questionsOf, reviewOf, type Attachment, type Effort, type PendingQuestion, type ReplyTo } from '../api'
+import { api, SECRETS_TOOL, questionsOf, reviewOf, type Attachment, type Effort, type PendingQuestion, type ReplyTo } from '../api'
 import type { OutgoingUpload } from '../lib/outbox'
 import { drafts, revoke, useDraft, type DraftFile } from '../lib/drafts'
 import type { Recording } from '../lib/dictation'
@@ -362,6 +362,7 @@ export default function ChatInput({ onSend, onSendNow, transcribing: transcribin
   const effectivePlaceholder =
     asksQuestion ? (hasOptions(question!) ? 'Or type your own answer…' : 'Your answer…')
     : reviewing ? 'Or tell Jarvis what to change…'
+    : question?.tool_name === SECRETS_TOOL ? 'Or reply here (never the secret itself)…'
     : approval ? 'Or tell Jarvis what to do instead…'
     : routine ? 'What should Jarvis do on each run?'
     : placeholder ?? 'How can I help you today?'
