@@ -1,6 +1,7 @@
 // Records an account whose data did not come from a sign-up (account.sh
-// import-original), as an admin, or forgets one. Run by the operator, in the router's
-// container; the running router reads the registry at its start (docs/accounts.md).
+// import-original), as an admin if no account is one yet, or forgets one. Run by the
+// operator, in the router's container; the running router reads the registry at its
+// start (docs/accounts.md).
 //
 //   node src/register.ts <id> <email>
 //   node src/register.ts --check <email>     whether that email is free
@@ -26,7 +27,8 @@ if (what === '--remove') {
   if (taken && taken.id !== DEFAULT_ID) fail(`${value} already has an account: ${taken.id}`)
   if (what !== '--check') {
     if (!/^[a-z2-7]{12}$/.test(what) || registry.byId(what)) fail('Bad account id, or one in use')
-    registry.addFromDefault({ id: what, email: value, backend: accountUrl(what), admin: true })
-    console.log(`${what} is an account, and an admin, once the router restarts`)
+    const first = !registry.all().some((a) => a.admin)
+    registry.addFromDefault({ id: what, email: value, backend: accountUrl(what), ...(first ? { admin: true } : {}) })
+    console.log(`${what} is an account${first ? ', and an admin,' : ''} once the router restarts`)
   }
 }

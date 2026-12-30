@@ -13,7 +13,7 @@
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { knownService } from '../backend/src/connector-hosts.ts'
 
@@ -22,6 +22,8 @@ const AGENT = env.FROM_AGENT || '/from/agent'
 const HOME = env.FROM_HOME || '/from/home'
 const TO = env.TO || '/to'
 const lines = (text) => (text ?? '').split('\n').filter(Boolean)
+/** An install from another checkout, which may be of an older version. */
+const OTHER = !!env.FROM_OTHER
 
 const say = (line = '') => console.error(line)
 const die = (message) => { say(`error: ${message}`); process.exit(1) }
@@ -107,24 +109,36 @@ function group(found, tell, key = (what) => what) {
 function fromCompose(config) {
   const { backend, engine, frontend, 'accounts-router': router } = config.services ?? {}
   const notes = []
+  // An engine from before the agent was kept out of the repository: all of it, and .env.
+  const open = OTHER && !!engine?.environment?.SECRETS_PATH
   const mounts = {
     backend: [backend, ['/jarvis', '/jarvis/backend/node_modules']],
     engine: [engine, ['/jarvis/engine', '/jarvis/engine/node_modules', '/jarvis/agent', '/run/jarvis', '/home/node',
-      ...['CLAUDE.md', 'settings.json', 'mcp.json', 'rules', 'skills'].map((f) => `/jarvis/agent/${f}`)]],
+      ...['CLAUDE.md', 'settings.json', 'mcp.json', 'rules', 'skills'].map((f) => `/jarvis/agent/${f}`),
+      ...(open ? ['/jarvis', '/jarvis/backend/node_modules', '/jarvis/frontend/node_modules'] : [])]],
   }
   for (const [name, [service, usual]] of Object.entries(mounts)) {
     for (const { target } of service?.volumes ?? []) if (!usual.includes(target)) notes.push(`${target}, mounted in the ${name} by an override: not in an account, not copied`)
     for (const network of Object.keys(service?.networks ?? {})) if (network !== 'default') notes.push(`the Docker network \`${network}\` of the ${name}: an account is not on it, nor reachable from it`)
   }
   const usualEnv = ['CLAUDE_CONFIG_DIR', 'WORKSPACE_DIR', 'BACKEND_URL', 'PORT', 'TZ', 'CLAUDE_TELEMETRY']
-  for (const name of Object.keys(engine?.environment ?? {})) if (!usualEnv.includes(name)) notes.push(`${name}, set for the engine by an override: not in an account`)
+  const extraEnv = Object.entries(engine?.environment ?? {}).filter(([name]) => !usualEnv.includes(name))
+  const dotEnv = open ? extraEnv.filter(([name, value]) => backend?.environment?.[name] === value).map(([name]) => name) : []
+  for (const [name] of extraEnv) if (!dotEnv.includes(name)) notes.push(`${name}, set for the engine by an override: not in an account`)
+  const seen = dotEnv.filter((name) => name !== 'SECRETS_PATH' && backend.environment[name])
+  if (seen.length) notes.push(`set in .env, which that agent could read: ${seen.join(', ')}. Not in an account`)
   for (const name of ['JWT_EXPIRES_IN', 'TRUST_PROXY']) if (backend?.environment?.[name]) notes.push(`${name} in .env: accounts have the default`)
 
   const domain = router?.environment?.ROUTER_APPS_DOMAIN
   const label = router?.environment?.ROUTER_DEFAULT_APPS_LABEL || 'home'
   const host = (name) => `${name}${domain.startsWith('-') ? '' : '.'}${domain}`
   const built = frontend?.environment?.VITE_APPS_ORIGIN
-  if (domain) notes.push(`app links handed out so far, at ${host(label)}: that name stops answering. The same apps are at ${host(env.ACCOUNT_ID || '<id>')}`)
+  if (OTHER) {
+    const at = domain ? host(label) : built
+    if (at) notes.push(`app links handed out so far, at ${at}: that address leads to the other install`)
+    const tz = backend?.environment?.TZ || 'UTC'
+    if (tz !== env.INSTALL_TZ) notes.push(`its time zone is ${tz}, and ${env.INSTALL_TZ} here. For its routines to keep their hours, put this line in the account's limits.env: ACCOUNT_TZ=${tz}`)
+  } else if (domain) notes.push(`app links handed out so far, at ${host(label)}: that name stops answering. The same apps are at ${host(env.ACCOUNT_ID || '<id>')}`)
   else if (built) notes.push(`apps open at ${built} (VITE_APPS_ORIGIN): have it lead to the frontend, not to the original backend, or set ROUTER_APPS_DOMAIN`)
   return notes
 }
@@ -134,14 +148,17 @@ function fromDatabase(db) {
   const all = (sql) => { try { return db.prepare(sql).all() } catch { return [] } }
   const notes = []
   const unknown = []
-  for (const c of all('SELECT id, fields_json, hosts_json, hide_values FROM connectors ORDER BY id')) {
-    const fields = JSON.parse(c.fields_json)
+  // `*`: an older database has neither hosts_json nor hide_values.
+  for (const c of all('SELECT * FROM connectors ORDER BY id')) {
+    const fields = JSON.parse(c.fields_json ?? '[]')
     const at = fields.flatMap((f) => localHosts(f.value ?? ''))
     if (at.length) { notes.push(`connector ${c.id}: ${at[0]} is not a public address, so out of reach. Give it one`); continue }
     const service = knownService(c.id)
     const own = fields.some((f) => URL.canParse(f.value) && new URL(f.value).protocol === 'https:' && !new URL(f.value).port)
+    // What backend/src/db.ts fills hosts_json from, when it adds that column.
+    const guessed = c.hosts_json === undefined && fields.some((f) => f.value && (f.type ?? 'password') !== 'password' && /(URL|HOST)$/.test(f.key))
     const secret = fields.some((f) => f.value && f.type !== 'text' && f.type !== 'email')
-    if (secret && !c.hide_values && !JSON.parse(c.hosts_json).length && !service?.hosts && !service?.mail && !own) {
+    if (secret && !c.hide_values && !JSON.parse(c.hosts_json ?? '[]').length && !guessed && !service?.hosts && !service?.mail && !own) {
       unknown.push(c.id)
     }
   }
@@ -166,7 +183,7 @@ function fromDatabase(db) {
   return notes
 }
 
-function fromFiles(secrets) {
+function fromFiles() {
   const notes = []
   const left = pick(DATA, (f) => ![...DATA_KEPT, ...DATA_REMADE].includes(f))
   if (left.length) notes.push(`in agent/data, nothing the backend reads, not copied: ${left.map((p) => p.slice(DATA.length + 1)).join(', ')} (${size(bytes(left))})`)
@@ -174,9 +191,20 @@ function fromFiles(secrets) {
   const shippedRules = lines(env.SHIPPED_RULES)
   const rules = list(join(AGENT, 'rules')).filter((f) => !shippedRules.includes(f))
   if (rules.length) notes.push(`personal rules, not copied, an account has only the shipped ones: ${rules.join(', ')}. Put them in agent/CLAUDE.local.md first`)
-  for (const file of lines(env.EDITED)) notes.push(`${file} was edited here: an account has the shipped version`)
-  if (!Object.keys(secrets.modelAccess).length) notes.push('no model is connected')
+  for (const file of lines(env.EDITED)) notes.push(OTHER ? `${file} was edited there: not copied` : `${file} was edited here: an account has the shipped version`)
+  // account.sh puts the shipped skills in place at each start.
+  const replaced = pick(join(AGENT, 'skills'), (f) => !SHIPPED_SKILLS.includes(f) && lines(env.ACCOUNT_SKILLS).includes(f))
+  if (replaced.length) notes.push(`personal skills with the name of one shipped here, which replaces them: ${replaced.map((p) => basename(p)).join(', ')}. Rename them first`)
   return notes
+}
+
+/** Without `modelAccess`, an older install: the account's backend makes it from this file, but never sees .env. */
+function fromModel(secrets, config) {
+  if (secrets.modelAccess) return Object.keys(secrets.modelAccess).length ? [] : ['no model is connected']
+  const set = Object.entries(config.services?.backend?.environment ?? {})
+    .filter(([name, value]) => value && (name === 'CLAUDE_CODE_OAUTH_TOKEN' || name.startsWith('ANTHROPIC_'))).map(([name]) => name)
+  if (set.length) return [`the model key, or part of its settings, is in that install's environment (${set.join(', ')}): not copied. Enter the key again in Settings afterwards`]
+  return secrets.claudeOauthToken || secrets.providerAuthToken ? [] : ['no model is connected']
 }
 
 // ── Commands ─────────────────────────────────────────────────────────────────
@@ -184,8 +212,7 @@ function fromFiles(secrets) {
 function readSecrets() {
   let secrets
   try { secrets = JSON.parse(readFileSync(join(DATA, 'secrets.json'), 'utf8')) } catch { die('no readable agent/data/secrets.json: nothing to import') }
-  // Before that one, a token could still be in .env, which an account never sees.
-  if (!secrets.jwt || !secrets.internal || !secrets.modelAccess) die('the original install has not run this version yet: deploy it, then try again')
+  if (!secrets.jwt || !secrets.internal) die('agent/data/secrets.json has no signing keys: that install never started')
   return secrets
 }
 
@@ -226,7 +253,7 @@ function plan() {
 
     const notes = [
       ...emails.filter((e) => e !== email).map((e) => `${e} can no longer sign in: an account has one user`),
-      ...fromFiles(secrets), ...fromCompose(config), ...fromDatabase(db),
+      ...fromFiles(), ...fromModel(secrets, config), ...fromCompose(config), ...fromDatabase(db),
     ]
     say(notes.length ? '\nWill not follow, or will change:\n' : '\nNothing found that will not follow.')
     for (const note of notes) say(`  - ${note}`)

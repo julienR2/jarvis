@@ -1221,3 +1221,14 @@ test("the default's user moves into an account and back: the same session and ke
     assert.deepEqual(await now(main.url), { me: { id: 'default', admin: true, appsOrigin: null }, session: 'main', key: 'main' })
   }
 })
+
+test('an imported account is an admin only if none is', () => {
+  const dataDir = tmp()
+  const admins = () => (JSON.parse(readFileSync(join(dataDir, 'accounts.json'), 'utf8')) as Array<{ id: string; admin?: boolean }>).filter((a) => a.admin).map((a) => a.id)
+  assert.equal(register(dataDir, 'bbbbbbbbbbbb', 'julia@example.com'), 0)
+  assert.equal(register(dataDir, 'cccccccccccc', 'sam@example.com'), 0)
+  assert.deepEqual(admins(), ['bbbbbbbbbbbb'])
+  assert.equal(register(dataDir, '--remove', 'bbbbbbbbbbbb'), 0)
+  assert.equal(register(dataDir, 'dddddddddddd', 'ana@example.com'), 0)
+  assert.deepEqual(admins(), ['dddddddddddd'])
+})

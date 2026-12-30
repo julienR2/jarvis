@@ -18,6 +18,7 @@ const repo = path.join(dir, 'repo')
 const agent = path.join(repo, 'agent')
 const home = path.join(dir, 'engine-home')
 const root = path.join(dir, 'root')
+const other = path.join(dir, 'other install')
 const routerData = path.join(dir, 'router')
 
 const put = (base, file, text = file, mode) => {
@@ -40,8 +41,9 @@ const imported = () => fs.readdirSync(root).filter((f) => /^[a-z2-7]{12}$/.test(
 
 // Stands for Docker: `run -v a:b … node:25 …` runs here on the mounted directories.
 put(dir, 'bin/docker', `#!/bin/bash
+echo "$PWD $*" >> "${dir}/calls"
 case "$*" in
-  'compose config --format json') cat "${dir}/config.json" ;;
+  'compose config --format json') cat "$([ "$PWD" = "${other}" ] && echo "${dir}/other.json" || echo "${dir}/config.json")" ;;
   'compose config --services') printf '%s\\n' backend engine frontend accounts-router ;;
   'ps -aq '*service=backend) [ -n "$REMOVED" ] || echo b1 ;;
   'ps -aq '*service=engine) [ -n "$REMOVED" ] || echo e1 ;;
@@ -53,6 +55,7 @@ case "$*" in
   'compose config accounts-router') [ -n "$NO_ROUTER" ] || echo "        source: \${ROUTER_ROOT:-${root}}/launcher" ;;
   'compose --progress quiet run '*src/register.ts*)
     ROUTER_DATA=${routerData} exec "$NODE" ${here}/router/src/register.ts "\${@:11}" ;;
+  'volume ls '*'project=other '*) ;;
   'volume ls '*) echo made-up_engine-home ;;
   'ps '*) [ -z "$RUNNING" ] || echo "$RUNNING" ;;
   'run '*)
@@ -62,6 +65,7 @@ case "$*" in
         -v) case "$2" in
               *:/from/agent:ro) export FROM_AGENT=\${2%%:*} ;;
               made-up_engine-home:/from/home:ro) export FROM_HOME=${home} ;;
+              /*:/repo/*:ro) [[ $2 = ${repo}/* ]] || exit 8 ;;
               *:/to) export TO=\${2%%:*} ;;
             esac; shift ;;
       esac
@@ -82,7 +86,7 @@ function run(args = [], env = {}) {
 }
 
 /** The database of a stopped backend: its last writes still in the journal. */
-function database(users = ['Sam@example.org'], change = () => {}) {
+function database(users = ['Sam@example.org'], change = () => {}, to = agent) {
   const made = path.join(dir, 'made')
   fs.rmSync(made, { recursive: true, force: true })
   fs.mkdirSync(made)
@@ -99,8 +103,8 @@ function database(users = ['Sam@example.org'], change = () => {}) {
   for (const email of users) db.prepare("INSERT INTO users (email, password_hash) VALUES (?, 'made-up-hash')").run(email)
   change(db)
   for (const f of ['jarvis.db', 'jarvis.db-wal']) {
-    fs.mkdirSync(path.join(agent, 'data'), { recursive: true })
-    fs.copyFileSync(path.join(made, f), path.join(agent, 'data', f))
+    fs.mkdirSync(path.join(to, 'data'), { recursive: true })
+    fs.copyFileSync(path.join(made, f), path.join(to, 'data', f))
   }
   db.close()
 }
@@ -120,7 +124,7 @@ const config = (extra = {}) => put(dir, 'config.json', JSON.stringify({
 const SECRETS = { jwt: 'made-up-jwt', internal: 'made-up-internal', modelAccess: { openrouter: { key: 'made-up-key' } } }
 
 beforeEach(() => {
-  for (const d of [repo, home, root, routerData]) fs.rmSync(d, { recursive: true, force: true })
+  for (const d of [repo, home, root, routerData, other, path.join(dir, 'calls')]) fs.rmSync(d, { recursive: true, force: true })
   // What the repository ships.
   for (const f of ['agent/CLAUDE.md', 'agent/settings.json', 'agent/mcp.json', 'agent/rules/safety.md', 'agent/skills/apps/SKILL.md']) put(repo, f)
   put(repo, '.gitignore', fs.readFileSync(path.join(here, '.gitignore')))
@@ -269,8 +273,8 @@ test('what it refuses, leaving nothing behind', () => {
   refused({}, /usage/, ['sam@example.org'])
   assert.deepEqual(accounts(), [])
 
-  put(agent, 'data/secrets.json', JSON.stringify({ ...SECRETS, modelAccess: undefined }))
-  refused({}, /has not run this version yet/)
+  put(agent, 'data/secrets.json', JSON.stringify({ ...SECRETS, jwt: undefined }))
+  refused({}, /that install never started/)
   put(agent, 'data/secrets.json', JSON.stringify(SECRETS))
   database([])
   refused({}, /nobody has signed up/)
@@ -292,4 +296,93 @@ test('an email that has an account is refused, until the router forgets it', () 
   assert.deepEqual(accounts(), [])
   assert.equal(run().status, 0)
   assert.equal(imported().length, 2)
+})
+
+/** An install of its own, from before accounts: other skills, tables and engine, no volume for the agent's home. */
+function olderInstall({ secrets = {}, env = {} } = {}) {
+  const at = path.join(other, 'agent')
+  for (const f of ['agent/CLAUDE.md', 'agent/rules/safety.md', 'agent/skills/cron/SKILL.md', 'docker-compose.yml']) put(other, f)
+  put(other, '.gitignore', 'agent/*\n!agent/CLAUDE.md\n!agent/rules/\n!agent/skills/\nagent/skills/*\n!agent/skills/cron/\n.env\n')
+  const git = (...args) => execFileSync('git', ['-C', other, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args])
+  git('init', '-q')
+  git('add', '-A')
+  git('commit', '-qm', 'made up')
+  put(at, 'CLAUDE.md', 'changed')
+  for (const f of ['skills/mine/SKILL.md', 'skills/apps/SKILL.md', 'workspace/notes.md']) put(at, f)
+  put(at, 'data/secrets.json', JSON.stringify({ jwt: 'made-up-jwt', internal: 'made-up-internal', ...secrets }))
+  database(['ana@example.org'], (db) => {
+    db.exec('ALTER TABLE connectors DROP COLUMN hosts_json; ALTER TABLE connectors DROP COLUMN hide_values')
+    const connector = db.prepare('INSERT INTO connectors VALUES (?, ?)')
+    const secret = { key: 'TOKEN', value: 'made-up-secret', type: 'password' }
+    connector.run('odd', JSON.stringify([secret]))
+    connector.run('github', JSON.stringify([secret]))
+    connector.run('shop', JSON.stringify([{ key: 'SHOP_HOST', value: 'shop.example.org', type: 'text' }, secret]))
+    connector.run('nas', JSON.stringify([{ key: 'URL', value: 'http://192.168.1.9:5000', type: 'text' }, secret]))
+  }, at)
+  const shared = { SECRETS_PATH: '/s', JWT_SECRET: '', ...env }
+  put(dir, 'other.json', JSON.stringify({
+    name: 'other',
+    networks: { default: { name: 'other_default' } },
+    services: {
+      backend: { volumes: [{ target: '/jarvis' }], networks: { default: null }, environment: { TZ: 'Europe/Lisbon', ...shared } },
+      engine: { volumes: [{ target: '/jarvis' }, { target: '/jarvis/engine/node_modules' }, { target: '/jarvis/backend/node_modules' }], networks: { default: null }, environment: { PORT: '3010', ...shared } },
+      frontend: {},
+    },
+  }, null, 2))
+}
+const notesOf = (stderr) => stderr.split('\n').filter((l) => l.startsWith('  - '))
+
+test('--from: the install of another checkout, of an older version, moves into an account here', () => {
+  olderInstall({ env: { CLAUDE_CODE_OAUTH_TOKEN: 'made-up-token' } })
+  put(repo, '.env', 'TZ=Europe/Paris\n')
+  const before = [tree(other), tree(repo)]
+  const { status, stdout, stderr } = run(['--from', path.relative(process.cwd(), other)], { RUNNING: 'frontend\nstt', COMPOSE_FILE: '/of/this/one' })
+  assert.equal(status, 0, stderr)
+  const [id] = imported()
+  const files = tree(path.join(root, id))
+  delete files['data/jarvis.db']
+  assert.deepEqual(Object.keys(files).sort(), ['data/secrets.json', 'skills/apps/SKILL.md', 'skills/mine/SKILL.md', 'workspace/notes.md'])
+  // Its .git too: `git status` would refresh the index.
+  assert.deepEqual([tree(other), tree(repo)], before)
+  assert.partialDeepStrictEqual(accounts(), [{ id, email: 'ana@example.org' }])
+
+  const notes = notesOf(stderr)
+  for (const expected of [
+    /agent\/CLAUDE\.md was edited there/, /name of one shipped here.*: apps\./, /environment \(CLAUDE_CODE_OAUTH_TOKEN\)/, /in \.env.*: CLAUDE_CODE_OAUTH_TOKEN\. Not/,
+    /Europe\/Lisbon, and Europe\/Paris here.* ACCOUNT_TZ=Europe\/Lisbon$/, /connector nas: /, /secret of these connectors: odd\. Unless/,
+  ]) assert.equal(notes.filter((n) => expected.test(n)).length, 1, `${expected} in\n${notes.join('\n')}`)
+  assert.equal(notes.length, 7, notes.join('\n'))
+  assert.doesNotMatch(stdout + stderr, /made-up-token/)
+
+  assert.ok(stdout.includes(`(cd ${other.replaceAll(' ', '\\ ')} && docker compose stop frontend stt)\n  3. accounts/account.sh up ${id}\n  4. docker compose restart accounts-router`), stdout)
+  assert.doesNotMatch(stdout, /ORIGINAL_INSTALL/)
+  // Compose is asked there about that install, here about the accounts.
+  const calls = read(dir, 'calls').split('\n')
+  assert.deepEqual(calls.filter((l) => l.startsWith(other)).map((l) => l.slice(other.length + 1)), ['compose config --format json', 'compose config --services'])
+  assert.ok(calls.some((l) => l.startsWith(`${repo} compose --progress quiet run`)))
+})
+
+test('--from: an older install with its model key in secrets.json, or none', () => {
+  olderInstall({ secrets: { claudeOauthToken: 'made-up-token' } })
+  const dry = ['--from', other, '--dry-run']
+  const { status, stdout, stderr } = run(dry, { RUNNING: 'backend' })
+  assert.equal(status, 0, stderr)
+  assert.doesNotMatch(stderr, /model/)
+  assert.match(stdout, /To do first: \(cd .*other\\ install && docker compose stop backend\)/)
+  assert.match(run(['--from', other], { RUNNING: 'backend' }).stderr, /stop it first: \(cd /)
+  put(other, 'agent/data/secrets.json', JSON.stringify({ jwt: 'made-up-jwt', internal: 'made-up-internal' }))
+  assert.match(run(dry).stderr, /no model is connected/)
+  assert.deepEqual(imported(), [])
+})
+
+test('--from: only a checkout, and this one is as without it', () => {
+  for (const args of [['--from'], ['--from', '/nowhere/else'], ['--from', home], ['--from', path.join(repo, 'agent')]]) {
+    const { status, stderr } = run(args)
+    assert.equal(status, 1)
+    assert.match(stderr, /--from takes the checkout of an install/)
+  }
+  put(repo, 'docker-compose.yml')
+  const { status, stdout } = run(['--from', repo])
+  assert.equal(status, 0)
+  assert.match(stdout, /ORIGINAL_INSTALL=0/)
 })

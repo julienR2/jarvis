@@ -129,14 +129,19 @@ To go back, remove both lines and run `docker compose up -d`.
 
 ## Moving an original install into an account
 
-`account.sh import-original` copies the original install's data into a new account, marked
-admin. The same email and password sign in afterwards. The original data is only read: to
-go back is to turn the original install on again.
+`account.sh import-original` copies the original install's data into a new account, an
+admin if no account is one yet. The same email and password sign in afterwards. The
+original data is only read: to go back is to turn the original install on again.
+
+With `--from <checkout>` it is the install of another checkout on this host that moves into
+an account of this one: see "From another checkout" below for what differs.
 
 Before:
 
 - Accounts are on and used at least once ("Turning it on"), and `scripts/ship.sh` has just
-  run: the original backend must have started on this version.
+  run. The original install may be of an older version: its database and `secrets.json` are
+  brought up to date when the account first starts. Only a model key kept in its `.env` does
+  not follow. The import says so, and the key is entered again in Settings.
 - As much free disk as the data takes. The dry run says how much.
 - On a host with several installs, each has its own `ACCOUNTS_ROOT`,
   `ACCOUNTS_PROJECT_PREFIX`, `ACCOUNTS_NETWORK` and `ACCOUNTS_SUBNETS`, and
@@ -185,6 +190,26 @@ Then check:
 - an app opens in its chat, with what it had saved;
 - Settings → Connectors: no secret waiting for a host, and one connector really used;
 - Settings → Browser is still signed in to its sites.
+
+**From another checkout**: all commands run in this one, and that one needs no update.
+
+```bash
+accounts/account.sh import-original --from ../other --dry-run
+accounts/account.sh import-original --from ../other
+```
+
+- What it reads there: the Compose files, the containers and volumes of that project, `agent/`,
+  and which skills and rules its last commit ships. It writes nothing there.
+- Mark the owner of this install as an admin first ("Inviting someone"): otherwise the
+  person imported becomes the admin. While this install still has its original, whose user
+  is not an account, the router does not count them.
+- If the two time zones differ, it prints the `ACCOUNT_TZ` line for the account's `limits.env`.
+- Afterwards there is no line to add to `.env`: stop that install for good, start the
+  account, then `docker compose restart accounts-router`. To go back, `account.sh down`,
+  `register.ts --remove` as below, restart the router, and start that install again.
+- The person changes address. Have the proxy lead their old one to this install's frontend,
+  or they sign in again at this one, turn notifications on again, and change the address in
+  webhooks and API clients.
 
 **What survives**: sessions, API keys, webhook URLs, push subscriptions, app links on the
 interface's own address, chats and their CLI sessions. **What does not**: app links on the
