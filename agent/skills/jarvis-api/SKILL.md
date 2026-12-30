@@ -10,7 +10,7 @@ What lives **outside** Jarvis (a phone, a watch, a microcontroller, a script on
 another machine) reaches it at `https://<jarvis public host>/api/…` — the
 address the user opens Jarvis at; ask if you don't know it. You can't call
 these routes yourself: from inside Jarvis you use `$BACKEND_URL/internal/*`
-(CLAUDE.md), and an audio file you are given is transcribed with the `whisper`
+(CLAUDE.md), and an audio file you are given is transcribed with the `speech`
 skill. This page is for the code you write that runs elsewhere.
 
 You can read none of Jarvis's code, so don't guess at routes: what is not here

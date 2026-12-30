@@ -591,7 +591,7 @@ export function threadContextPrompt(conv: ConvRow): string | null {
     `This conversation is the routine "${row.name}": every run of it happens here. ${where}`,
     'Its current settings:',
     JSON.stringify(settings, null, 2),
-    'If the user asks to change, pause, re-target or delete it, use the `routine-setup` skill. Otherwise this is an ordinary conversation about its runs.',
+    'If the user asks to change, pause, re-target or delete it, use the `routines` skill. Otherwise this is an ordinary conversation about its runs.',
     '</article>',
   ].join('\n')
 }
@@ -604,7 +604,7 @@ function reportContextPrompt(conv: ConvRow): string | null {
   if (!row) return null
   return [
     '<article data-jarvis="routine-report">',
-    `This thread was opened by a run of the routine "${row.name}" (id ${row.id}), to report or ask something; the user is now answering it. Its earlier runs: GET /internal/runs?source_id=${row.id}. To change the routine itself, use the \`routine-setup\` skill.`,
+    `This thread was opened by a run of the routine "${row.name}" (id ${row.id}), to report or ask something; the user is now answering it. Its earlier runs: GET /internal/runs?source_id=${row.id}. To change the routine itself, use the \`routines\` skill.`,
     '</article>',
   ].join('\n')
 }

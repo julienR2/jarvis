@@ -367,6 +367,11 @@ memory, apps, routines, connectors and model provider. It cannot change
 `CLAUDE.md`, rules, `settings.json` or `mcp.json`. An edit to a shipped skill made
 on the Skills page is undone at the next start.
 
+A skill that stops shipping leaves the account at its next start:
+`ACCOUNTS_ROOT/<id>/shipped-skills`, which no container sees, names those the last start
+copied. An account with no such file yet (last started before it existed) keeps those
+retired until then: delete them from its `skills/` by hand, once.
+
 ## Limits
 
 | | Memory | CPUs | Processes | Override |

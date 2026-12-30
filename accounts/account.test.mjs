@@ -115,3 +115,50 @@ test("running: this install's accounts, each once, whatever directories exist", 
   assert.equal(run(['running']).stdout, '')
   assert.equal(run(['running'], { env: { PS_FAILS: '1' } }).status, 1) // not "none"
 })
+
+/** The release accounts start on, with these skills and rules only. */
+function ships(skills, rules = []) {
+  const agent = path.join(root, 'releases/abc/agent')
+  for (const d of ['skills', 'rules']) {
+    fs.rmSync(path.join(agent, d), { recursive: true, force: true })
+    fs.mkdirSync(path.join(agent, d))
+  }
+  for (const s of skills) skill(path.join(agent, 'skills'), s, 'shipped')
+  for (const r of rules) fs.writeFileSync(path.join(agent, 'rules', r), 'shipped')
+}
+function skill(at, name, text) {
+  fs.mkdirSync(path.join(at, name), { recursive: true })
+  fs.writeFileSync(path.join(at, name, 'SKILL.md'), text)
+}
+const own = path.join(data, 'skills')
+const inAccount = () => Object.fromEntries(fs.readdirSync(own).sort().map((s) => [s, fs.readFileSync(path.join(own, s, 'SKILL.md'), 'utf8')]))
+
+test('a skill or rule that stops shipping leaves the account, a personal skill stays', () => {
+  fs.rmSync(data, { recursive: true, force: true })
+  ships(['apps', 'old name'], ['safety.md', 'old.md'])
+  skill(own, 'mine', 'personal')
+  assert.equal(up().status, 0)
+  assert.deepEqual(inAccount(), { apps: 'shipped', mine: 'personal', 'old name': 'shipped' })
+
+  ships(['apps', 'new'], ['safety.md'])
+  assert.equal(up().status, 0)
+  assert.deepEqual(inAccount(), { apps: 'shipped', mine: 'personal', new: 'shipped' })
+  assert.deepEqual(fs.readdirSync(path.join(data, 'rules')), ['safety.md'])
+
+  // The name is free again: what the person makes of it is theirs.
+  skill(own, 'old name', 'personal')
+  for (let i = 0; i < 2; i++) assert.equal(up().status, 0)
+  assert.deepEqual(inAccount(), { apps: 'shipped', mine: 'personal', new: 'shipped', 'old name': 'personal' })
+})
+
+test('an account from before the list keeps what it has, once', () => {
+  fs.rmSync(data, { recursive: true, force: true })
+  ships(['apps'])
+  for (const s of ['apps', 'retired', 'mine']) skill(own, s, 'before')
+  assert.equal(up().status, 0)
+  assert.deepEqual(inAccount(), { apps: 'shipped', mine: 'before', retired: 'before' })
+  assert.equal(fs.readFileSync(path.join(data, 'shipped-skills'), 'utf8'), 'apps\n')
+  ships([])
+  assert.equal(up().status, 0)
+  assert.deepEqual(inAccount(), { mine: 'before', retired: 'before' })
+})

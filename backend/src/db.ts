@@ -659,7 +659,7 @@ export function initDb(): void {
         id,
         'Transcribe with Whisper',
         randomUUID(),
-        'Please transcribe the attached audio file using the local Whisper service (the whisper skill), not ElevenLabs, then return the full transcript.',
+        'Please transcribe the attached audio file using the local Whisper service (the speech skill), not ElevenLabs, then return the full transcript.',
       )
       db.prepare(`INSERT INTO share_targets (kind, target_id, position) VALUES ('webhook', ?, 0)`).run(id)
     })()

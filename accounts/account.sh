@@ -147,7 +147,7 @@ release() {
 
 # The account's directories, and a fresh copy of the release's skills and rules.
 prepare() {
-  local dir
+  local skill
   [ -n "$RELEASE" ] || die 'no release yet: run account.sh release'
   # Docker would create it, owned by root.
   [ -d "$REPO/frontend/dist" ] || die 'the frontend is not built yet'
@@ -165,7 +165,14 @@ prepare() {
       die 'no subnet left'
     ) 8>"$ROOT/.subnets.lock"
   fi
-  for dir in "$RELEASE"/agent/skills/*; do rm -rf "${DATA:?}/skills/$(basename "$dir")"; done
+  # What the last start copied goes too: a skill that no longer ships would stay, as if
+  # it were the person's own. No container mounts the list. Written before the copy, so
+  # that it names whatever an interrupted one leaves.
+  ls "$RELEASE/agent/skills" > "$DATA/shipped-skills.new"
+  while IFS= read -r skill; do
+    [ -z "$skill" ] || rm -rf "${DATA:?}/skills/$skill"
+  done < <(cat "$DATA/shipped-skills" "$DATA/shipped-skills.new" 2>/dev/null)
+  mv -T "$DATA/shipped-skills.new" "$DATA/shipped-skills"
   find "$DATA/rules" -mindepth 1 -delete
   cp -R "$RELEASE/agent/skills" "$RELEASE/agent/rules" "$DATA/"
   network

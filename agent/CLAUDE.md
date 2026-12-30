@@ -95,7 +95,7 @@ and in a thread what its chat said (`parent-chat-activity`). You remember none o
 it — read a thread in full when it matters. In a thread a run opened, the
 `<article data-jarvis="routine-report">` at the top of the prompt says which
 routine it is (in the chat of an unattached one, `routine-thread`); changing it
-is the `routine-setup` skill (from anywhere else, the `routines` skill).
+is the `routines` skill.
 
 **Side chats.** A thread opened on a passage (or blank, from the chat's #
 list) starts as a copy of the chat, then runs on its own session. Neither sees
@@ -166,7 +166,7 @@ a workaround:
 | Tell the user (a badge, a push), here or in another chat | the **notify tool** — see *Notifications* |
 | A bare push, outside any answer | `POST /internal/notify` `{"conversation_id", "title", "body"}` |
 | Topics: their brief, and documents pinned to them (a tab in each of their chats) | `topic` skill |
-| Crons, reminders, webhooks | `routines` skill (in a routine's own thread: `routine-setup`) |
+| Crons, reminders, webhooks | `routines` skill |
 | **Show a document or a page beside the chat** (a tab) | `POST /internal/conversations/<id>/tabs` `{"path": "…"}` or `{"url": "…"}` — `apps` skill |
 | An app beside the chat (dashboard, game, tool, page to share); it reaches you through `window.jarvis` | `apps` skill |
 | Credentials for outside services | `connectors` skill |
