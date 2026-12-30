@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Jarvis — the self-hosted assistant that rewrites itself</title>
-<meta name="description" content="A self-hosted AI assistant powered by the Claude Code CLI. It edits its own source code, runs on crons and webhooks, and plugs into your accounts. One docker compose up.">
+<meta name="description" content="A self-hosted AI assistant powered by the Claude Code CLI. It builds its own tools, runs on crons and webhooks, and plugs into your accounts. One install script.">
 <link rel="icon" href="assets/jarvis_wave.png" type="image/png">
 <link rel="canonical" href="https://meet-jarvis.nowmad.io/">
 <meta property="og:title" content="Jarvis — the self-hosted assistant that rewrites itself">
-<meta property="og:description" content="A web chat backed by the Claude Code CLI, with full write access to its own source. Deploy it, then shape it.">
+<meta property="og:description" content="A web chat backed by the Claude Code CLI, with a machine of its own. Deploy it, then shape it.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://meet-jarvis.nowmad.io/">
 <meta property="og:image" content="https://meet-jarvis.nowmad.io/assets/og.png">
@@ -49,11 +49,11 @@
   <div class="wrap hero-inner">
     <img class="mascot" src="assets/jarvis_wave.gif" alt="The Jarvis character, waving" width="132" height="132">
     <p class="eyebrow">Meet <em>Jarvis</em></p>
-    <h1>The assistant that rewrites <em>itself</em>.</h1>
+    <h1>The assistant that builds <em>its own tools</em>.</h1>
     <p class="lede">
       Jarvis is a self-hosted web chat backed by the
-      <a href="https://docs.anthropic.com/en/docs/claude-code">Claude Code CLI</a> — with full read/write
-      access to its own source. Ask for a feature, it edits the code. You diff, commit, or throw it away.
+      <a href="https://docs.anthropic.com/en/docs/claude-code">Claude Code CLI</a> — with a
+      machine of its own. Ask for a tool, it builds you an app. For something recurring, it sets up the routine.
     </p>
 
     <div class="cta">
@@ -65,7 +65,7 @@
     </div>
 
     <div class="oneliner">
-      <code id="quickcmd">git clone https://github.com/julienR2/jarvis &amp;&amp; cd jarvis &amp;&amp; docker compose up -d</code>
+      <code id="quickcmd">git clone https://github.com/julienR2/jarvis &amp;&amp; cd jarvis &amp;&amp; scripts/install.sh</code>
       <button class="copy" type="button" data-copy="#quickcmd" aria-label="Copy command">Copy</button>
     </div>
     <p class="fineprint">MIT · Docker Compose · needs a Claude subscription (or any OpenRouter key)</p>
@@ -92,8 +92,8 @@
   <div class="wrap grid-3">
     <article class="card">
       <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 6-6 6 6 6M16 6l6 6-6 6M14 3l-4 18"/></svg>
-      <h3>It edits itself</h3>
-      <p>Not a plugin API, not a config file. The agent opens your actual source, changes it, and the container rebuilds. Git is the safety net.</p>
+      <h3>It builds what it lacks</h3>
+      <p>Ask for a tool and it writes the app; for a habit and it sets up the routine; for a method and it keeps it as a skill.</p>
     </article>
     <article class="card">
       <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
@@ -103,7 +103,7 @@
     <article class="card">
       <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v6M9 8h6v3a3 3 0 0 1-3 3 3 3 0 0 1-3-3V8ZM12 14v8"/></svg>
       <h3>It reaches your things</h3>
-      <p>Connectors hand real credentials — Gmail, GitHub, Slack, Linear, anything you add — to the agent at runtime. No code, no restart.</p>
+      <p>Connectors let the agent use Gmail, GitHub, Slack, Linear, anything you add. For most, it never sees the credential itself.</p>
     </article>
   </div>
 </section>
@@ -112,19 +112,18 @@
 <section id="features" class="section">
   <div class="wrap">
     <h2>What's in the box</h2>
-    <p class="section-lede">Everything below ships on first boot. Nothing to wire up.</p>
+    <p class="section-lede">Everything below ships with the install.</p>
 
     <div class="features">
-      <div class="feat"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 6-6 6 6 6M16 6l6 6-6 6"/></svg><h3>Self-coding</h3><p>Claude edits the frontend and backend through chat. Every change is diffable, committable, revertable.</p></div>
+      <div class="feat"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 6-6 6 6 6M16 6l6 6-6 6"/></svg><h3>An account each</h3><p>Invite people by link. Each account has containers, data and model keys of its own.</p></div>
       <div class="feat"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M13 4v16"/></svg><h3>Apps</h3><p>Interactive HTML/CSS/JS rendered in a split pane beside the chat — dashboards, tools, little games.</p></div>
       <div class="feat"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v6M9 8h6v3a3 3 0 0 1-6 0V8ZM12 14v8"/></svg><h3>Connectors</h3><p>Gmail, GitHub, Slack, Linear and more from the UI — or a custom one with just a name and env fields.</p></div>
       <div class="feat"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><h3>Cron jobs</h3><p>Scheduled prompts with full context. “Summarize my inbox at 7am” — the agent writes the cron itself.</p></div>
       <div class="feat"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg><h3>Webhooks</h3><p>HTTP endpoints that trigger the agent with any payload. Pairs with n8n, Home Assistant, iOS Shortcuts.</p></div>
       <div class="feat"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5V6a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 1.5Z"/><path d="M8 8h7M8 12h7"/></svg><h3>Skills</h3><p>Markdown instruction sets that auto-activate on context. The agent can write new ones for itself.</p></div>
-      <div class="feat"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v4M5 7h14v5a7 7 0 0 1-14 0V7Z"/><path d="M9 21h6"/></svg><h3>Plugins</h3><p>Claude Code plugin marketplaces from Settings. Enabled ones load in every conversation, cron and webhook.</p></div>
       <div class="feat"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18 15 15 0 0 1 0-18Z"/></svg><h3>Browser</h3><p>A real Chromium the agent drives through Playwright, for sites that need clicking rather than fetching.</p></div>
       <div class="feat"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><h3>Voice input</h3><p>Audio streamed to a bundled speech model as you speak, and dropped straight into the conversation.</p></div>
-      <div class="feat"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6"/><path d="M12 3v12M8 7l4-4 4 4"/></svg><h3>Sharing</h3><p>Send a link to a conversation, read-only or with replies. No account needed on the other side.</p></div>
+      <div class="feat"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6"/><path d="M12 3v12M8 7l4-4 4 4"/></svg><h3>Sharing</h3><p>Send a link to an app. No account needed on the other side.</p></div>
       <div class="feat"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17V9m0 0 4 8V9M14 9h4M16 9v8M20 9v8"/></svg><h3>Any model</h3><p>Claude by default, or any OpenRouter model that can run the agent. Both providers live at once.</p></div>
       <div class="feat"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg><h3>Mobile PWA</h3><p>Installable and responsive, with push notifications and share-target support.</p></div>
     </div>
@@ -147,13 +146,13 @@
 
       <div class="flow" id="flow-chat" role="tabpanel" aria-labelledby="tab-chat">
         <ol class="steps">
-          <li class="step"><span class="dot"></span><strong>“Add a dark toggle”</strong><em>you, in the chat</em></li>
-          <li class="step"><span class="dot mascot-dot"><img src="assets/jarvis_wave.png" alt="" width="26" height="26"></span><strong>Claude edits the source</strong><em>frontend/src/…</em></li>
-          <li class="step"><span class="dot"></span><strong>Container rebuilds</strong><em>banner: new build ready</em></li>
-          <li class="step"><span class="dot"></span><strong>You diff it</strong><em>commit · discard · revert</em></li>
+          <li class="step"><span class="dot"></span><strong>“Make me a weather board”</strong><em>you, in the chat</em></li>
+          <li class="step"><span class="dot mascot-dot"><img src="assets/jarvis_wave.png" alt="" width="26" height="26"></span><strong>Claude writes the app</strong><em>HTML, CSS, JS</em></li>
+          <li class="step"><span class="dot"></span><strong>It opens beside the chat</strong><em>ready to use</em></li>
+          <li class="step"><span class="dot"></span><strong>You ask for changes</strong><em>it reworks it in place</em></li>
         </ol>
         <div class="rail"><span class="pulse"></span></div>
-        <p class="loopback"><svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5"/></svg> and round again — the app you're using is the app being changed</p>
+        <p class="loopback"><svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5"/></svg> and round again, until it is what you wanted</p>
       </div>
 
       <div class="flow" id="flow-cron" role="tabpanel" aria-labelledby="tab-cron" hidden>
@@ -199,14 +198,9 @@
         <figcaption><strong>Images.</strong> Ask for a picture or a video — it lands in the conversation.</figcaption>
       </figure>
       <figure>
-        <img class="shot-dark" src="assets/screenshot-git.png" alt="Changed files view with a diff" loading="lazy">
-        <img class="shot-light" src="assets/screenshot-git-light.png" alt="Changed files view with a diff" loading="lazy">
-        <figcaption><strong>Git.</strong> Every edit the agent makes is a diff you approve or throw away.</figcaption>
-      </figure>
-      <figure>
         <img class="shot-dark" src="assets/screenshot-connectors.png" alt="Connectors settings page" loading="lazy">
         <img class="shot-light" src="assets/screenshot-connectors-light.png" alt="Connectors settings page" loading="lazy">
-        <figcaption><strong>Connectors.</strong> Credentials live in the database, injected at runtime.</figcaption>
+        <figcaption><strong>Connectors.</strong> Credentials live in your account, and are put on requests on their way out.</figcaption>
       </figure>
       <figure>
         <img class="shot-dark" src="assets/screenshot-crons.png" alt="Cron jobs page" loading="lazy">
@@ -218,11 +212,6 @@
         <img class="shot-light" src="assets/screenshot-connection-light.png" alt="Connection settings with a Claude subscription and a gateway, each with its own default model" loading="lazy">
         <figcaption><strong>Models.</strong> Claude, or any Anthropic-compatible gateway — switched per conversation.</figcaption>
       </figure>
-      <figure>
-        <img class="shot-dark" src="assets/screenshot-plugins.png" alt="Plugins settings page with marketplaces and a catalogue" loading="lazy">
-        <img class="shot-light" src="assets/screenshot-plugins-light.png" alt="Plugins settings page with marketplaces and a catalogue" loading="lazy">
-        <figcaption><strong>Plugins.</strong> Skills, agents and hooks installed from a marketplace, no rebuild.</figcaption>
-      </figure>
     </div>
   </div>
 </section>
@@ -231,21 +220,21 @@
 <section id="install" class="section alt">
   <div class="wrap install">
     <h2>Up in three commands</h2>
-    <p class="section-lede">Docker and Docker Compose v2.24+. No <code>.env</code> to write — secrets generate themselves on first boot.</p>
+    <p class="section-lede">A Linux host with systemd, Docker 28+, Compose v2.24+, Node 22+ and git. No <code>.env</code> to write — secrets generate themselves.</p>
 
     <ol class="install-steps">
       <li>
-        <h3>Clone and start</h3>
+        <h3>Clone and install</h3>
         <pre id="cmd-run"><code>git clone https://github.com/julienR2/jarvis
 cd jarvis
-docker compose up -d</code></pre>
+scripts/install.sh</code></pre>
         <button class="copy" type="button" data-copy="#cmd-run" aria-label="Copy commands">Copy</button>
       </li>
       <li>
         <h3>Grab the setup code</h3>
-        <pre id="cmd-code"><code>docker compose logs backend | grep setup</code></pre>
+        <pre id="cmd-code"><code>docker compose logs accounts-router | grep setup</code></pre>
         <button class="copy" type="button" data-copy="#cmd-code" aria-label="Copy command">Copy</button>
-        <p>It stops a fresh instance from being claimed by whoever finds it first.</p>
+        <p>The script prints it at the end; this finds it again. It stops a fresh instance from being claimed by whoever finds it first.</p>
       </li>
       <li>
         <h3>Open <code>localhost:5173</code></h3>
@@ -264,14 +253,14 @@ docker compose up -d</code></pre>
 <section class="section">
   <div class="wrap narrow">
     <h2>Yes, this sounds reckless</h2>
-    <p class="section-lede">It's an agent with a shell, write access to its own source, and your credentials. Here's what makes it workable.</p>
+    <p class="section-lede">It's an agent with a shell, and the use of your accounts elsewhere. Here's what makes it workable.</p>
 
     <ul class="rails">
-      <li><strong>Git is the undo button.</strong> Discard uncommitted changes, or revert the last commit — from the UI, or with one command on the host if the UI won't load.</li>
-      <li><strong>It can't reach your login.</strong> The Claude subprocess runs with the JWT signing key and admin credentials stripped from its environment.</li>
-      <li><strong>Secrets stay out of the code.</strong> Connector credentials live in the database and are read at runtime, so nothing committed can leak them into git history.</li>
-      <li><strong>Nothing is exposed by accident.</strong> Published ports bind to localhost. What reaches the internet is whatever you deliberately put a proxy in front of.</li>
-      <li><strong>Single-user by design.</strong> Every account is a full admin — there's no permission model. Don't hand out accounts; hand out share links.</li>
+      <li><strong>It can't change Jarvis.</strong> New code goes live only when a person deploys it from the host.</li>
+      <li><strong>It can't reach your login.</strong> The keys that sign sessions are not in the container the agent runs in.</li>
+      <li><strong>It uses keys it doesn't hold.</strong> Model keys and most connector secrets are put on its requests outside its container. Mail, website logins and SSH stay readable.</li>
+      <li><strong>Nothing is exposed by accident.</strong> The one published port binds to localhost. What reaches the internet is whatever you deliberately put a proxy in front of.</li>
+      <li><strong>One person per account.</strong> Each has its own containers, database and secrets. Whoever runs the host can read them all.</li>
     </ul>
 
     <p class="docs-link"><a href="https://github.com/julienR2/jarvis/blob/main/SECURITY.md">Security policy →</a></p>
@@ -283,7 +272,7 @@ docker compose up -d</code></pre>
   <div class="wrap">
     <img class="mascot small" src="assets/jarvis_wave.png" alt="" width="84" height="84">
     <h2>Deploy it, then shape it.</h2>
-    <p>You start with a general-purpose assistant and vibe-code it into something that is only yours.</p>
+    <p>You start with a general-purpose assistant and grow it into something that is only yours.</p>
     <div class="cta">
       <a class="btn btn-primary" href="https://github.com/julienR2/jarvis">Clone the repo</a>
       <a class="btn" href="#install">Install steps</a>

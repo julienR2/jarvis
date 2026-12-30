@@ -4,7 +4,7 @@
 
 <h1 align="center">Jarvis</h1>
 
-<p align="center"><strong>A self-hosted AI assistant that can rewrite its own code.</strong></p>
+<p align="center"><strong>A self-hosted AI assistant with a machine of its own.</strong></p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license">
@@ -26,15 +26,15 @@ The product itself stays fixed and reviewable: the assistant does not rewrite Ja
 
 ## Why it's different
 
-- **It edits itself.** Not a plugin API, not a config file — the agent opens your actual source, changes it, and the container rebuilds. Git is the safety net.
+- **It builds what it lacks.** Ask for a tool and it writes the app; for a habit and it sets up the routine; for a method and it keeps it as a skill.
 - **It runs without you.** Crons and webhooks fire the agent on a schedule or an HTTP call, with full conversation context. Your assistant keeps working while you sleep.
-- **It reaches your things.** Connectors put real credentials — Gmail, GitHub, Slack, Linear, whatever you add — in the agent's hands at runtime, no code and no restart.
+- **It reaches your things.** Connectors let the agent use Gmail, GitHub, Slack, Linear, whatever you add, with no code and no restart. For most of them it never sees the credential itself.
 
 ## Features
 
 | | |
 |---|---|
-| **Self-coding** | Claude edits Jarvis's own frontend and backend through chat. Every change is diffable, committable, revertable. |
+| **An account each** | Invite people by link. Each account has containers, data and model keys of its own. |
 | **Apps** | Interactive HTML/CSS/JS apps rendered in a split pane beside the chat — dashboards, tools, visualizations, games. |
 | **Connectors** | Gmail, GitHub, Slack, Linear and more from the UI. Or a custom connector with just a name and env var fields. |
 | **Cron jobs** | Scheduled prompts with full conversation context. "Summarize my inbox at 7am" — the agent writes the cron itself. |
@@ -42,7 +42,7 @@ The product itself stays fixed and reviewable: the assistant does not rewrite Ja
 | **Skills** | Markdown instruction sets that auto-activate on context. The agent can write new skills for itself. |
 | **Browser** | A real Chromium the agent drives through Playwright, for sites that need clicking rather than fetching. |
 | **Voice input** | Audio streamed while you speak to a bundled speech model (Parakeet), transcribed by the time you stop, and injected into the conversation. |
-| **Sharing** | Send someone a link to a conversation, read-only or with replies. No account needed on their side. |
+| **Sharing** | Send someone a link to an app. No account needed on their side. |
 | **API keys** | One header, and a script talks to the same API the web UI does — list chats, send a message, read the stream. |
 | **Any model** | Claude by default, or any OpenRouter model that can run the agent. Both providers live at once. |
 | **Mobile PWA** | Installable and responsive, with push notifications and share-target support. |
@@ -57,17 +57,6 @@ Ask Jarvis to build a tool, game, or visualization — it writes the HTML/CSS/JS
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="docs/screenshot-app-light.png">
     <img src="docs/screenshot-app.png" alt="App split view — a weather app the agent built, next to the chat" width="700">
-  </picture>
-</p>
-
-### Git integration
-
-Browse the codebase, review diffs, and commit — all from the web UI. Every change Claude makes is a file change you can diff, commit, or throw away.
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: light)" srcset="docs/screenshot-git-light.png">
-    <img src="docs/screenshot-git.png" alt="Changed files view" width="700">
   </picture>
 </p>
 
@@ -101,13 +90,13 @@ Schedule prompts on any cron expression. Expose HTTP endpoints that trigger the 
 
 Some things can't be fetched, they have to be clicked — a site behind a login, a flow with no API. Jarvis ships a headless Chromium the agent drives over the Playwright MCP server, available to every conversation with no setup.
 
-Headless has a limit: it can't solve a captcha or take a login you'd rather type yourself. For that there is an optional headful browser you can watch and take over, handing control back when you're done.
+Headless has a limit: it can't solve a captcha or take a login you'd rather type yourself. For that each account has a second browser, in Settings → Browser, that you can watch and take over, handing control back when you're done.
 
 ### Images and video
 
 Ask for a picture and you get one: the `media` skill calls the gateway's image
 endpoint and drops the result into the conversation. Video works the same way.
-Both need an OpenRouter key in Settings → Connection — the chat model itself
+Both need an OpenRouter key in Capabilities → Models — the chat model itself
 cannot draw.
 
 <p align="center">
@@ -119,13 +108,11 @@ cannot draw.
 
 ### Sharing
 
-Share a conversation with a link. Read-only shows the transcript as it continues; "can reply" lets the other person answer too. They get a stripped view — the conversation, and the app if there is one — with no access to the rest of your instance, and no account needed. Links can be revoked or regenerated at any time.
-
-Generated apps have their own links, separate from conversation shares and separately revocable.
+A generated app has a link you can send. The other person needs no account, and sees nothing of yours but the app. The app itself can use your connectors, so treat its link as you would what it can do. Replacing a link revokes the old one.
 
 ### API keys
 
-Settings → API keys mints long-lived keys for the HTTP API. There is no separate
+Settings → General mints long-lived keys for the HTTP API. There is no separate
 integration API to learn: a key authenticates the same endpoints the web
 interface calls, so anything you can do in the UI, a script can do with one
 header.
@@ -146,54 +133,53 @@ can be cut off from the UI without it minting a replacement first.
 
 ## Quick Start
 
-Requires Docker and Docker Compose (v2.24+).
+Requires a Linux host with systemd, Docker Engine 28+ with Compose v2.24+, Node 22+ and git, and a user with uid 1000 who may use Docker. An idle account uses about 850 MB of memory.
 
 ```bash
 git clone https://github.com/julienR2/jarvis.git
 cd jarvis
-docker compose up -d
+scripts/install.sh
 ```
 
-Open `http://localhost:5173`. The first visit walks you through the rest: create your account, then connect a model: a Claude subscription, a Claude API key or an OpenRouter key. Secrets are auto-generated on first boot; there is nothing to configure by hand.
+It builds the images, starts everything, and ends with the address to open (`http://localhost:5173` by default) and a **setup code**. If it stops on the way, fix what it says and run it again. [docs/accounts.md](docs/accounts.md#turning-it-on) explains each step.
 
-Creating that first account asks for a **setup code**, printed in the backend logs:
+The first visit asks for the code to create your account, which is the admin, then for a model: a Claude subscription, a Claude API key or an OpenRouter key. The code is there so an instance reachable from the internet before you've finished setting it up can't be claimed by someone else. Until the first account exists, the router prints a new one at each start:
 
 ```bash
-docker compose logs backend | grep setup
+docker compose logs accounts-router | grep setup
 ```
 
-It's there so an instance reachable from the internet before you've finished setting it up can't be claimed by someone else. Set `SETUP_CODE` in `.env` to pin your own instead.
+Your model credentials aren't frozen at setup: Capabilities → Models changes them at any time. Each is verified before it's saved, and takes effect on your next message without a restart. If you go the OpenRouter route, read [Models and providers](#models-and-providers) first — not every model can run the agent.
 
-Your Claude credentials aren't frozen at setup: Settings → Connection changes them at any time, and can add a Claude API key or OpenRouter. Each is verified before it's saved, and takes effect on your next message without a restart. If you go the OpenRouter route, read [Models and providers](#models-and-providers) first — not every model can run the agent.
+The script writes the few lines `.env` needs. [`.env.example`](.env.example) lists the others you can set, such as the time zone your routines run in (`TZ`, UTC by default).
 
-No `.env` file is needed. To pre-seed values instead — a headless install, or handing off a pre-configured instance — copy `.env.example` to `.env` and fill in what you want (admin credentials, timezone). Model keys go in Settings instead.
+An older install, from when Jarvis was a single `backend` and `engine`, is moved into an account with [`account.sh import-original`](docs/accounts.md#moving-an-original-install-into-an-account).
 
 ## Guardrails
 
-Giving an AI write access to its own code sounds reckless. Here is what makes it workable:
+An agent with a shell that nobody watches needs limits that don't depend on its good behaviour. Here is what makes it workable:
 
-- **Git is the undo button.** Every modification is a file change you can diff, commit, or throw away. Settings → Code → Changed has commit, discard-all, and revert-last-commit, so recovery never depends on the chat that broke things still working.
-- **The agent can't reach your login.** The Claude subprocess runs with the JWT signing key and admin credentials stripped from its environment.
-- **Credentials live outside the code.** Connector secrets are in the database and read at runtime, so nothing the agent commits can leak them into git history.
-- **Nothing is exposed by accident.** Published ports bind to localhost; everything else talks over the Docker network. What reaches the internet is whatever you deliberately put a reverse proxy in front of.
-
-The recovery strategy: discard uncommitted changes first. If the tree is clean but still broken, revert the last commit. If the UI won't load at all, both are one `git` command away on the host — the repo is a normal checkout.
+- **It can't change Jarvis.** Its container has its workspace and memory, and reads the code that runs it. The rest of the source, the database and Docker are not there. New code goes live only when a person runs `scripts/ship.sh` on the host.
+- **It can't reach your login.** The keys that sign sessions are not in its container.
+- **It uses keys it doesn't hold.** Model keys and most connector secrets are put on its requests outside its container, and only towards their own service. Some secrets can't work that way, and stay readable: mail, website logins, SSH.
+- **It reaches public addresses only.** Not the host, your local network, or another account.
+- **Nothing is exposed by accident.** Published ports bind to localhost. What reaches the internet is whatever you deliberately put a reverse proxy in front of.
 
 ## Security
 
-Worth being plain about, because Jarvis is unusual: it is an agent with a shell, write access to its own source, and your credentials.
+Worth being plain about, because Jarvis is unusual: it is an agent with a shell, and the use of your accounts elsewhere.
 
-- **Single-user by design.** Every account on an instance is a full admin — all conversations, all connector secrets, git write access. There is no permission model. Don't hand out accounts; hand out share links.
-- **The agent runs unattended.** It executes commands without prompting for approval, because a cron firing at 7am has nobody to ask. Whatever the agent can reach, a sufficiently convincing web page or email it reads can also reach. Give it credentials scoped to what it actually needs.
-- **First run is claimed with a code.** Creating the first account requires a setup code printed in the backend logs, so an instance that is reachable before you have configured it can't be taken over by whoever finds it.
+- **One person per account.** Each account has its own containers, database and secrets, and does not see the others. An admin can invite people and delete accounts, not read their conversations. Whoever runs the host can read everything.
+- **The agent runs unattended.** It executes commands without prompting for approval, because a cron firing at 7am has nobody to ask. Whatever the agent can use, a sufficiently convincing web page or email it reads can also use. Give it credentials scoped to what it actually needs.
+- **First run is claimed with a code.** Creating the first account requires a setup code printed in the router's log, so an instance that is reachable before you have configured it can't be taken over by whoever finds it.
 - **API keys are hashed and can't escalate.** Keys are stored as SHA-256, shown once, and refused on the key-management endpoints — revoking a leaked key is final.
-- **Secrets are generated, never defaulted.** JWT and internal secrets are random on first boot and stored outside git. There are no default credentials, and placeholder values are actively rejected.
+- **Secrets are generated, never defaulted.** Each account's JWT and internal secrets are random, made at its first start and stored outside git. There are no default credentials.
 
 Found a vulnerability? See [SECURITY.md](SECURITY.md).
 
 ## Models and providers
 
-Settings → Connection holds the agent's providers: Claude, through a subscription
+Capabilities → Models holds the agent's providers: Claude, through a subscription
 or an API key, and OpenRouter. Either can be the default for new chats, each
 carries its own starting model, and a key is tested before it is saved. With both
 a Claude subscription and a Claude API key, the subscription is used.
@@ -224,36 +210,50 @@ Two further caveats worth setting expectations on:
 
 ## Deploying it somewhere
 
-Jarvis edits its own source at runtime, so its code is a **bind-mounted git checkout, not a baked image**. That is the feature, not an oversight: an immutable image can't rewrite itself. Deploying Jarvis means putting the repo on a host and running compose against it.
+Jarvis runs from a **git checkout, not a published image**. Deploying it means cloning the repo on a host you have a shell on, and running `scripts/install.sh` there.
 
-On a managed Docker platform (Coolify, Dokploy, Portainer), use the **Docker Compose** deployment type pointed at your fork — it clones the repo to the host, which is exactly the layout Jarvis needs. Two settings matter:
+A managed Docker platform (Coolify, Dokploy, Portainer) is not enough by itself. Accounts are started by a small process on the host, [the launcher](docs/accounts.md#how-an-account-starts), because the router, which faces the internet, must not have access to Docker. Such a platform only runs containers.
 
-- **`BIND_ADDR`** — ports bind to `127.0.0.1` by default. If your platform routes to the container over the Docker network, leave it. If it routes to a host port, set `BIND_ADDR=0.0.0.0` and make sure the proxy in front terminates TLS.
-- **`SETUP_CODE`** — set it explicitly. On a platform where reading container logs is awkward, pinning the code beats hunting for it, and the instance may be internet-reachable the moment it boots.
+- **A reverse proxy with TLS** goes in front of the frontend, port 5173. Ports bind to `127.0.0.1` by default. If your proxy is on another machine, set `BIND_ADDR` in `.env`, and make sure only the proxy can reach the port.
+- **`ROUTER_APPS_DOMAIN`** puts generated apps on hostnames of their own, away from the interface. Set it before you invite anyone: [how](docs/accounts.md#apps-on-a-hostname-per-account).
 
-Everything else is optional. Secrets generate themselves on first boot, and all state lives in `agent/` — back up that one directory and you have the instance.
+Accounts' data is not in the checkout. It is in `~/.local/state/jarvis-accounts`, one directory per account, and nothing backs it up for you: see [SECURITY.md](SECURITY.md#deployment-advice).
 
-Upgrades are `git pull` plus `docker compose up -d`. Database migrations run automatically at startup. Because the agent may have committed its own changes, expect to merge rather than fast-forward: your instance's history is genuinely its own.
+Upgrades are `git pull`, then `scripts/ship.sh`. It checks and builds the new code, then restarts the accounts if it changes what they run, which ends the conversations running in them. It says so when something is left to do by hand. Database migrations run when an account starts.
 
 ## Architecture
 
 ```
 jarvis/
-├── backend/          Fastify API + SSE streaming + cron scheduler
 ├── frontend/         React SPA (chat, settings, connectors, app preview)
+├── router/           Sends each request to its account's backend
+├── backend/          Fastify API + SSE streaming + cron scheduler
 ├── engine/           Owns the Claude CLI subprocess lifecycle
+├── stt/              Speech-to-text
 ├── agent/            Claude config: system prompt, skills, rules
-├── workspace/        Claude's scratch space: memory, uploads, apps
-└── docker-compose.yml
+├── accounts/         An account's containers, and what starts them
+├── docker-compose.yml, docker-compose.accounts.yml
+└── scripts/          install.sh, ship.sh
 ```
 
-| Service | Port | Description |
-|---------|------|-------------|
-| frontend | 5173 | Web UI |
-| backend | 3005 | REST API + SSE streaming |
-| engine | — | Internal: owns Claude CLI process |
-| stt | — | Internal: speech-to-text (Parakeet, streamed while you speak) |
-| playwright | — | Internal: Chromium the agent drives via MCP |
+Shared by everyone. Only the frontend publishes a port:
+
+| Service | Description |
+|---------|-------------|
+| frontend | Web UI, on port 5173 |
+| accounts-router | Sign-up, sign-in, and which account a request is for |
+| stt | Speech-to-text (Parakeet, streamed while you speak) |
+
+One set per account, on a network of its own:
+
+| Service | Description |
+|---------|-------------|
+| acct-backend | REST API + SSE streaming, database, routines |
+| engine | Owns the Claude CLI process: where the agent runs |
+| playwright | Headless Chromium the agent drives via MCP |
+| chromium, browser-mcp | The browser of Settings → Browser, which the agent drives too |
+| gateway | Holds the model keys, and puts them on the engine's calls |
+| egress | The only way out: public addresses only, connector secrets put in on the way |
 
 - **Backend**: Fastify 5, better-sqlite3 (WAL mode), TypeScript
 - **Frontend**: React 19, Vite, Tailwind CSS 4, TypeScript
@@ -264,11 +264,11 @@ jarvis/
 
 The point of Jarvis is that it adapts to you. A few ways in:
 
-**Add connectors from the UI.** Settings → Connectors. Built-in options include Gmail, GitHub, Slack, Linear, and others. Credentials are stored in SQLite and injected into the Claude process at runtime — no `.env` changes, no restarts.
+**Add connectors from the UI.** Capabilities → Connectors. Built-in options include Gmail, GitHub, Slack, Linear, and others. Credentials are stored in the account's SQLite database — no `.env` changes, no restarts. The agent gets a placeholder where it can, and the real value goes on the request outside its container ([which, and the exceptions](docs/accounts.md#connector-secrets)).
 
-**Create custom connectors.** Give it a name and a set of environment variable fields. That is it — no code required. The values are available to Claude immediately.
+**Create custom connectors.** Give it a name and a set of environment variable fields. That is it — no code required. If Jarvis does not know the service, you approve the hosts its secret may go to.
 
-**Write skills.** Skills are Markdown files in `agent/skills/<name>/SKILL.md`. Each describes a capability — when to use it, what tools to call, what APIs to hit. Claude reads the relevant skill automatically based on conversation context. You can also ask Claude to write skills for itself: "create a skill that queries my Notion database."
+**Write skills.** Skills are Markdown files, `<name>/SKILL.md`. The shipped ones are in `agent/skills/`, yours in your account. Each describes a capability — when to use it, what tools to call, what APIs to hit. Claude reads the relevant skill automatically based on conversation context. You can also ask Claude to write skills for itself: "create a skill that queries my Notion database."
 
 **Change Jarvis itself from your editor.** The assistant does not edit its own source. Work on the repo with the tools you'd use for any project, then `scripts/ship.sh` typechecks, runs the e2e suite, builds and restarts.
 
