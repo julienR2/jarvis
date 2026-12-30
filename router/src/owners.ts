@@ -129,7 +129,7 @@ export function openOwners(dir: string) {
   }
 
   /** Who owns a key or an app token, asking the candidates in turn if need be. */
-  async function find(kind: Kind, credential: string, candidates: Account[], addressOf: (a: Account) => string, clientIp?: string): Promise<Owner> {
+  async function find(kind: Kind, credential: string, candidates: readonly Account[], addressOf: (a: Account) => string, clientIp?: string): Promise<Owner> {
     const known = recall(credential)
     if (known) return known
     const key = hash(credential)

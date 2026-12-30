@@ -1,20 +1,20 @@
 # Accounts
 
 One frontend, one speech service, and a small set of containers per person. The
-router (`router/`) sends each request to the right account's backend. The original
-install (Compose project `jarvis`) is the default: where the router sends what it
-cannot attribute. It is not managed here, and is optional ("Without the original
-install").
+router (`router/`) sends each request to the right account's backend, and answers
+itself what belongs to no account. The original install, the `backend` and `engine` of
+`docker-compose.yml`, is not one of them: once accounts are on, the router does not lead
+to it.
 
 ```
-browser → frontend → router ──┬─ jarvis-backend            the original install
-                              │
+browser → frontend → router ──┬─ acct-<id>:3005 ── engine, browsers     network of <id>
              jarvis-accounts  ├─ acct-<id>:3005 ── engine, browsers     network of <id>
-             (shared network) ├─ acct-<id>:3005 ── engine, browsers     network of <id>
-                              └─ stt:9000
+             (shared network) └─ stt:9000
 ```
 
 Off by default: without the steps below there is no router and nothing here runs.
+On an install already in use, its data is out of reach from the moment the router is in
+front, until it is moved into an account ("Moving an original install into an account").
 
 ## Turning it on
 
@@ -50,7 +50,7 @@ Off by default: without the steps below there is no router and nothing here runs
 
    ```bash
    COMPOSE_FILE=docker-compose.yml:docker-compose.override.yml:docker-compose.accounts.yml
-   ROUTER_MAX_ACCOUNTS=5                 # the original install not counted; 5 is the default
+   ROUTER_MAX_ACCOUNTS=5                 # everyone counted, the admin included; 5 is the default
    ROUTER_APPS_DOMAIN=apps.example.org   # optional: "Apps on a hostname per account"
    ```
 5. Fresh install: `docker compose up -d`. On a running one, step by step, without
@@ -68,10 +68,18 @@ proxies to the frontend, does not change. Sessions stay valid.
 To turn it off, remove `COMPOSE_FILE` from `.env`, run the last two commands again,
 then `docker rm -f` the router container. Accounts' data stays.
 
+**The first account.** While there is none, the router prints a one-time code at each
+start: `docker compose logs accounts-router | grep setup`. The login page asks for it to
+create the first account, which is an admin. Until then nobody signs up otherwise.
+
+The router answers a visitor itself: sign-up and setup status, the manifest, a 401 for
+the rest. It also refuses an unknown email (ten tries per five minutes) and an unknown
+credential.
+
 ## Inviting someone
 
-An admin is whoever is signed in to the original install, or to an account marked
-`admin`. Their own backend confirms the session; an API key or an app is not enough,
+An admin is whoever is signed in to an account marked `admin`: the first one, and those
+you mark. Their own backend confirms the session; an API key or an app is not enough,
 and everyone else is refused. In Settings, an admin creates an invitation and sends its
 link. The link:
 
@@ -91,55 +99,34 @@ docker compose exec accounts-router node src/make-admin.ts sam@example.org
 docker compose restart accounts-router
 ```
 
-Nobody can sign up with an email that has logged in to the original install through
-the router, or that opened this section. If the install has several users, or if you
-set `ROUTER_SIGNUP=1`, list their emails in `ROUTER_DEFAULT_EMAILS` (comma-separated):
-before the router has seen one, someone else could sign up with it and receive its
-owner's requests.
+If no account is an admin, nobody can invite, and the router says so in its log.
 
 `ROUTER_SIGNUP=1` lets anyone who reaches the login page sign up, without an
 invitation, up to the cap.
 
 ## Without the original install
 
-`ROUTER_DEFAULT_BACKEND=none` in `.env`, then `docker compose up -d --no-deps
-accounts-router`: there are only accounts, and nothing is sent to the original backend.
-
-- **First start, no account yet.** The router prints a one-time code:
-  `docker compose logs accounts-router | grep setup`. The login page asks for it to
-  create the first account, which is an admin. Until then nobody signs up otherwise.
-  Each start prints a new code, until that account exists.
-- **On an install that has accounts**, mark one as admin first: otherwise nobody can
-  invite, and the router says so in its log.
-- The router answers a visitor itself: sign-up and setup status, the manifest, a 401 for
-  the rest. It also refuses an unknown email (ten tries per five minutes) and an unknown
-  credential.
-- `ROUTER_DEFAULT_EMAILS` and `ROUTER_DEFAULT_APPS_LABEL` no longer apply: the emails that
-  logged in to the original install can sign up, and its apps hostname is a 404.
-- `ROUTER_MAX_ACCOUNTS` counts everyone, the admin included.
-
-The original data is not moved, nor its containers stopped: the next section does that for
-the person who uses them. Once nobody needs them, set
-`ORIGINAL_INSTALL=0` in `.env` too. The next `docker compose up -d` removes the
+Nothing of the original install has to run for accounts. Once nobody needs it, set
+`ORIGINAL_INSTALL=0` in `.env`. The next `docker compose up -d` removes the
 containers of `backend`, `engine`, `playwright` and the browser, and no later one starts
 them again; `agent/` and the volumes stay. A deploy then has nothing to restart but
-accounts, which need nothing of the original install running.
-
-To go back, remove both lines and run `docker compose up -d`.
+accounts. Its data is not moved: the next section does that for the person who uses it.
 
 ## Moving an original install into an account
 
 `account.sh import-original` copies the original install's data into a new account, an
 admin if no account is one yet. The same email and password sign in afterwards. The
-original data is only read: to go back is to turn the original install on again.
+original data is only read: to go back is to turn accounts off again.
 
 With `--from <checkout>` it is the install of another checkout on this host that moves into
 an account of this one: see "From another checkout" below for what differs.
 
 Before:
 
-- Accounts are on and used at least once ("Turning it on"), and `scripts/ship.sh` has just
-  run. The original install may be of an older version: its database and `secrets.json` are
+- Accounts are on ("Turning it on"), and `scripts/ship.sh` has just run. From then on the
+  person cannot reach the original, until step 3 below. Do not create an account for them
+  with the setup code: their email would be taken.
+- The original install may be of an older version: its database and `secrets.json` are
   brought up to date when the account first starts. Only a model key kept in its `.env` does
   not follow. The import says so, and the key is entered again in Settings.
 - As much free disk as the data takes. The dry run says how much.
@@ -168,16 +155,18 @@ Steps, in the checkout:
    accounts/account.sh import-original
    ```
 3. Do what it prints: `limits.env` if the original did more than the default ceilings allow
-   (it had none), then the two lines in `.env`, then
+   (it had none), then `ORIGINAL_INSTALL=0` in `.env`, then
 
    ```bash
    accounts/account.sh up <id>
    docker compose up -d
+   docker compose restart accounts-router
    ```
 
-   In that order: without the lines, `docker compose up -d` starts the original again, and
-   its routines run twice. The account has to be up for a key or a webhook URL to be
-   recognised the first time.
+   In that order: without the line, `docker compose up -d` starts the original again, and
+   its routines run twice. The router reads its accounts when it starts, and `up -d` does
+   not restart it. The account has to be up for a key or a webhook URL to be recognised the
+   first time.
 
 Then check:
 
@@ -201,8 +190,7 @@ accounts/account.sh import-original --from ../other
 - What it reads there: the Compose files, the containers and volumes of that project, `agent/`,
   and which skills and rules its last commit ships. It writes nothing there.
 - Mark the owner of this install as an admin first ("Inviting someone"): otherwise the
-  person imported becomes the admin. While this install still has its original, whose user
-  is not an account, the router does not count them.
+  person imported becomes the admin.
 - If the two time zones differ, it prints the `ACCOUNT_TZ` line for the account's `limits.env`.
 - Afterwards there is no line to add to `.env`: stop that install for good, start the
   account, then `docker compose restart accounts-router`. To go back, `account.sh down`,
@@ -213,7 +201,7 @@ accounts/account.sh import-original --from ../other
 
 **What survives**: sessions, API keys, webhook URLs, push subscriptions, app links on the
 interface's own address, chats and their CLI sessions. **What does not**: app links on the
-original's apps hostname (`home.apps.example.org`), a 404 from then on. The apps are at
+original's apps hostname (`home.apps.example.org`), a 404. The apps are at
 `<id>.apps.example.org`, with the same token: a redirect in the proxy, for that one name,
 keeps the old links working.
 
@@ -221,10 +209,14 @@ keeps the old links working.
 
 ```bash
 accounts/account.sh down <id>
-# remove ORIGINAL_INSTALL and ROUTER_DEFAULT_BACKEND from .env
 docker compose run --rm --no-deps accounts-router node src/register.ts --remove <id>
+# remove ORIGINAL_INSTALL and COMPOSE_FILE from .env
 docker compose up -d
+docker rm -f <project>-accounts-router-1
 ```
+
+That turns accounts off for everyone: the original install is reached only without the
+router.
 
 `accounts/account.sh destroy <id> --yes --delete-data` then deletes the copy. A new
 import makes another account.
@@ -243,10 +235,9 @@ docker volume rm <project>_engine-home <project>_engine-node-modules
 
 Generated apps are untrusted code, better kept off the interface's origin. With
 `ROUTER_APPS_DOMAIN=apps.example.org`, an account's apps are at
-`<id>.apps.example.org`, and those of the original install at `home.apps.example.org`
-(`ROUTER_DEFAULT_APPS_LABEL`). There the hostname alone picks the account, whatever
-session, key or cookie comes along, and only the account's own `/api/` is served: no
-login, sign-up or `/api/accounts`.
+`<id>.apps.example.org`. There the hostname alone picks the account, whatever session,
+key or cookie comes along, and only the account's own `/api/` is served: no login,
+sign-up or `/api/accounts`.
 
 Start the value with a dash to stay one level deep: `ROUTER_APPS_DOMAIN=-apps.example.org`
 gives `<id>-apps.example.org`, which a wildcard certificate and DNS record for
@@ -284,8 +275,8 @@ request that had not reached it (and any body-less GET). A write already partly 
 fails once with "Jarvis is starting, try again in a moment".
 
 API keys, app links and webhook URLs do not name their account. The first time the
-router sees one, it asks the backends whose it is, the default install first if there is one, and
-keeps the answer as a hash in its data volume. It never starts a stopped account to
+router sees one, it asks the backends whose it is, and keeps the answer as a hash in its
+data volume. It never starts a stopped account to
 ask: a webhook or key of a stopped account that the router has not seen before is
 not found.
 
@@ -417,8 +408,7 @@ It holds connectors' secrets as well: "Connector secrets" below.
   UDP, IPv6-only sites, plain `ssh` and mail over IMAP or SMTP (unless the program can
   use an HTTP proxy: it accepts any port).
 - **By design**: a connector on the local network. Give it a public
-  address, or use it from the original install. A refusal is an HTTP 403, `Not a
-  public address`.
+  address. A refusal is an HTTP 403, `Not a public address`.
 
 What this install publishes on the internet stays reachable, as from anywhere. Coming
 from inside, such a request may carry a local source address: do not let a reverse

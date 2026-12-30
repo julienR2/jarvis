@@ -2,7 +2,7 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-/** Who owns which backend. `backend` is its URL, or 'default' for the original install. */
+/** Who owns which backend. `backend` is its URL. */
 export interface Account {
   id: string
   email: string
@@ -15,7 +15,6 @@ export interface Account {
 
 export const now = () => Math.floor(Date.now() / 1000)
 
-export const DEFAULT_ID = 'default'
 export const ACCOUNT_COOKIE = 'jarvis_account'
 
 const BASE32 = 'abcdefghijklmnopqrstuvwxyz234567'
@@ -38,8 +37,6 @@ export interface Registry {
   byId(id: string): Account | undefined
   /** Records and persists. Throws if the email is already taken. */
   add(account: Account): void
-  /** The same for a user of the default install, whose email is then no longer that one's. */
-  addFromDefault(account: Account): void
   /** Lets an account manage the others, and persists. */
   makeAdmin(id: string): void
   /** Forgets the account, its email included, and persists. */
@@ -61,7 +58,8 @@ export function openRegistry(dir: string): Registry {
     accounts = next
   }
   try {
-    accounts = JSON.parse(readFileSync(file, 'utf8'))
+    // An older router also recorded emails for a backend that was no account: nobody's now.
+    accounts = (JSON.parse(readFileSync(file, 'utf8')) as Account[]).filter((a) => a.id !== 'default')
   } catch (err) {
     // Only "no file yet" may start empty: starting empty over an unreadable
     // registry would hand every account's email back to sign-up.
@@ -77,20 +75,17 @@ export function openRegistry(dir: string): Registry {
     writeAtomic(secretFile, secret)
   }
 
-  /** `others`: the entries that stay, none of which may have this email. */
-  const add = (account: Account, others: Account[]) => {
-    const email = account.email.toLowerCase()
-    if (others.some((a) => a.email === email)) throw new Error('email already registered')
-    save([...others, { ...account, email, createdAt: now() }])
-  }
   const mac = (id: string) => createHmac('sha256', secret).update(id).digest()
 
   return {
     all: () => accounts,
     byEmail: (email) => accounts.find((a) => a.email === email.toLowerCase()),
     byId: (id) => accounts.find((a) => a.id === id),
-    add: (account) => add(account, accounts),
-    addFromDefault: (account) => add(account, accounts.filter((a) => a.id !== DEFAULT_ID || a.email !== account.email.toLowerCase())),
+    add(account) {
+      const email = account.email.toLowerCase()
+      if (accounts.some((a) => a.email === email)) throw new Error('email already registered')
+      save([...accounts, { ...account, email, createdAt: now() }])
+    },
     makeAdmin: (id) => save(accounts.map((a) => (a.id === id ? { ...a, admin: true } : a))),
     remove: (id) => save(accounts.filter((a) => a.id !== id)),
     sign: (id) => `${id}.${mac(id).toString('base64url')}`,

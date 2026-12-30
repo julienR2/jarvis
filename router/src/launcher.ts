@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { connect } from 'node:net'
-import { DEFAULT_ID, type Account, type Registry } from './accounts.ts'
+import type { Account, Registry } from './accounts.ts'
 
 export interface Launcher {
   /** A fresh backend for a new account: where it is and its one-time setup code. Throws if none can be had. */
@@ -28,10 +28,9 @@ export interface PoolEntry {
  * in the registry points at its URL, so the assignment survives a restart
  * without a second file to keep in step.
  */
-export function staticLauncher(pool: PoolEntry[], registry: Registry, defaultBackend: string): Launcher {
-  const addressOf = (account: Account) => (account.id === DEFAULT_ID ? defaultBackend : account.backend)
+export function staticLauncher(pool: PoolEntry[], registry: Registry): Launcher {
   return {
-    addressOf,
+    addressOf: (account) => account.backend,
     async provision() {
       for (const entry of pool) {
         if (registry.all().some((a) => a.backend === entry.url)) continue
@@ -51,7 +50,7 @@ export function staticLauncher(pool: PoolEntry[], registry: Registry, defaultBac
       }
       throw new Error('no spare backend left in the pool')
     },
-    urlFor: async (account) => addressOf(account),
+    urlFor: async (account) => account.backend,
   }
 }
 
@@ -85,7 +84,7 @@ function ask(socketPath: string, cmd: 'up' | 'down' | 'setup-code', id: string):
 export const accountUrl = (id: string) => `http://acct-${id}:3005`
 
 /** A stack of containers per account, started on demand by the launcher on the host. */
-export function socketLauncher(socketPath: string, defaultBackend: string, backendOf = accountUrl): Launcher {
+export function socketLauncher(socketPath: string, backendOf = accountUrl): Launcher {
   // The start in progress, or the last one that worked. Requests arriving
   // together share one.
   const up = new Map<string, { ready: Promise<unknown>; until: number }>()
@@ -101,7 +100,6 @@ export function socketLauncher(socketPath: string, defaultBackend: string, backe
       }
     },
     async urlFor({ id }) {
-      if (id === DEFAULT_ID) return defaultBackend
       let known = up.get(id)
       if (!known || known.until < Date.now()) {
         const starting = { ready: ask(socketPath, 'up', id) as Promise<unknown>, until: Infinity }
@@ -115,7 +113,7 @@ export function socketLauncher(socketPath: string, defaultBackend: string, backe
       await known.ready
       return backendOf(id)
     },
-    addressOf: ({ id }) => (id === DEFAULT_ID ? defaultBackend : backendOf(id)),
+    addressOf: ({ id }) => backendOf(id),
     knownUp({ id }) {
       const known = up.get(id)
       return known && known.until !== Infinity && known.until >= Date.now() ? known : undefined

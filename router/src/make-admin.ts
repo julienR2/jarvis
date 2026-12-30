@@ -2,11 +2,11 @@
 // container; the running router reads the registry at its start (docs/accounts.md).
 //
 //   node src/make-admin.ts sam@example.org
-import { DEFAULT_ID, openRegistry } from './accounts.ts'
+import { openRegistry } from './accounts.ts'
 
 const registry = openRegistry(process.env.ROUTER_DATA!)
 const account = registry.byEmail(process.argv[2] ?? '')
-if (!account || account.id === DEFAULT_ID) {
+if (!account) {
   console.error('No such account. Usage: node src/make-admin.ts <email>')
   process.exit(1)
 }

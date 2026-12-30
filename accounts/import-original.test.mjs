@@ -178,16 +178,16 @@ test('everything lands where an account keeps it, and the original is untouched'
   const [account, ...others] = accounts()
   assert.deepEqual(others, [])
   assert.partialDeepStrictEqual(account, { id, email: 'sam@example.org', backend: `http://acct-${id}:3005`, admin: true })
-  assert.match(stdout, new RegExp(`ORIGINAL_INSTALL=0\n *ROUTER_DEFAULT_BACKEND=none\n[^]*account.sh up ${id}\n[^]*docker compose up -d`))
+  assert.match(stdout, new RegExp(`ORIGINAL_INSTALL=0\n[^]*account.sh up ${id}\n[^]*docker compose up -d[^]*docker compose restart accounts-router`))
   assert.match(stderr, new RegExp(`home-apps.example.org: that name stops answering. The same apps are at ${id}-apps`))
 })
 
-test('the email the default install had claimed goes to the account, the others stay', () => {
+test('what an older router recorded for the default install goes at the first change', () => {
   put(routerData, 'accounts.json', JSON.stringify([
     { id: 'default', email: 'sam@example.org', backend: 'default' }, { id: 'default', email: 'julia@example.org', backend: 'default' },
     { id: 'aaaaaaaaaaaa', email: 'ana@example.org', backend: 'x' }]))
   assert.equal(run().status, 0)
-  assert.deepEqual(accounts().map((a) => [a.email, a.id]), [['julia@example.org', 'default'], ['ana@example.org', 'aaaaaaaaaaaa'], ['sam@example.org', imported()[0]]])
+  assert.deepEqual(accounts().map((a) => [a.email, a.id]), [['ana@example.org', 'aaaaaaaaaaaa'], ['sam@example.org', imported()[0]]])
 })
 
 test('a dry run copies nothing, on an install that runs or has no accounts yet', () => {

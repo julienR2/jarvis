@@ -35,26 +35,15 @@ function dnsName(name: string, raw: string | undefined, dash = false): string | 
 }
 
 const env = process.env
-// Said out loud: a variable that got lost must not turn the default off.
-if (!env.DEFAULT_BACKEND) fail('DEFAULT_BACKEND is required: a URL, or none')
 if (!env.ROUTER_DATA) fail('ROUTER_DATA is required')
 
 const config: Config = {
   dataDir: env.ROUTER_DATA,
-  defaultBackend: env.DEFAULT_BACKEND === 'none' ? undefined : env.DEFAULT_BACKEND.replace(/\/+$/, ''),
   signupOpen: env.ROUTER_SIGNUP === '1',
-  defaultEmails: (env.ROUTER_DEFAULT_EMAILS ?? '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean),
   pool: pool(env.ROUTER_STATIC_POOL),
   launcherSocket: env.ROUTER_LAUNCHER_SOCKET || undefined,
   maxAccounts: maxAccounts(env.ROUTER_MAX_ACCOUNTS),
   appsDomain: dnsName('ROUTER_APPS_DOMAIN', env.ROUTER_APPS_DOMAIN, true),
-  defaultAppsLabel: dnsName('ROUTER_DEFAULT_APPS_LABEL', env.ROUTER_DEFAULT_APPS_LABEL),
-}
-if (config.defaultAppsLabel?.includes('.') || /^[a-z2-7]{12}$/.test(config.defaultAppsLabel ?? '')) {
-  fail('ROUTER_DEFAULT_APPS_LABEL must be one label, and not look like an account id')
-}
-if (config.defaultBackend && config.signupOpen && !config.defaultEmails.length) {
-  console.warn('[router] sign-up is open to anyone and ROUTER_DEFAULT_EMAILS is not set: until you log in, someone else can sign up with your email')
 }
 
 const port = Number(env.PORT) || 3000

@@ -3,14 +3,13 @@ import type { APIRequestContext, Page } from '@playwright/test'
 
 /**
  * Accounts through the router (router/): a sign-up gets a backend of its own
- * and sees nothing of the default account, on the same browser or through the
+ * and sees nothing of the fixtures' account, on the same browser or through the
  * API.
  *
- * "The default account" here is the e2e user of the original backend (the only
- * one of its passwords a spec can read). The stack has ONE spare backend, so
- * one sign-up succeeds per run: the tests run in order in one worker, and any
- * of them can get the account again by logging in (`newAccountToken`), so a
- * failure in one does not take the others with it.
+ * "The fixtures' account" is the e2e user, whose backend has the fixtures. The
+ * stack has ONE spare backend, so one sign-up succeeds per run: the tests run in
+ * order in one worker, and any of them can get the account again by logging in
+ * (`newAccountToken`), so a failure in one does not take the others with it.
  *
  * Sign-ins go through the form: `signIn` plants the token before every page
  * load, which would undo a logout.
@@ -76,7 +75,7 @@ async function logOut(page: Page): Promise<void> {
 
 async function expectNoFixtures(page: Page): Promise<void> {
   for (const text of [...FIXTURE_CHATS, ...FIXTURE_SECTIONS]) {
-    await expect(page.getByText(text), `"${text}" belongs to the default account`).toHaveCount(0)
+    await expect(page.getByText(text), `"${text}" belongs to the fixtures' account`).toHaveCount(0)
   }
 }
 
@@ -149,7 +148,7 @@ test.describe('accounts', () => {
       else if (r.status() >= 400) problems.push(`${r.status()} ${path}`)
     })
 
-    for (const email of [EMAIL, 'admin@jarvis.local']) {
+    for (const email of [EMAIL, process.env.E2E_EMAIL!]) {
       await page.goto('login')
       await page.getByRole('button', { name: 'Create an account' }).click()
       await page.getByPlaceholder('Email').fill(email)

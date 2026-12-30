@@ -314,9 +314,9 @@ Copied into account $ID. The original data is as it was. What is left, in this o
   1. Its ceilings, if the defaults are too low (docs/accounts.md, "Limits"): $DATA/limits.env
   2. In $REPO/.env, so that nothing starts the original again, its routines with it:
        ORIGINAL_INSTALL=0
-       ROUTER_DEFAULT_BACKEND=none
   3. accounts/account.sh up $ID
-  4. docker compose up -d        # removes the original containers, restarts the router
+  4. docker compose up -d        # removes the original containers
+  5. docker compose restart accounts-router
 
 Then the checks of docs/accounts.md, "Moving an original install into an account".
 END

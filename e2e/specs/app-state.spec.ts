@@ -6,6 +6,8 @@ import { test, expect } from '../helpers'
  * credential that opens the app's files.
  */
 const API = process.env.E2E_API || 'http://127.0.0.1:3105'
+// Refused by the backend itself: the router answers whoever it cannot place.
+const BACKEND = process.env.E2E_DEFAULT_BACKEND || API
 const APP = '00000000-0000-4000-8000-000000000008'
 
 async function session(): Promise<string> {
@@ -20,8 +22,8 @@ async function session(): Promise<string> {
 
 test.describe("an app's saved state", () => {
   test('is refused without a credential', async () => {
-    expect((await fetch(`${API}/api/apps/${APP}/state`)).status).toBe(404)
-    const put = await fetch(`${API}/api/apps/${APP}/state`, {
+    expect((await fetch(`${BACKEND}/api/apps/${APP}/state`)).status).toBe(404)
+    const put = await fetch(`${BACKEND}/api/apps/${APP}/state`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ state: { score: 1 } }),

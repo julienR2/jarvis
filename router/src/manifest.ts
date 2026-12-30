@@ -1,6 +1,6 @@
 /**
- * The web app's manifest, for an install without a default backend: a browser
- * fetches it without cookies, so it names no account. The same as the backends'
+ * The web app's manifest, answered by the router: a browser fetches it
+ * without cookies, so it names no account. The same as the backends'
  * (backend/src/routes/manifest.ts, which has the reasons); a test compares them.
  */
 export const MANIFEST = {

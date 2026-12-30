@@ -133,12 +133,15 @@ stack_up() {
   PIDS+=($spare_pid)
   stack_wait_for "http://127.0.0.1:$SPARE_PORT/health" 60 "$RUN/spare.log" "$spare_pid" || return 3
 
+  # The fixtures' user has an account, an admin, as any other: the router reads who
+  # has which backend when it starts.
+  mkdir "$RUN/router"
+  echo "[{\"id\":\"fixtureadmin\",\"email\":\"e2e@jarvis.local\",\"backend\":\"http://127.0.0.1:$API_PORT\",\"admin\":true}]" > "$RUN/router/accounts.json"
+
   echo "· account router on :$ROUTER_PORT" >&2
   setsid env \
     PORT="$ROUTER_PORT" \
     ROUTER_DATA="$RUN/router" \
-    DEFAULT_BACKEND="http://127.0.0.1:$API_PORT" \
-    ROUTER_DEFAULT_EMAILS=admin@jarvis.local \
     ROUTER_SIGNUP=1 \
     ROUTER_STATIC_POOL="[{\"url\":\"http://127.0.0.1:$SPARE_PORT\",\"secretsPath\":\"$RUN/spare/secrets.json\"}]" \
     node "$REPO/router/src/index.ts" \
@@ -167,8 +170,8 @@ stack_up() {
   stack_wait_for "http://127.0.0.1:$WEB_PORT/" 60 "$RUN/frontend.log" "$frontend_pid" || return 3
 
   export E2E_API="http://127.0.0.1:$ROUTER_PORT"
-  # The original install, behind the router's back: for a spec that must show
-  # an account's data is NOT there.
+  # The fixtures' backend, behind the router's back: for its /internal, and for a
+  # spec that must show another account's data is NOT there.
   export E2E_DEFAULT_BACKEND="http://127.0.0.1:$API_PORT"
   export E2E_BASE_URL="http://127.0.0.1:$WEB_PORT/"
   export E2E_CREDENTIALS="$RUN/e2e-credentials.json"
