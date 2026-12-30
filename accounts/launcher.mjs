@@ -7,8 +7,8 @@
 //   → {"cmd":"up","id":"abcdefghijkl"}\n        up | down | status | setup-code
 //   ← {"ok":true,"result":"ready"}\n            or {"ok":false,"error":"…"}
 //
-// One command per connection. Nothing is remembered: Docker, through
-// account.sh, knows what runs.
+// One command per connection. Nothing is remembered but the starts in progress:
+// Docker, through account.sh, knows what runs.
 import { execFile } from 'node:child_process'
 import { chmodSync, closeSync, constants, mkdirSync, openSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { createServer } from 'node:net'
@@ -23,12 +23,40 @@ const LINE_TIMEOUT = 5_000
 // Above account.sh's own limits (120 s for the lock, 90 s to become healthy).
 const COMMAND_TIMEOUT = 240_000
 
-const script = (cmd, id) => new Promise((resolve, reject) => {
-  execFile(SCRIPT, [cmd, id], { timeout: COMMAND_TIMEOUT }, (err, stdout, stderr) => {
+const script = (cmd, ...args) => new Promise((resolve, reject) => {
+  execFile(SCRIPT, [cmd, ...args], { timeout: COMMAND_TIMEOUT }, (err, stdout, stderr) => {
     if (!err) return resolve(stdout.trim())
     reject(new Error(err.killed ? `${cmd} timed out` : stderr.trim().split('\n').pop().slice(0, 300) || `${cmd} failed`))
   })
 })
+
+/**
+ * The router's own cap, from the line of the checkout's .env that Compose gives it: a
+ * router that was taken over cannot raise it here. Read at each start.
+ */
+function maxAccounts() {
+  let env = ''
+  try { env = readFileSync(join(import.meta.dirname, '../.env'), 'utf8') } catch (err) { if (err.code !== 'ENOENT') throw err }
+  const lines = [...env.matchAll(/^[ \t]*(?:export[ \t]+)?ROUTER_MAX_ACCOUNTS[ \t]*=[ \t]*["']?([^"'\s#]*)/gm)]
+  const max = lines.at(-1)?.[1] || '5'
+  if (!/^\d+$/.test(max)) throw new Error('ROUTER_MAX_ACCOUNTS must be a whole number')
+  return Number(max)
+}
+
+// Let through, and maybe not in Docker's list yet.
+const starting = new Set()
+async function up(id) {
+  // One check at a time, but not one start: a slow one must not hold up the others.
+  await inTurn('cap', async () => {
+    // Before asking Docker, or a start that ends meanwhile would be in neither.
+    const taken = new Set(starting)
+    for (const other of (await script('running')).split('\n').filter(Boolean)) taken.add(other)
+    const max = maxAccounts()
+    if (!taken.has(id) && taken.size >= max) throw new Error(`no room: at most ${max} accounts run at once`)
+    starting.add(id)
+  })
+  try { return await script('up', id) } finally { starting.delete(id) }
+}
 
 /** The backend writes the code at its first start and deletes it once used. */
 function setupCode(id) {
@@ -45,7 +73,7 @@ function setupCode(id) {
 }
 
 const COMMANDS = {
-  up: (id) => script('up', id),
+  up,
   down: (id) => script('down', id),
   status: (id) => script('status', id),
   'setup-code': setupCode,
@@ -60,12 +88,13 @@ function parse(line) {
   return msg
 }
 
-// The last command of each account, for the next one to wait on.
+// The last command of each account, and the last check of the cap, for the next one
+// to wait on.
 const last = new Map()
-function inTurn(id, run) {
-  const turn = (last.get(id) ?? Promise.resolve()).then(run)
-  const settled = turn.catch(() => {}).then(() => { if (last.get(id) === settled) last.delete(id) })
-  last.set(id, settled)
+function inTurn(key, run) {
+  const turn = (last.get(key) ?? Promise.resolve()).then(run)
+  const settled = turn.catch(() => {}).then(() => { if (last.get(key) === settled) last.delete(key) })
+  last.set(key, settled)
   return turn
 }
 

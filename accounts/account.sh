@@ -5,6 +5,7 @@
 #   account.sh down <id>      stop it, keep everything
 #   account.sh status <id>    ready | starting | stopped | absent
 #   account.sh list           every account and its status
+#   account.sh running        the ids of those with a container running
 #   account.sh destroy <id> --yes [--delete-data]
 #   account.sh release        make the last commit what accounts start on
 #   account.sh restart-all    restart every running account, onto that release
@@ -23,6 +24,8 @@ STT_URL=${ACCOUNTS_STT_URL:-http://stt:9000}
 # First two octets of the accounts' subnets: .0 is the shared network, .1 to
 # .254 one account each, .255 the network their proxies go out through.
 SUBNETS=${ACCOUNTS_SUBNETS:-10.213}
+# Only limits.env sets it, for one account.
+unset ACCOUNT_TZ
 # Accounts run an export of a commit, never the checkout, where an edit may be
 # half done. Resolved here, once: a running account keeps the release it started on.
 RELEASES=$ROOT/releases
@@ -34,18 +37,19 @@ die() { echo "error: $*" >&2; exit 1; }
 lock() { exec 9>"$ROOT/.$1.lock"; flock -w 120 9 || die 'busy'; }
 
 # The time zone of the install: TZ in the checkout's .env, where the main stack
-# takes its own. The one thing read from there. Not from our environment first: the
-# launcher's and a shell's differ, and routines would move with whoever started it.
+# takes its own. The one thing this script reads from there. Not from our environment
+# first: the launcher's and a shell's differ, and routines would move with whoever
+# started it.
 timezone() {
   local tz
   tz=$(sed -nE "s/^[[:space:]]*(export[[:space:]]+)?TZ=[\"']?([A-Za-z0-9_+\/-]*).*/\2/p" "$REPO/.env" 2>/dev/null | tail -n 1) || true
   echo "${tz:-${TZ:-UTC}}"
 }
 
-# This account's own ceilings, over the defaults of compose.yml: $DATA/limits.env, a
-# few KEY=value lines that the operator writes (no container mounts the file). Not
-# sourced, and only these keys with only these values: the rest of what Compose is
-# given says what gets mounted where.
+# This account's own ceilings, over the defaults of compose.yml, and its time zone, over
+# the install's: $DATA/limits.env, a few KEY=value lines that the operator writes (no
+# container mounts the file). Not sourced, and only these keys with only these values:
+# the rest of what Compose is given says what gets mounted where.
 limits() {
   local line key value ok n=0
   [ -e "$DATA/limits.env" ] || return 0
@@ -57,6 +61,7 @@ limits() {
       ACCOUNT_ENGINE_MEM|ACCOUNT_BACKEND_MEM) ok='^[1-9][0-9]{0,5}[mg]$' ;;
       ACCOUNT_ENGINE_CPUS) ok='^([1-9][0-9]{0,2}(\.[0-9]{1,2})?|0\.[1-9][0-9]?)$' ;;
       ACCOUNT_ENGINE_PIDS|ACCOUNT_ENGINE_SESSIONS) ok='^[1-9][0-9]{0,5}$' ;;
+      ACCOUNT_TZ) ok='^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+)*$' ;;
       *) die "limits.env, line $n: not a setting it takes" ;;
     esac
     [[ $value =~ $ok ]] || die "limits.env, line $n: bad value for $key"
@@ -69,7 +74,7 @@ compose() {
   JARVIS_REPO=$REPO ACCOUNT_RELEASE=${RELEASE:-/none} ACCOUNT_RELEASE_NAME=$(basename "${RELEASE:-none}") \
   ACCOUNT_ID=$ID ACCOUNT_DATA=$DATA ACCOUNTS_NETWORK=$NETWORK \
   ACCOUNTS_STT_URL=$STT_URL ACCOUNT_STT_HOST=$(sed -E 's#^[a-z]+://([^:/]+).*#\1#' <<< "$STT_URL") \
-  ACCOUNT_TZ=$(timezone) \
+  ACCOUNT_TZ=${ACCOUNT_TZ:-$(timezone)} \
   ACCOUNT_BROWSER_PASSWORD=$(cat "$DATA/browser-password" 2>/dev/null || echo unset) \
   ACCOUNT_SUBNET="$SUBNETS.$(cat "$DATA/subnet").0/24" \
     docker compose --env-file /dev/null --progress quiet \
@@ -91,6 +96,17 @@ accounts() {
   local f
   for f in "$ROOT"/*/subnet; do
     if [ -f "$f" ]; then basename "$(dirname "$f")"; fi
+  done
+}
+
+# From Docker, not from the directories: a deleted account leaves its own behind. Only
+# this install's: another one on this host has another prefix.
+running() {
+  local projects project
+  projects=$(docker ps --filter label=com.docker.compose.project --format '{{.Label "com.docker.compose.project"}}') \
+    || die 'cannot tell which accounts run'
+  for project in $(sort -u <<< "$projects"); do
+    if [[ $project == "$PREFIX"* && ${project#"$PREFIX"} =~ ^[a-z2-7]{12}$ ]]; then echo "${project#"$PREFIX"}"; fi
   done
 }
 
@@ -268,12 +284,12 @@ END
 CMD=${1:-}
 ID=${2:-}
 case "$CMD" in
-  list|release|restart-all) [ $# = 1 ] || die "$CMD takes no argument" ;;
+  list|running|release|restart-all) [ $# = 1 ] || die "$CMD takes no argument" ;;
   import-original) ID= ;;
   up|down|status|destroy)
     [[ $ID =~ ^[a-z2-7]{12}$ ]] || die 'bad account id'
     [ "$CMD" = destroy ] || [ $# = 2 ] || die 'unexpected argument' ;;
-  *) sed -n '2,12p' "$0" >&2; exit 2 ;;
+  *) sed -n '2,13p' "$0" >&2; exit 2 ;;
 esac
 umask 077
 mkdir -p "$ROOT"
@@ -302,6 +318,7 @@ case "$CMD" in
       DATA=$ROOT/$ID
       echo "$ID $(status)"
     done ;;
+  running) running ;;
   release)
     lock releases
     release

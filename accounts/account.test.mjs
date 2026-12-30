@@ -21,7 +21,9 @@ fs.symlinkSync('abc', path.join(root, 'releases/current'))
 fs.copyFileSync(path.join(import.meta.dirname, 'account.sh'), path.join(repo, 'accounts/account.sh'))
 fs.writeFileSync(path.join(dir, 'bin/docker'), `#!/bin/bash
 if [ "$1" = ps ]; then
-  [ -z "$RUNNING" ] || printf 'engine Up 1 minute\\n'
+  [ -z "$PS_FAILS" ] || exit 1
+  if [ -n "$PROJECTS" ]; then printf '%s\\n' $PROJECTS
+  elif [ -n "$RUNNING" ]; then printf 'engine Up 1 minute\\n'; fi
 elif [ "$1" = compose ]; then
   { echo "args $*"; env | grep -E '^(ACCOUNT_|JARVIS_)' | sort; } >> ${log}
 fi
@@ -68,6 +70,7 @@ test('anything else in limits.env is refused, and nothing starts', () => {
     'ACCOUNT_ENGINE_MEM=', 'ACCOUNT_ENGINE_MEM=6', 'ACCOUNT_ENGINE_MEM=0g', 'ACCOUNT_ENGINE_MEM=-1g', 'ACCOUNT_ENGINE_MEM=6g ', 'ACCOUNT_ENGINE_MEM="6g"',
     'ACCOUNT_ENGINE_MEM=6g # x', 'ACCOUNT_ENGINE_MEM=$(touch x)', 'ACCOUNT_ENGINE_MEM=${JARVIS_REPO}', 'ACCOUNT_ENGINE_MEM=6g\r',
     'ACCOUNT_ENGINE_CPUS=0', 'ACCOUNT_ENGINE_CPUS=0.0', 'ACCOUNT_ENGINE_CPUS=1.', 'ACCOUNT_ENGINE_PIDS=-1', 'ACCOUNT_ENGINE_SESSIONS=0', 'ACCOUNT_ENGINE_SESSIONS=8,9',
+    'ACCOUNT_TZ=', 'ACCOUNT_TZ=/etc/passwd', 'ACCOUNT_TZ=../x', 'ACCOUNT_TZ=Europe/', 'ACCOUNT_TZ=:UTC', 'ACCOUNT_TZ=+2', 'ACCOUNT_TZ="UTC"', 'ACCOUNT_TZ=Europe/Lisbon # x', 'ACCOUNT_TZ=$(date)', 'TZ=UTC',
   ]) {
     const { status, stderr, given } = up({ limits: `ACCOUNT_ENGINE_PIDS=10\n${line}\n` })
     assert.equal(status, 1, line)
@@ -96,4 +99,19 @@ test("the time zone is the install's, whoever starts the account", () => {
   assert.equal(tz('#TZ=Asia/Tokyo\nMYTZ=x\nTZ=\n', 'Europe/Paris'), 'Europe/Paris')
   assert.equal(tz(undefined, 'Europe/Paris'), 'Europe/Paris')
   assert.equal(tz(undefined), 'UTC')
+})
+
+test("an account's own time zone, in limits.env, replaces the install's", () => {
+  const tz = (limits, env) => up({ limits, env, dotenv: 'TZ=Europe/Paris\n' }).vars.ACCOUNT_TZ
+  for (const name of ['Europe/Lisbon', 'America/Argentina/Buenos_Aires', 'Etc/GMT+5', 'UTC']) assert.equal(tz(`ACCOUNT_TZ=${name}\n`), name)
+  assert.equal(tz('ACCOUNT_ENGINE_MEM=6g\n'), 'Europe/Paris')
+  assert.equal(tz(undefined, { ACCOUNT_TZ: 'Asia/Tokyo' }), 'Europe/Paris') // not from the environment
+})
+
+test("running: this install's accounts, each once, whatever directories exist", () => {
+  const PROJECTS = ['jarvis', `jarvis-acct-${ID}`, `jarvis-acct-${ID}`, 'jarvis-acct-short', 'jarvis-next-acct-bbbbbbbbbbbb'].join(' ')
+  assert.equal(run(['running'], { env: { PROJECTS } }).stdout, `${ID}\n`)
+  assert.equal(run(['running'], { env: { PROJECTS, ACCOUNTS_PROJECT_PREFIX: 'jarvis-next-acct-' } }).stdout, 'bbbbbbbbbbbb\n')
+  assert.equal(run(['running']).stdout, '')
+  assert.equal(run(['running'], { env: { PS_FAILS: '1' } }).status, 1) // not "none"
 })

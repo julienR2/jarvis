@@ -244,6 +244,12 @@ The router faces the internet, so it has no access to Docker. It asks
 `accounts/launcher.mjs`, on the host, over a unix socket: `up`, `down`, `status` or
 `setup-code`, for one account id. The launcher runs `account.sh` and nothing else.
 
+Both hold the cap, `ROUTER_MAX_ACCOUNTS` in the checkout's `.env`: the router on the
+accounts that exist, the launcher on those that run, so that a router taken over cannot
+start any number. Past it, the launcher refuses to start one more; an account that already
+runs always passes. If you lower it below the number of accounts, those that are down may
+not wake. `account.sh`, run by hand, does not look at it.
+
 Signing up starts a stack and sets it up. From then on it runs, so that its routines do:
 Docker starts its containers again after a crash or a reboot, unless `account.sh down`
 (or deleting the account) stopped them. Later, a request for an account that is
@@ -265,6 +271,7 @@ accounts/account.sh up <id>        # prints `ready` once backend and engine answ
 accounts/account.sh down <id>      # stops it, keeps everything
 accounts/account.sh status <id>    # ready | starting | stopped | absent
 accounts/account.sh list
+accounts/account.sh running        # ids of those with a container running, for the cap
 accounts/account.sh destroy <id> --yes [--delete-data]
 accounts/account.sh release        # accounts now start on the last commit
 accounts/account.sh restart-all    # moves the running ones to it
@@ -345,12 +352,14 @@ ACCOUNT_ENGINE_CPUS=6
 ACCOUNT_ENGINE_PIDS=2048
 ACCOUNT_ENGINE_SESSIONS=8
 ACCOUNT_BACKEND_MEM=768m
+ACCOUNT_TZ=Europe/Lisbon
 ```
 
-Those five and no other, each optional, over the defaults above. Memory is a whole number
-and `m` or `g`; a comment takes a line of its own. Anything else in the file and the
-account does not start; the error names the line. No container mounts the file, so an
-account cannot change its own.
+Those six and no other, each optional, over the defaults above. Memory is a whole number
+and `m` or `g`. The time zone is an IANA name; one that does not exist is not noticed, and
+counts as UTC. A comment takes a line of its own. Anything else in the file and the account
+does not start; the error names the line. No container mounts the file, so an account
+cannot change its own.
 
 These are ceilings; an idle account uses about 850 MB, 500 of them for
 `chromium` and `browser-mcp`. Other settings:
@@ -361,7 +370,8 @@ a public address).
 
 The time zone, which decides when routines run, is `TZ` in the checkout's `.env`, as for
 the main stack: `account.sh` reads that one line. Only without it does the `TZ` of its own
-environment count, then UTC. A change applies when an account restarts (`restart-all`).
+environment count, then UTC. `ACCOUNT_TZ` in an account's `limits.env` replaces it for that
+account. A change applies when an account restarts (`restart-all`).
 
 ## What an account can reach
 
@@ -560,8 +570,6 @@ connector, which host, never the value.
   stopped, is not found (above). A hook called while disabled can stay unknown for
   up to a minute after it is enabled.
 - No disk quota. `ACCOUNTS_ROOT` is not in any backup set up here.
-- The account cap is the router's: the launcher itself would start any number.
 - Around connectors: a card in the chat to type a secret into, keeping one from
   routines, a person's approval before what cannot be undone (a payment, a push), and
   logging in to a website without giving the agent the password.
-- One time zone for all accounts.
