@@ -41,10 +41,9 @@ people and delete accounts, not open them.
 the operator, who can read every database and every key. Don't take an account on an
 install whose operator you don't trust.
 
-This describes an install made with `scripts/install.sh`. The older one, the `backend`
-and `engine` of `docker-compose.yml`, protects less: its agent can read the model keys and
-most connector secrets, and reach the local network. Move it into an account with
-`account.sh import-original`.
+An install from before accounts, a single `backend` and `engine`, protects less: its agent
+can read the model keys and most connector secrets, and reach the local network. Move it
+into an account (`docs/accounts.md`, "Moving an older install in").
 
 ## What is protected
 
@@ -158,5 +157,5 @@ Being honest about the things that are not solved:
   every account's database, secrets and files. Nothing does it for you. Also `.env`, and
   the `jarvis_accounts-router` volume, which says who has which account. Copy a database
   with its account down, or with SQLite's own backup, or it may be torn. The backup holds
-  the secrets in cleartext: protect it as such. `agent/` in the checkout no longer holds
+  the secrets in cleartext: protect it as such. `agent/` in the checkout holds no
   live data.

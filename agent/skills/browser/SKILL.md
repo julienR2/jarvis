@@ -19,14 +19,9 @@ a page needing a logged-in session. Don't burn three retries on the headless one
 ## If the headful browser isn't there
 
 It may not be running — `mcp__browser__*` tools simply won't exist. Don't improvise a
-workaround; tell the user. If they run the server themselves, it may just need starting:
-
-```
-docker compose --profile browser up -d
-```
-
-and that `BROWSER_URL=http://chromium:3000` must be set in `.env`. New MCP servers
-connect at session start, so it becomes available in a **new conversation**.
+workaround; tell the user. It starts with the account, so whoever runs the server can
+restart that. New MCP servers connect at session start, so it becomes available in a
+**new conversation**.
 
 If the tools exist but fail to connect while the user can still see the browser
 in Settings → Browser, it isn't down: `browser-mcp` lost Chromium's network after

@@ -36,12 +36,13 @@ systemctl --user show-environment >/dev/null 2>&1 || need 'a systemd user sessio
 value() { sed -nE "s/^[[:space:]]*(export[[:space:]]+)?$1[[:space:]]*=[[:space:]]*[\"']?([^\"'[:space:]#]*).*/\2/p" .env 2>/dev/null | tail -n 1 || true; }
 want() { local have; have=$(value "$1"); [ -z "$have" ] || [ "$have" = "$2" ] || die ".env says $1=$have, and this needs $1=$2. Nothing was changed"; }
 
-unset COMPOSE_FILE COMPOSE_PROJECT_NAME ORIGINAL_INSTALL
+unset COMPOSE_FILE COMPOSE_PROJECT_NAME
 if compgen -e | grep -qE '^ACCOUNTS?_' || grep -qsE '^[[:space:]]*(export[[:space:]]+)?ACCOUNTS?_[A-Z_]+[[:space:]]*=[[:space:]]*[^[:space:]]' .env; then
   die 'accounts have settings of their own here (ACCOUNTS_…): install by hand, docs/accounts.md'
 fi
-[ ! -e agent/data/jarvis.db ] || [ "$(value ORIGINAL_INSTALL)" = 0 ] \
-  || die 'there is an older install here, with data. Move it: docs/accounts.md, "Moving an original install into an account"'
+# Data in the checkout, and accounts not on yet: from when Jarvis was a single install.
+[ ! -e agent/data/jarvis.db ] || [[ $(value COMPOSE_FILE) == *:docker-compose.accounts.yml ]] \
+  || die 'there is an older install here, with data. Install from another clone, and move it in: docs/accounts.md, "Moving an older install in"'
 
 # Accounts use the images and volumes of a Compose project called jarvis.
 projects=$(docker ps -a --filter label=com.docker.compose.project \
@@ -59,7 +60,6 @@ start=$(grep '^ExecStart=' <<< "${unit//%h/$HOME}" || true)
 # With the accounts file last. A list that already ends with it is fine, whatever else it has.
 files=docker-compose.yml:$([ ! -f docker-compose.override.yml ] || echo docker-compose.override.yml:)docker-compose.accounts.yml
 [[ $(value COMPOSE_FILE) == *:docker-compose.accounts.yml ]] || want COMPOSE_FILE "$files"
-want ORIGINAL_INSTALL 0
 want COMPOSE_PROJECT_NAME jarvis
 
 deployed() { git rev-parse -q --verify refs/jarvis/deployed >/dev/null; }
@@ -101,7 +101,6 @@ fi
 
 put() { [ -n "$(value "$1")" ] || { echo "· .env: $1=$2"; echo "$1=$2" >> .env; }; }
 if [ -s .env ] && [ -n "$(tail -c 1 .env)" ]; then echo >> .env; fi
-put ORIGINAL_INSTALL 0
 put COMPOSE_PROJECT_NAME jarvis
 put COMPOSE_FILE "$files"
 

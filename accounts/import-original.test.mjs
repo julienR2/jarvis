@@ -1,6 +1,6 @@
 // node --test accounts/import-original.test.mjs (bash, git, GNU cp, du and grep)
-// account.sh import-original on a made-up original install, in a repository of its
-// own. The `docker` here runs the import and the router's script directly, with the
+// account.sh import-original --from a made-up original install, in a repository of its
+// own, next to that of the accounts. The `docker` here runs the import and the router's script directly, with the
 // mounts it was given; the rest it only answers.
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
@@ -15,7 +15,8 @@ const here = path.join(import.meta.dirname, '..')
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'import-test-'))
 after(() => fs.rmSync(dir, { recursive: true, force: true }))
 const repo = path.join(dir, 'repo')
-const agent = path.join(repo, 'agent')
+const old = path.join(dir, 'old')
+const agent = path.join(old, 'agent')
 const home = path.join(dir, 'engine-home')
 const root = path.join(dir, 'root')
 const other = path.join(dir, 'other install')
@@ -43,7 +44,8 @@ const imported = () => fs.readdirSync(root).filter((f) => /^[a-z2-7]{12}$/.test(
 put(dir, 'bin/docker', `#!/bin/bash
 echo "$PWD $*" >> "${dir}/calls"
 case "$*" in
-  'compose config --format json') cat "$([ "$PWD" = "${other}" ] && echo "${dir}/other.json" || echo "${dir}/config.json")" ;;
+  'compose config --format json')
+    case "$PWD" in "${other}") cat "${dir}/other.json" ;; "${old}") cat "${dir}/config.json" ;; *) printf '{\\n  "name": "%s",\\n}\\n' "\${PROJECT:-here}" ;; esac ;;
   'compose config --services') printf '%s\\n' backend engine frontend accounts-router ;;
   'ps -aq '*service=backend) [ -n "$REMOVED" ] || echo b1 ;;
   'ps -aq '*service=engine) [ -n "$REMOVED" ] || echo e1 ;;
@@ -78,7 +80,9 @@ case "$*" in
 esac
 `, 0o755)
 
+/** From `old`, unless the arguments say otherwise. */
 function run(args = [], env = {}) {
+  if (!args.includes('--from')) args = ['--from', old, ...args]
   const { status, stdout, stderr } = spawnSync('bash', [path.join(repo, 'accounts/account.sh'), 'import-original', ...args], {
     encoding: 'utf8', env: { PATH: `${dir}/bin:${process.env.PATH}`, HOME: dir, NODE: process.execPath, ACCOUNTS_ROOT: root, ...env },
   })
@@ -124,16 +128,17 @@ const config = (extra = {}) => put(dir, 'config.json', JSON.stringify({
 const SECRETS = { jwt: 'made-up-jwt', internal: 'made-up-internal', modelAccess: { openrouter: { key: 'made-up-key' } } }
 
 beforeEach(() => {
-  for (const d of [repo, home, root, routerData, other, path.join(dir, 'calls')]) fs.rmSync(d, { recursive: true, force: true })
-  // What the repository ships.
-  for (const f of ['agent/CLAUDE.md', 'agent/settings.json', 'agent/mcp.json', 'agent/rules/safety.md', 'agent/skills/apps/SKILL.md']) put(repo, f)
-  put(repo, '.gitignore', fs.readFileSync(path.join(here, '.gitignore')))
-  fs.mkdirSync(path.join(repo, 'accounts'))
-  fs.copyFileSync(path.join(here, 'accounts/account.sh'), path.join(repo, 'accounts/account.sh'))
-  const git = (...args) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args])
-  git('init', '-q')
-  git('add', '-A')
-  git('commit', '-qm', 'made up')
+  for (const d of [repo, old, home, root, routerData, other, path.join(dir, 'calls')]) fs.rmSync(d, { recursive: true, force: true })
+  // What the repository ships, in both checkouts.
+  put(repo, 'accounts/account.sh', fs.readFileSync(path.join(here, 'accounts/account.sh')))
+  for (const at of [repo, old]) {
+    for (const f of ['docker-compose.yml', 'agent/CLAUDE.md', 'agent/settings.json', 'agent/mcp.json', 'agent/rules/safety.md', 'agent/skills/apps/SKILL.md']) put(at, f)
+    put(at, '.gitignore', fs.readFileSync(path.join(here, '.gitignore')))
+    const git = (...args) => execFileSync('git', ['-C', at, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args])
+    git('init', '-q')
+    git('add', '-A')
+    git('commit', '-qm', 'made up')
+  }
   fs.mkdirSync(path.join(root, 'releases/abc'), { recursive: true })
   fs.symlinkSync('abc', path.join(root, 'releases/current'))
   config()
@@ -178,8 +183,8 @@ test('everything lands where an account keeps it, and the original is untouched'
   const [account, ...others] = accounts()
   assert.deepEqual(others, [])
   assert.partialDeepStrictEqual(account, { id, email: 'sam@example.org', backend: `http://acct-${id}:3005`, admin: true })
-  assert.match(stdout, new RegExp(`ORIGINAL_INSTALL=0\n[^]*account.sh up ${id}\n[^]*docker compose up -d[^]*docker compose restart accounts-router`))
-  assert.match(stderr, new RegExp(`home-apps.example.org: that name stops answering. The same apps are at ${id}-apps`))
+  assert.match(stdout, new RegExp(`Nothing of it runs now[^]*account.sh up ${id}\n[^]*docker compose restart accounts-router`))
+  assert.match(stderr, /home-apps\.example\.org: that address leads to the other install/)
 })
 
 test('what an older router recorded for the default install goes at the first change', () => {
@@ -193,7 +198,7 @@ test('what an older router recorded for the default install goes at the first ch
 test('a dry run copies nothing, on an install that runs or has no accounts yet', () => {
   const { status, stdout, stderr } = run(['--dry-run'], { RUNNING: 'backend', NO_ROUTER: '1' })
   assert.equal(status, 0, stderr)
-  assert.match(stdout, /turn accounts on[^]*docker compose stop backend \nDry run: nothing was copied/)
+  assert.match(stdout, /turn accounts on[^]*docker compose stop backend\)\nDry run: nothing was copied/)
   assert.match(stderr, /browser profile +\d+ kB +→ browser\//)
   assert.match(stderr, /With 1 conversations/)
   assert.deepEqual(imported(), [])
@@ -266,7 +271,7 @@ test('what it refuses, leaving nothing behind', () => {
     assert.match(stderr, message)
     assert.deepEqual(imported(), [])
   }
-  refused({ RUNNING: 'backend\nengine' }, /running, stop it first: docker compose stop backend engine/)
+  refused({ RUNNING: 'backend\nengine' }, /running, stop it first: \(cd .*old && docker compose stop backend engine\)/)
   refused({ NO_ROUTER: '1' }, /accounts are not turned on/)
   refused({ ROUTER_ROOT: '/elsewhere' }, /are in \/elsewhere, not/)
   refused({ BREAK_COPY: '1' }, /the copy failed/)
@@ -332,7 +337,7 @@ function olderInstall({ secrets = {}, env = {} } = {}) {
 }
 const notesOf = (stderr) => stderr.split('\n').filter((l) => l.startsWith('  - '))
 
-test('--from: the install of another checkout, of an older version, moves into an account here', () => {
+test('an install of an older version moves in', () => {
   olderInstall({ env: { CLAUDE_CODE_OAUTH_TOKEN: 'made-up-token' } })
   put(repo, '.env', 'TZ=Europe/Paris\n')
   const before = [tree(other), tree(repo)]
@@ -355,14 +360,13 @@ test('--from: the install of another checkout, of an older version, moves into a
   assert.doesNotMatch(stdout + stderr, /made-up-token/)
 
   assert.ok(stdout.includes(`(cd ${other.replaceAll(' ', '\\ ')} && docker compose stop frontend stt)\n  3. accounts/account.sh up ${id}\n  4. docker compose restart accounts-router`), stdout)
-  assert.doesNotMatch(stdout, /ORIGINAL_INSTALL/)
   // Compose is asked there about that install, here about the accounts.
   const calls = read(dir, 'calls').split('\n')
   assert.deepEqual(calls.filter((l) => l.startsWith(other)).map((l) => l.slice(other.length + 1)), ['compose config --format json', 'compose config --services'])
   assert.ok(calls.some((l) => l.startsWith(`${repo} compose --progress quiet run`)))
 })
 
-test('--from: an older install with its model key in secrets.json, or none', () => {
+test('an older install with its model key in secrets.json, or none', () => {
   olderInstall({ secrets: { claudeOauthToken: 'made-up-token' } })
   const dry = ['--from', other, '--dry-run']
   const { status, stdout, stderr } = run(dry, { RUNNING: 'backend' })
@@ -375,14 +379,25 @@ test('--from: an older install with its model key in secrets.json, or none', () 
   assert.deepEqual(imported(), [])
 })
 
-test('--from: only a checkout, and this one is as without it', () => {
-  for (const args of [['--from'], ['--from', '/nowhere/else'], ['--from', home], ['--from', path.join(repo, 'agent')]]) {
+test('of the same Compose project as the accounts: what runs then is theirs, not to be stopped', () => {
+  const { status, stdout, stderr } = run([], { RUNNING: 'frontend\nstt', PROJECT: 'made-up' })
+  assert.equal(status, 0, stderr)
+  assert.match(stdout, /Nothing of it runs now/)
+  assert.doesNotMatch(stdout, /compose stop/)
+})
+
+test('--from takes the checkout of another install, and is needed', () => {
+  for (const [args, message] of [
+    [['--from'], /--from takes the checkout of an install/], [['--from', '/nowhere/else'], /--from takes the checkout of an install/],
+    [['--from', home], /--from takes the checkout of an install/], [['--from', path.join(old, 'agent')], /--from takes the checkout of an install/],
+    [['--from', repo], /another checkout than this one/],
+  ]) {
     const { status, stderr } = run(args)
     assert.equal(status, 1)
-    assert.match(stderr, /--from takes the checkout of an install/)
+    assert.match(stderr, message)
   }
-  put(repo, 'docker-compose.yml')
-  const { status, stdout } = run(['--from', repo])
-  assert.equal(status, 0)
-  assert.match(stdout, /ORIGINAL_INSTALL=0/)
+  const { status, stderr } = spawnSync('bash', [path.join(repo, 'accounts/account.sh'), 'import-original', '--dry-run'], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: dir, ACCOUNTS_ROOT: root } })
+  assert.equal(status, 1)
+  assert.match(stderr, /usage: import-original --from/)
+  assert.deepEqual(imported(), [])
 })

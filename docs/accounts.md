@@ -2,9 +2,7 @@
 
 One frontend, one speech service, and a small set of containers per person. The
 router (`router/`) sends each request to the right account's backend, and answers
-itself what belongs to no account. The original install, the `backend` and `engine` of
-`docker-compose.yml`, is not one of them: once accounts are on, the router does not lead
-to it.
+itself what belongs to no account.
 
 ```
 browser → frontend → router ──┬─ acct-<id>:3005 ── engine, browsers     network of <id>
@@ -12,9 +10,8 @@ browser → frontend → router ──┬─ acct-<id>:3005 ── engine, brows
              (shared network) └─ stt:9000
 ```
 
-This is how Jarvis runs. Without the steps below there is no router and nothing here runs.
-On an install already in use, its data is out of reach from the moment the router is in
-front, until it is moved into an account ("Moving an original install into an account").
+This is the only way Jarvis runs. An install from before accounts is moved into one:
+"Moving an older install in".
 
 ## Turning it on
 
@@ -28,22 +25,16 @@ scripts/install.sh
 It can be run again: it looks before each step, and stops rather than change a `.env` line
 or a launcher that says otherwise. It needs Linux with a systemd user session, Docker
 Engine 28 and Compose 2.24 or later, Node 22 or later, git, and uid 1000. It is for a first
-install with the default settings. An older install with data, a second one on the same host
-or one with `ACCOUNTS_…` settings is done by hand.
+install with the default settings: a second one on the same host, or one with `ACCOUNTS_…`
+settings, is done by hand.
 
 The images and volumes are those of a Compose project called `jarvis`: the script writes
 `COMPOSE_PROJECT_NAME=jarvis` in `.env`, so the checkout can have any name. It takes the
-steps below in another order: 2, 3 and 4 with `ORIGINAL_INSTALL=0`, then
-`docker compose up -d`, then the deploy and the images of step 1. By hand:
+steps below. By hand:
 
-1. The main stack has run once (`frontend/dist`), and so has one deploy
-   (`scripts/ship.sh`): it builds the images and fills the dependency volumes accounts
-   use. Neither needs the original backend. Accounts never pull an image: get those of
-   `accounts/compose.yml` once, with `docker pull` (`node:25`,
-   `mcr.microsoft.com/playwright/mcp`, `lscr.io/linuxserver/chromium:latest`).
-2. `accounts/account.sh release` exports the last commit and creates the
+1. `accounts/account.sh release` exports the last commit and creates the
    `jarvis-accounts` network, which has to exist before step 4.
-3. Install the launcher, which makes the directory the router mounts,
+2. Install the launcher, which makes the directory the router mounts,
    `~/.config/systemd/user/jarvis-launcher.service`, with the
    absolute paths of node (22 or later) and of the checkout:
 
@@ -65,7 +56,7 @@ steps below in another order: 2, 3 and 4 with `ORIGINAL_INSTALL=0`, then
    systemctl --user daemon-reload && systemctl --user enable --now jarvis-launcher
    loginctl enable-linger   # so it runs without anyone logged in
    ```
-4. In `.env`, list the Compose files with the accounts one last (leave the override
+3. In `.env`, list the Compose files with the accounts one last (leave the override
    out if there is none):
 
    ```bash
@@ -73,20 +64,14 @@ steps below in another order: 2, 3 and 4 with `ORIGINAL_INSTALL=0`, then
    ROUTER_MAX_ACCOUNTS=5                 # everyone counted, the admin included; 5 is the default
    ROUTER_APPS_DOMAIN=apps.example.org   # optional: "Apps on a hostname per account"
    ```
-5. Fresh install: `docker compose up -d`. On a running one, step by step, without
-   touching the backend or the engine:
+4. `docker compose up -d`. The first time, the frontend installs its dependencies and
+   builds itself (`frontend/dist`), which takes a few minutes.
+5. `scripts/ship.sh` builds the images and fills the dependency volumes accounts use.
+6. Accounts never pull an image: get those of `accounts/compose.yml` once, with
+   `docker pull` (`node:25`, `mcr.microsoft.com/playwright/mcp`,
+   `lscr.io/linuxserver/chromium:latest`).
 
-   ```bash
-   docker compose up -d --no-deps --wait accounts-router   # new container
-   docker compose up -d --no-deps stt        # RECREATES stt: dictation stops while the model loads
-   docker compose up -d --no-deps frontend   # RECREATES the frontend: Jarvis unreachable while it starts
-   ```
-
-From step 4 on, any `docker compose up -d` applies all of it. nginx, or whatever
-proxies to the frontend, does not change. Sessions stay valid.
-
-To turn it off, remove `COMPOSE_FILE` from `.env`, run the last two commands again,
-then `docker rm -f` the router container. Accounts' data stays.
+nginx, or whatever proxies to the frontend, leads to its port 5173.
 
 **The first account.** While there is none, the router prints a one-time code at each
 start: `docker compose logs accounts-router | grep setup`. The login page asks for it to
@@ -124,132 +109,67 @@ If no account is an admin, nobody can invite, and the router says so in its log.
 `ROUTER_SIGNUP=1` lets anyone who reaches the login page sign up, without an
 invitation, up to the cap.
 
-## Without the original install
+## Moving an older install in
 
-Nothing of the original install has to run for accounts. Once nobody needs it, set
-`ORIGINAL_INSTALL=0` in `.env`. The next `docker compose up -d` removes the
-containers of `backend`, `engine`, `playwright` and the browser, and no later one starts
-them again; `agent/` and the volumes stay. A deploy then has nothing to restart but
-accounts. Its data is not moved: the next section does that for the person who uses it.
-
-## Moving an original install into an account
-
-`account.sh import-original` copies the original install's data into a new account, an
-admin if no account is one yet. The same email and password sign in afterwards. The
-original data is only read: to go back is to turn accounts off again.
-
-With `--from <checkout>` it is the install of another checkout on this host that moves into
-an account of this one: see "From another checkout" below for what differs.
-
-Before:
-
-- Accounts are on ("Turning it on"), and `scripts/ship.sh` has just run. From then on the
-  person cannot reach the original, until step 3 below. Do not create an account for them
-  with the setup code: their email would be taken.
-- The original install may be of an older version: its database and `secrets.json` are
-  brought up to date when the account first starts. Only a model key kept in its `.env` does
-  not follow. The import says so, and the key is entered again in Settings.
-- As much free disk as the data takes. The dry run says how much.
-- On a host with several installs, each has its own `ACCOUNTS_ROOT`,
-  `ACCOUNTS_PROJECT_PREFIX`, `ACCOUNTS_NETWORK` and `ACCOUNTS_SUBNETS`, and
-  `ACCOUNT_{BACKEND,ENGINE}_IMAGE` and `ACCOUNT_{BACKEND,ENGINE}_MODULES` for its project's
-  images and volumes. Set for `account.sh` what its launcher runs with.
-- Jarvis is down for this person during the copy, and the routines due then do not run. The
-  other accounts go on.
-
-Steps, in the checkout:
-
-1. See what would be copied, and what will not follow. It changes nothing, and the install
-   can run. Deal with that list first: a connector on a local address needs a public one.
-   In files, a local address is listed only if it is the name or alias of a container the
-   original reaches over Docker: IPs, `.local` and names your own DNS knows are not. What
-   the database holds (connectors, prompts) is checked for any address that is not public.
-
-   ```bash
-   accounts/account.sh import-original --dry-run      # several users: --email <email>
-   ```
-2. Stop what writes the data, then copy it. The command names the services that run.
-
-   ```bash
-   docker compose stop backend engine playwright      # and chromium browser-mcp, if you have them
-   accounts/account.sh import-original
-   ```
-3. Do what it prints: `limits.env` if the original did more than the default ceilings allow
-   (it had none), then `ORIGINAL_INSTALL=0` in `.env`, then
-
-   ```bash
-   accounts/account.sh up <id>
-   docker compose up -d
-   docker compose restart accounts-router
-   ```
-
-   In that order: without the line, `docker compose up -d` starts the original again, and
-   its routines run twice. The router reads its accounts when it starts, and `up -d` does
-   not restart it. The account has to be up for a key or a webhook URL to be recognised the
-   first time.
-
-Then check:
-
-- the interface opens without signing in again, and signing in works too;
-- an old chat remembers what was said in it;
-- `curl -H "Authorization: Bearer <an API key>" https://<jarvis>/api/auth/me` answers 200;
-- a webhook called at its usual address starts its routine;
-- a routine: Run now, and its next run at the right hour;
-- a push reaches a device that had them;
-- an app opens in its chat, with what it had saved;
-- Settings → Connectors: no secret waiting for a host, and one connector really used;
-- Settings → Browser is still signed in to its sites.
-
-**From another checkout**: all commands run in this one, and that one needs no update.
+Before accounts, an install was a single `backend` and `engine`. A checkout updated past
+their removal can no longer run them: keep an older install at its commit until it has been
+imported. It is moved from there into an account of another checkout on the same host,
+which runs accounts. All commands run in the latter:
 
 ```bash
-accounts/account.sh import-original --from ../other --dry-run
-accounts/account.sh import-original --from ../other
+accounts/account.sh import-original --from ../old --dry-run   # several users: --email <email>
+accounts/account.sh import-original --from ../old
 ```
 
-- What it reads there: the Compose files, the containers and volumes of that project, `agent/`,
-  and which skills and rules its last commit ships. It writes nothing there.
-- Mark the owner of this install as an admin first ("Inviting someone"): otherwise the
-  person imported becomes the admin.
-- If the two time zones differ, it prints the `ACCOUNT_TZ` line for the account's `limits.env`.
-- Afterwards there is no line to add to `.env`: stop that install for good, start the
-  account, then `docker compose restart accounts-router`. To go back, `account.sh down`,
-  `register.ts --remove` as below, restart the router, and start that install again.
-- The person changes address. Have the proxy lead their old one to this install's frontend,
-  or they sign in again at this one, turn notifications on again, and change the address in
-  webhooks and API clients.
+The dry run says what would be copied, the disk it takes and what will not follow, and
+changes nothing: deal with that list first. The import then refuses until what writes the
+data is stopped, and names it. The older install is only read, whatever its version, and
+the same email and password sign in to the account.
 
-**What survives**: sessions, API keys, webhook URLs, push subscriptions, app links on the
-interface's own address, chats and their CLI sessions. **What does not**: app links on the
-original's apps hostname (`home.apps.example.org`), a 404. The apps are at
-`<id>.apps.example.org`, with the same token: a redirect in the proxy, for that one name,
-keeps the old links working.
+- Accounts are on here, and `scripts/ship.sh` has run. If both checkouts have the same
+  Compose project (`jarvis`, usually), run `docker compose down` in the old one, without
+  `-v`, before anything starts here.
+- Mark the owner of this install as an admin first ("Inviting someone"): the person imported
+  becomes the admin if there is none. Do not create an account for them: their email would
+  be taken.
+- With `ACCOUNTS_…` settings, set for `account.sh` what the launcher runs with.
+- A model key kept in the old `.env` does not follow: it is entered again in Settings.
+- In files, a local address is listed only if it is the name or alias of a container the
+  old install reaches over Docker: IPs, `.local` and names your own DNS knows are not. What
+  the database holds (connectors, prompts) is checked for any address that is not public.
 
-**To go back**: what was done in the account since stays in the account.
+Then do what it prints, in that order: `limits.env` if the old install did more than the
+default ceilings allow (it had none) or has another time zone, stop it for good (its
+routines would run twice), start the account, restart the router, which reads its accounts
+when it starts. The account has to be up for a key or a webhook URL to be recognised the
+first time.
+
+Sessions, API keys, webhook URLs, push subscriptions, app links, chats and their CLI
+sessions are copied. If the address changes, have the proxy lead the old one to this
+install's frontend, or the person signs in again, turns notifications on again, and changes
+the address in webhooks and API clients. Links on a hostname for apps change too: the apps
+are at `<id>.apps.example.org`, with the same token.
+
+Check that an old chat remembers what was said in it, that a webhook at its usual address
+and a routine (Run now) work, that an app has what it had saved, and that Settings →
+Connectors has no secret waiting for a host.
+
+**To go back**, stop the account, have the router forget it, and start the old install again.
+What was done in the account since stays there. With the same Compose project, this one goes
+down first (`docker compose down`, without `-v`): starting the old one replaces its frontend.
 
 ```bash
 accounts/account.sh down <id>
 docker compose run --rm --no-deps accounts-router node src/register.ts --remove <id>
-# remove ORIGINAL_INSTALL and COMPOSE_FILE from .env
-docker compose up -d
-docker rm -f <project>-accounts-router-1
+docker compose restart accounts-router
 ```
 
-That turns accounts off for everyone: the original install is reached only without the
-router.
+`accounts/account.sh destroy <id> --yes --delete-data` then deletes the copy. A new import
+makes another account.
 
-`accounts/account.sh destroy <id> --yes --delete-data` then deletes the copy. A new
-import makes another account.
-
-**Deleting the original data**: once a few weeks have gone by without going back, and
-`ACCOUNTS_ROOT` is in a backup. `git clean` here removes only what git ignores, so the
-shipped skills and rules stay.
-
-```bash
-git clean -ndX agent/      # look first
-git clean -fdX agent/
-docker volume rm <project>_engine-home <project>_engine-node-modules
-```
+**Deleting the old install**: once a few weeks have gone by without going back, and
+`ACCOUNTS_ROOT` is in a backup. Its data is in its `agent/` and in the volume
+`<project>_engine-home`.
 
 ## Apps on a hostname per account
 
@@ -311,7 +231,7 @@ accounts/account.sh running        # ids of those with a container running, for 
 accounts/account.sh destroy <id> --yes [--delete-data]
 accounts/account.sh release        # accounts now start on the last commit
 accounts/account.sh restart-all    # moves the running ones to it
-accounts/account.sh import-original [--dry-run]   # "Moving an original install into an account"
+accounts/account.sh import-original --from <checkout>   # "Moving an older install in"
 ```
 
 An id is 12 characters of `a-z2-7`. Run them on the host as uid 1000 (the images'
@@ -325,12 +245,11 @@ checkout. A running account keeps its release until it restarts. The last three 
 kept, plus any still in use. One command, on the host, does everything:
 
 ```bash
-scripts/ship.sh [--dry-run] [--fast] [--engine] [--all]
+scripts/ship.sh [--dry-run] [--fast] [--all]
 ```
 
 1. Builds the images whose Dockerfile changed.
-2. Deploys: dependencies (when the lockfiles changed), checks, frontend, and the
-   original install if there is one.
+2. Deploys: dependencies (when the lockfiles changed), checks, frontend.
 3. Restarts the router if `router/` changed.
 4. `account.sh release`, then `restart-all` if the commit changes what accounts run, or
    with `--all`. That ends the conversations running in them.
@@ -410,7 +329,7 @@ a busy host), `ACCOUNTS_NETWORK`, `ACCOUNTS_STT_URL` (a container on that networ
 a public address).
 
 The time zone, which decides when routines run, is `TZ` in the checkout's `.env`, as for
-the main stack: `account.sh` reads that one line. Only without it does the `TZ` of its own
+the shared services: `account.sh` reads that one line. Only without it does the `TZ` of its own
 environment count, then UTC. `ACCOUNT_TZ` in an account's `limits.env` replaces it for that
 account. A change applies when an account restarts (`restart-all`).
 
@@ -445,7 +364,7 @@ without that account's own session or secret. The agent does not run there.
 ## The browser in Settings
 
 Each account has its own `chromium`, seen and driven from Settings → Browser and by the
-agent through `browser-mcp`, as on the original install. It starts with the account and
+agent through `browser-mcp`. It starts with the account and
 goes out through `egress`, whose refusals also cover its own `localhost`.
 
 - **The profile** (`browser/`) holds the cookies of the person's sites. Only `chromium`
@@ -483,13 +402,11 @@ in Settings applies to the next request.
   `GET /v1/videos/<id>` and its `/content`. Everything else is a 404. It
   goes out through `egress`, so public addresses only.
 - The agent's own tools find the OpenRouter route in `OPENROUTER_BASE_URL`, with the
-  placeholder in `OPENROUTER_API_KEY`. The original install leaves the first empty and
-  puts the key in the second; the media skill then calls OpenRouter directly.
+  placeholder in `OPENROUTER_API_KEY`.
 - When a key is saved in Settings the backend tests it itself, with one small request.
 
 `MODEL_GATEWAY_URL`, set in `accounts/compose.yml` for the backend and the engine,
-turns this on. The original install does not set it: there, the agent can still read
-the keys.
+turns this on. Only the e2e stack runs without it.
 
 Limits:
 
@@ -515,9 +432,8 @@ engine ──(placeholder)──> egress:3130 ──(real value)──> api.gith
 backend, gateway, browsers ──> egress:3128 ───────────> any host, never changed
 ```
 
-`CONNECTOR_SECRETS=swap`, set for the backend in `accounts/compose.yml`, turns this on.
-The original install does not set it: there, the agent reads the values, unless a
-connector hides them.
+`CONNECTOR_SECRETS=swap`, set for the backend and the engine in `accounts/compose.yml`,
+turns this on. Only the e2e stack runs without it.
 
 **Where a secret may go**, the first of:
 
@@ -536,7 +452,7 @@ the hosts set on the connector (1. above). An `http://` service, or one on anoth
 has no host to approve: use the backend's proxy, below.
 
 **The agent asks for a secret with a card** (its `request_secrets` tool, or
-`POST /internal/connectors/<id>/secrets`), on every install. The person types it in the
+`POST /internal/connectors/<id>/secrets`). The person types it in the
 chat's card, which sends it to `POST /api/connectors/<id>/secrets`: into the connector,
 never into the chat, the tool's answer or the engine. Same rule as for hosts: only their
 session, only the request they were shown, and any change to the connector drops it.
@@ -544,7 +460,7 @@ Only empty secret fields can be asked for; changing one stays in Settings. The c
 where each value will be sent, or that the agent will be able to read it, and refuses a
 value that would be readable when it said otherwise.
 
-**A secret that cannot be put in is readable**, as on the original install: mail (IMAP,
+**A secret that cannot be put in is readable**: mail (IMAP,
 SMTP), website logins, keys that sign, SSH, a value with a space or shorter than 8
 characters. A key that signs is never sent: something is computed with it, and with a
 placeholder the result is wrong. Mail stays open on purpose: the agent speaks IMAP and

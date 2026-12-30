@@ -153,7 +153,7 @@ Your model credentials aren't frozen at setup: Capabilities → Models changes t
 
 The script writes the few lines `.env` needs. [`.env.example`](.env.example) lists the others you can set, such as the time zone your routines run in (`TZ`, UTC by default).
 
-An older install, from when Jarvis was a single `backend` and `engine`, is moved into an account with [`account.sh import-original`](docs/accounts.md#moving-an-original-install-into-an-account).
+An older install, from when Jarvis was a single `backend` and `engine`, cannot be updated in place. Keep it at its commit, and [move it into an account](docs/accounts.md#moving-an-older-install-in) of a new one.
 
 ## Guardrails
 

@@ -147,8 +147,7 @@ A ticket never authorises anything this file forbids.
    trailer per ticket it closes, then the co-author line. **Never push.**
 
 8. **Deploy.** The owner has authorized it: the run deploys on its own.
-   - `scripts/ship.sh`, with `--engine` when `engine/`
-     changed since the last deploy.
+   - `scripts/ship.sh`.
    - Anything else committed on `main` and not deployed yet goes out with it:
      before deploying, list `refs/jarvis/deployed..HEAD` and
      name the commits that aren't yours in the summary.

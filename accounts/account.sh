@@ -9,9 +9,9 @@
 #   account.sh destroy <id> --yes [--delete-data]
 #   account.sh release        make the last commit what accounts start on
 #   account.sh restart-all    restart every running account, onto that release
-#   account.sh import-original [--from <checkout>] [--dry-run] [--email <email>]
-#                             copy an original install's data into a new account:
-#                             this checkout's, or another one's
+#   account.sh import-original --from <checkout> [--dry-run] [--email <email>]
+#                             copy the data of an older install, from before accounts,
+#                             into a new account
 #
 # Takes an id and nothing else: no Compose option can come from the caller.
 # Settings are environment variables, for whoever installs it (docs/accounts.md).
@@ -37,8 +37,8 @@ die() { echo "error: $*" >&2; exit 1; }
 # One command at a time per account. Released when the script exits.
 lock() { exec 9>"$ROOT/.$1.lock"; flock -w 120 9 || die 'busy'; }
 
-# The time zone of the install: TZ in the checkout's .env, where the main stack
-# takes its own. The one thing this script reads from there. Not from our environment
+# The time zone of the install: TZ in the checkout's .env, where the shared
+# services take theirs. The one thing this script reads from there. Not from our environment
 # first: the launcher's and a shell's differ, and routines would move with whoever
 # started it.
 timezone() {
@@ -178,14 +178,11 @@ prepare() {
   network
 }
 
-# The checkout of the original install: this one, or the one import-original --from names.
-FROM=$REPO
-
-# Compose and git as that checkout has them, without writing to it. Our environment is
-# about this install.
+# Compose and git as the original install's checkout has them ($FROM, that of
+# import-original), without writing to it. Our environment is about this install.
 original_compose() (
   cd "$FROM"
-  [ "$FROM" = "$REPO" ] || unset COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_PROFILES COMPOSE_ENV_FILES TZ
+  unset COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_PROFILES COMPOSE_ENV_FILES TZ
   docker compose "$@"
 )
 original_git() { git --no-optional-locks -c core.fsmonitor=false -C "$FROM" "$@"; }
@@ -195,9 +192,7 @@ services() {
   docker ps --filter "label=com.docker.compose.project=$1" --format '{{.Label "com.docker.compose.service"}}' \
     | sort -u | tr '\n' ' '
 }
-stop_it() {
-  if [ "$FROM" = "$REPO" ]; then echo "docker compose stop $1"; else echo "(cd $(printf %q "$FROM") && docker compose stop ${1% })"; fi
-}
+stop_it() { echo "(cd $(printf %q "$FROM") && docker compose stop ${1% })"; }
 writers() { services "$1" | tr ' ' '\n' | grep -xE 'backend|engine|playwright|chromium|browser-mcp' | tr '\n' ' ' || true; }
 
 # The names the original backend and engine can resolve: its services, and every
@@ -245,7 +240,7 @@ undo_import() {
 }
 
 import_original() {
-  local dry='' email='' other=() config project home running root names
+  local dry='' email='' FROM='' config project home running root names
   while [ $# -gt 0 ]; do
     case "$1" in
       --dry-run) dry=1 ;;
@@ -253,16 +248,14 @@ import_original() {
       --from)
         [ -n "${2:-}" ] && FROM=$(readlink -e -- "$2") && [ -d "$FROM/agent" ] && [ -f "$FROM/docker-compose.yml" ] \
           && [ "$(original_git rev-parse --show-toplevel)" = "$FROM" ] || die '--from takes the checkout of an install'
-        [ ! "$FROM" -ef "$REPO" ] || FROM=$REPO
+        [ ! "$FROM" -ef "$REPO" ] || die '--from takes another checkout than this one'
         shift ;;
-      *) die 'usage: import-original [--from <checkout>] [--dry-run] [--email <email>]' ;;
+      *) die 'usage: import-original --from <checkout> [--dry-run] [--email <email>]' ;;
     esac
     shift
   done
+  [ -n "$FROM" ] || die 'usage: import-original --from <checkout> [--dry-run] [--email <email>]'
   cd "$REPO"
-  if [ "$FROM" != "$REPO" ]; then
-    other=(-e FROM_OTHER=1 -e INSTALL_TZ="$(timezone)" -e ACCOUNT_SKILLS="$(git ls-tree --name-only HEAD agent/skills/ | sed 's#.*/##')")
-  fi
   config=$(original_compose config --format json) || die 'cannot read the Compose files'
   project=$(sed -nE 's/^  "name": "(.*)",?$/\1/p' <<< "$config")
   [ -n "$project" ] || die 'cannot tell the Compose project'
@@ -281,8 +274,8 @@ import_original() {
   ID=$(head -c 400 /dev/urandom | LC_ALL=C tr -dc 'a-z2-7' | cut -c1-12)
   DATA=$ROOT/$ID
   # Also without --dry-run: it refuses what cannot be moved, and shows what will change.
-  email=$(importer "$home" plan -e EMAIL="$email" -e ACCOUNT_ID="$([ -n "$dry" ] || echo "$ID")" \
-    -e REACHABLE="$names" "${other[@]}" \
+  email=$(importer "$home" plan -e EMAIL="$email" -e REACHABLE="$names" -e INSTALL_TZ="$(timezone)" \
+    -e ACCOUNT_SKILLS="$(git ls-tree --name-only HEAD agent/skills/ | sed 's#.*/##')" \
     -e FREE_BYTES="$(df -B1 --output=avail "$ROOT" | tail -n 1 | tr -d ' ')" <<< "$config") || exit 1
   if [ -n "$root" ]; then register --check "$email" || exit 1; fi
   if [ -n "$dry" ]; then
@@ -299,9 +292,9 @@ import_original() {
   [ -z "$(writers "$project")" ] || die 'the original install was started during the copy'
   register "$ID" "$email" >&2 || die 'the router did not take the account'
   trap - EXIT
-  if [ "$FROM" != "$REPO" ]; then
-    running=$(services "$project")
-    cat <<END
+  # Of the same Compose project as this install, what still runs is this one's.
+  [ "$project" = "$(docker compose config --format json | sed -nE 's/^  "name": "(.*)",?$/\1/p')" ] || running=$(services "$project")
+  cat <<END
 Copied into account $ID. The original data is as it was. What is left, in this order:
 
   1. Its ceilings, if the defaults are too low, and its time zone, if the list above gives
@@ -311,21 +304,7 @@ Copied into account $ID. The original data is as it was. What is left, in this o
   3. accounts/account.sh up $ID
   4. docker compose restart accounts-router
 
-Then the checks of docs/accounts.md, "Moving an original install into an account".
-END
-    return
-  fi
-  cat <<END
-Copied into account $ID. The original data is as it was. What is left, in this order:
-
-  1. Its ceilings, if the defaults are too low (docs/accounts.md, "Limits"): $DATA/limits.env
-  2. In $REPO/.env, so that nothing starts the original again, its routines with it:
-       ORIGINAL_INSTALL=0
-  3. accounts/account.sh up $ID
-  4. docker compose up -d        # removes the original containers
-  5. docker compose restart accounts-router
-
-Then the checks of docs/accounts.md, "Moving an original install into an account".
+Then the checks of docs/accounts.md, "Moving an older install in".
 END
 }
 

@@ -23,7 +23,7 @@ key. Model keys are in the `gateway` container, connectors' secrets in `egress`.
 **Deploying** happens from the host only, after review and commit:
 
 ```bash
-scripts/ship.sh [--dry-run] [--fast] [--engine] [--all]
+scripts/ship.sh [--dry-run] [--fast] [--all]
 ```
 
 It runs the deploy tool (`docker compose run --rm deploy`, `scripts/deploy.sh`),
@@ -32,9 +32,8 @@ then moves accounts to the new commit and restarts them if it changes what they 
 the checkout (`accounts/`) with code of their release.
 
 The deploy tool installs backend and engine dependencies when the lockfiles changed,
-typechecks, runs the e2e suite, and builds the frontend into `dist/`. Where the older
-`backend` and `engine` of `docker-compose.yml` still run (no `ORIGINAL_INSTALL=0` in
-`.env`), it restarts that backend too (and, with `--engine`, that engine). The commit deployed last is the git ref `refs/jarvis/deployed`.
+typechecks, runs the e2e suite, and builds the frontend into `dist/`. It restarts
+nothing itself. The commit deployed last is the git ref `refs/jarvis/deployed`.
 The agent cannot run it. It never loads the engine's own `node_modules`, and runs with
 a fixed `PATH`, no `.env` and no Docker — keep it that way: nothing it executes may
 come from a path the agent can write.

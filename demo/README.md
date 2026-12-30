@@ -4,6 +4,10 @@ A second Jarvis running from **this same checkout**, with its own agent
 directory, used to produce screenshots and the demo GIF without anything
 personal in frame.
 
+**Not working at the moment.** It was built on the single `backend` and `engine` of
+`docker-compose.yml`, which are gone: Jarvis runs as accounts only (`docs/accounts.md`).
+Until it is rebuilt on an account, use a checkout at commit `cde804c`.
+
 ```bash
 bash demo/demo.sh seed     # once
 bash demo/demo.sh up       # → http://localhost:5273

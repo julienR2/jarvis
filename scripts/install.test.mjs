@@ -69,7 +69,7 @@ bin('node', 'case "$2" in *execPath*) echo /opt/node/bin/node ;; *) echo "${NODE
 bin('id', 'case "$1" in -u) echo "${AS_UID-1000}" ;; -un) echo sam ;; esac')
 bin('sleep', '')
 
-const ENV = 'ORIGINAL_INSTALL=0\nCOMPOSE_PROJECT_NAME=jarvis\nCOMPOSE_FILE=docker-compose.yml:docker-compose.accounts.yml\n'
+const ENV = 'COMPOSE_PROJECT_NAME=jarvis\nCOMPOSE_FILE=docker-compose.yml:docker-compose.accounts.yml\n'
 const FROM_DEPLOY = ['compose build backend engine deploy', 'deploy']
 const PULLS = ['pull lscr.io/linuxserver/chromium:latest', 'pull mcr.microsoft.com/playwright/mcp', 'pull node:25']
 const ALL = ['network jarvis-accounts', 'network jarvis-accounts-out', 'reload', 'enable', 'linger', 'up', ...FROM_DEPLOY, ...PULLS]
@@ -149,14 +149,13 @@ test('after a failure, the next run goes on from there', () => {
 
 test('.env: what is there stays, empty lines count as none, the override is listed', () => {
   put(path.join(repo, 'docker-compose.override.yml'), '')
-  put(dotenv, 'TZ=Europe/Lisbon\nORIGINAL_INSTALL=\nCOMPOSE_PROJECT_NAME="jarvis"') // no newline at the end
+  put(dotenv, 'TZ=Europe/Lisbon\nCOMPOSE_FILE=\nCOMPOSE_PROJECT_NAME="jarvis"') // no newline at the end
   assert.equal(install().status, 0)
-  assert.equal(read(dotenv), 'TZ=Europe/Lisbon\nORIGINAL_INSTALL=\nCOMPOSE_PROJECT_NAME="jarvis"\nORIGINAL_INSTALL=0\nCOMPOSE_FILE=docker-compose.yml:docker-compose.override.yml:docker-compose.accounts.yml\n')
+  assert.equal(read(dotenv), 'TZ=Europe/Lisbon\nCOMPOSE_FILE=\nCOMPOSE_PROJECT_NAME="jarvis"\nCOMPOSE_FILE=docker-compose.yml:docker-compose.override.yml:docker-compose.accounts.yml\n')
 })
 
 test('a .env that says otherwise is refused, not rewritten', () => {
   for (const [line, message] of [
-    ['ORIGINAL_INSTALL=1', /ORIGINAL_INSTALL=1, and this needs ORIGINAL_INSTALL=0/],
     ['COMPOSE_PROJECT_NAME=other', /COMPOSE_PROJECT_NAME=other/],
     ['COMPOSE_FILE=docker-compose.yml', /COMPOSE_FILE=docker-compose\.yml, and/],
     ['ACCOUNTS_ROOT=/srv/accounts', /settings of their own/],
@@ -191,8 +190,9 @@ test('a unit written by hand for this checkout is kept, %h included', () => {
 
 test('an older install with data is sent to import-original', () => {
   put(path.join(repo, 'agent/data/jarvis.db'), '')
-  refuses(/Moving an original install/)
-  put(dotenv, 'ORIGINAL_INSTALL=0\n')
+  refuses(/Moving an older install in/)
+  // Once accounts are on, it is only what was left behind.
+  put(dotenv, 'COMPOSE_FILE=docker-compose.yml:docker-compose.accounts.yml\n')
   assert.equal(install().status, 0)
 })
 

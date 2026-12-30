@@ -1,6 +1,6 @@
 # The containers of ONE account. Started by account.sh, never by hand: it sets
 # the variables, creates the directories and picks the subnet. docs/accounts.md
-# has the picture; the main docker-compose.yml explains the engine's boundary.
+# has the picture.
 #
 # Everything an account owns is under ACCOUNT_DATA, each part a directory of its
 # own. None of the mounted directories sits inside another one the agent can
@@ -22,7 +22,11 @@
 #   home/       the agent's home            engine only
 #   browser/    the watchable browser's profile, logged in to sites   chromium only
 #
-# No env_file anywhere: the checkout's .env is the owner's. A JWT or internal
+# The engine is where a prompt-injected page, email or webhook ends up, so it mounts only
+# what the agent needs: not the database, the secrets or the rest of the source, and what
+# decides how it behaves (its code, CLAUDE.md, settings, rules, skills) read-only.
+#
+# No env_file anywhere: the checkout's .env is the operator's. A JWT or internal
 # secret taken from it would make two backends accept each other's sessions.
 # Without them each backend generates its own into its own secrets.json.
 
@@ -83,7 +87,7 @@ x-health: &health
 
 services:
   # Not called `backend`: Compose gives a service's name to it on every network,
-  # and on the shared one the router would then mix up accounts and the owner's.
+  # and on the shared one the router would then mix up accounts.
   acct-backend:
     <<: *service
     image: ${ACCOUNT_BACKEND_IMAGE:-jarvis-backend}
@@ -202,11 +206,11 @@ services:
     cpus: ${ACCOUNT_PLAYWRIGHT_CPUS:-1}
     pids_limit: ${ACCOUNT_PLAYWRIGHT_PIDS:-512}
 
-  # The browser the person watches in Settings → Browser and the agent drives; the
-  # main docker-compose.yml explains the pair.
+  # The browser the person watches in Settings → Browser and the agent drives: a real
+  # one with a lasting profile, for the logins and captchas the headless one cannot pass.
   #
-  # No seccomp:unconfined, unlike there: this image always starts Chromium with
-  # --no-sandbox, so it would open the kernel to a hostile page and buy nothing.
+  # No seccomp:unconfined: this image always starts Chromium with --no-sandbox, so it
+  # would open the kernel to a hostile page and buy nothing.
   # The container is the sandbox: default seccomp profile, no way to gain rights.
   chromium:
     <<: *service
@@ -238,14 +242,16 @@ services:
     cpus: ${ACCOUNT_CHROMIUM_CPUS:-2}
     pids_limit: ${ACCOUNT_CHROMIUM_PIDS:-1024}
 
-  # What the agent drives it through, as chromium:8931.
+  # What the agent drives it through, as chromium:8931: in chromium's network, since
+  # DevTools only listens on localhost there. It attaches to the running browser, so the
+  # session carries neither --enable-automation nor navigator.webdriver.
   browser-mcp:
     <<: *service
     image: mcr.microsoft.com/playwright/mcp
     network_mode: 'service:chromium'
     user: '1000:1000'
     init: false
-    # The watchdog exits to rejoin a chromium that restarted.
+    # The watchdog (which says why it is there) exits to rejoin a chromium that restarted.
     restart: on-failure
     entrypoint: [ /usr/bin/tini, -s, --, node, /watchdog.mjs ]
     command: [ --headless, --browser, chromium, --no-sandbox, --port, '8931', --host, 0.0.0.0, --allowed-hosts, '*',
@@ -336,12 +342,10 @@ networks:
     name: ${ACCOUNTS_NETWORK:-jarvis-accounts}-out
 
 volumes:
-  # Filled by the deploy tool, like the next one. The original backend also writes it.
+  # Filled by the deploy tool, like the next one.
   backend-node-modules:
     external: true
     name: ${ACCOUNT_BACKEND_MODULES:-jarvis_backend-node-modules}
-  # The deploy tool's copy, not the main engine's: the owner's agent can write
-  # that one, and the main engine empties it (npm ci) each time it starts.
   engine-node-modules:
     external: true
     name: ${ACCOUNT_ENGINE_MODULES:-jarvis_deploy-engine-node-modules}

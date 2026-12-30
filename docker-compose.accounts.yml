@@ -1,7 +1,6 @@
-# Several accounts on one install (docs/accounts.md). Opt in by listing this
-# file last in COMPOSE_FILE, in .env. A file of its own rather than a profile: a
-# profile can add the router, but not point the frontend at it or put stt on a
-# second network, so docker-compose.yml would have to change for everybody.
+# The router, and how the frontend and stt join it (docs/accounts.md). List this file
+# last in COMPOSE_FILE, in .env. It needs the network that accounts/account.sh makes and
+# the directory that the launcher makes, so both come first.
 services:
   # Faces the internet, so it holds nothing: no Docker socket, no account's data.
   # It asks the launcher on the host (accounts/launcher.mjs) to start accounts.

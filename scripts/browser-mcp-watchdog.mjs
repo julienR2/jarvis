@@ -1,7 +1,6 @@
 // Runs Playwright MCP against the headful Chromium and keeps that pairing
-// usable. Mounted read-only into the browser-mcp container (see its comment in
-// docker-compose.yml); the engine doesn't mount scripts/, so the agent can't
-// edit what runs here.
+// usable. Mounted read-only into the browser-mcp container (accounts/compose.yml);
+// the engine doesn't mount scripts/, so the agent can't edit what runs here.
 //
 // Two failure modes, neither of which the server notices on its own:
 //

@@ -1,5 +1,5 @@
-// Copies the data of an original install (docker-compose.yml) into a new account's
-// directories (compose.yml). Run by `account.sh import-original`, in a container of
+// Copies the data of an original install, the single backend and engine from before
+// accounts, into a new account's directories (compose.yml). Run by `account.sh import-original`, in a container of
 // its own without network, as root: some of the files belong to it.
 //
 //   node import-original.mjs plan    what would be copied, and what will not follow
@@ -22,8 +22,6 @@ const AGENT = env.FROM_AGENT || '/from/agent'
 const HOME = env.FROM_HOME || '/from/home'
 const TO = env.TO || '/to'
 const lines = (text) => (text ?? '').split('\n').filter(Boolean)
-/** An install from another checkout, which may be of an older version. */
-const OTHER = !!env.FROM_OTHER
 
 const say = (line = '') => console.error(line)
 const die = (message) => { say(`error: ${message}`); process.exit(1) }
@@ -110,7 +108,7 @@ function fromCompose(config) {
   const { backend, engine, frontend, 'accounts-router': router } = config.services ?? {}
   const notes = []
   // An engine from before the agent was kept out of the repository: all of it, and .env.
-  const open = OTHER && !!engine?.environment?.SECRETS_PATH
+  const open = !!engine?.environment?.SECRETS_PATH
   const mounts = {
     backend: [backend, ['/jarvis', '/jarvis/backend/node_modules']],
     engine: [engine, ['/jarvis/engine', '/jarvis/engine/node_modules', '/jarvis/agent', '/run/jarvis', '/home/node',
@@ -133,13 +131,10 @@ function fromCompose(config) {
   const label = router?.environment?.ROUTER_DEFAULT_APPS_LABEL || 'home'
   const host = (name) => `${name}${domain.startsWith('-') ? '' : '.'}${domain}`
   const built = frontend?.environment?.VITE_APPS_ORIGIN
-  if (OTHER) {
-    const at = domain ? host(label) : built
-    if (at) notes.push(`app links handed out so far, at ${at}: that address leads to the other install`)
-    const tz = backend?.environment?.TZ || 'UTC'
-    if (tz !== env.INSTALL_TZ) notes.push(`its time zone is ${tz}, and ${env.INSTALL_TZ} here. For its routines to keep their hours, put this line in the account's limits.env: ACCOUNT_TZ=${tz}`)
-  } else if (domain) notes.push(`app links handed out so far, at ${host(label)}: that name stops answering. The same apps are at ${host(env.ACCOUNT_ID || '<id>')}`)
-  else if (built) notes.push(`apps open at ${built} (VITE_APPS_ORIGIN): have it lead to the frontend, not to the original backend, or set ROUTER_APPS_DOMAIN`)
+  const at = domain ? host(label) : built
+  if (at) notes.push(`app links handed out so far, at ${at}: that address leads to the other install`)
+  const tz = backend?.environment?.TZ || 'UTC'
+  if (tz !== env.INSTALL_TZ) notes.push(`its time zone is ${tz}, and ${env.INSTALL_TZ} here. For its routines to keep their hours, put this line in the account's limits.env: ACCOUNT_TZ=${tz}`)
   return notes
 }
 
@@ -191,7 +186,7 @@ function fromFiles() {
   const shippedRules = lines(env.SHIPPED_RULES)
   const rules = list(join(AGENT, 'rules')).filter((f) => !shippedRules.includes(f))
   if (rules.length) notes.push(`personal rules, not copied, an account has only the shipped ones: ${rules.join(', ')}. Put them in agent/CLAUDE.local.md first`)
-  for (const file of lines(env.EDITED)) notes.push(OTHER ? `${file} was edited there: not copied` : `${file} was edited here: an account has the shipped version`)
+  for (const file of lines(env.EDITED)) notes.push(`${file} was edited there: not copied`)
   // account.sh puts the shipped skills in place at each start.
   const replaced = pick(join(AGENT, 'skills'), (f) => !SHIPPED_SKILLS.includes(f) && lines(env.ACCOUNT_SKILLS).includes(f))
   if (replaced.length) notes.push(`personal skills with the name of one shipped here, which replaces them: ${replaced.map((p) => basename(p)).join(', ')}. Rename them first`)

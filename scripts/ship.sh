@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Put the last commit live: the deploy, and around it what only the host can do.
 #
-#   scripts/ship.sh [--dry-run] [--fast] [--engine] [--all] [--allow-dirty]
+#   scripts/ship.sh [--dry-run] [--fast] [--all] [--allow-dirty]
 #
 #   1. rebuild the images whose Dockerfile changed;
 #   2. run the deploy tool, with the same flags (scripts/deploy.sh);
-#   3. where there are accounts (docs/accounts.md), move them to this commit and
+#   3. where accounts are on (docs/accounts.md), move them to this commit and
 #      restart the running ones, if it changes anything they run. That ends the
-#      conversations running in them, as --engine does on the original install.
+#      conversations running in them.
 #
 # Accounts' settings (ACCOUNTS_ROOT and the like), if any, go in the environment,
 # as for accounts/account.sh.

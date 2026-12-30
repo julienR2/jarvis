@@ -37,12 +37,11 @@ RUN mkdir -p /jarvis/engine/node_modules && chown -R node:node /jarvis
 WORKDIR /jarvis/engine
 
 # The Claude CLI ships inside the Agent SDK, a pinned dependency in
-# engine/package.json, not a global install baked into this image. The engine
-# runs `npm install` on every start, so bumping that pin and restarting the
-# engine is the whole upgrade — no image rebuild, and nothing here that needs
-# Docker. This PATH entry puts the engine's own tools (tsx, tsc) first.
-# What the agent installs for itself goes to its home directory, a volume
-# (engine-home in docker-compose.yml), so it outlives the container:
+# engine/package.json, not a global install baked into this image. A deploy
+# installs it into the volume accounts run on, so bumping that pin is the whole
+# upgrade — no image rebuild. This PATH entry puts the engine's own tools (tsx, tsc) first.
+# What the agent installs for itself goes to its home directory, which is the
+# account's (home/ in accounts/compose.yml), so it outlives the container:
 #   pip install <pkg>     → ~/.local (Debian's pip refuses outside a venv
 #                           unless told otherwise; without root it installs
 #                           for the user by itself)

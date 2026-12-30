@@ -1,55 +1,41 @@
 #!/usr/bin/env bash
-# deploy.sh — put the code on disk into the running Jarvis.
+# deploy.sh — put the code on disk live, up to what only the host can do.
 #
 # Prod runs without file watchers, so a saved edit is inert until this runs.
-# It works out which services changed since the last deploy, typechecks them,
-# runs the e2e suite, and applies each the cheapest safe way:
+# It works out what changed since the last deploy, installs the dependencies of
+# backend and engine if they are out of date, typechecks, runs the e2e suite, then
+# builds the frontend: hashed assets copied in, index.html swapped last. A `claude`
+# CLI bump lands with the dependencies: it ships in the Agent SDK, pinned in
+# engine/package.json. What is for the host to run is reported.
 #
-#   frontend  build, copy hashed assets in, swap index.html last
-#   backend   POST /internal/restart, wait for /health
-#   engine    POST /restart to the engine (only with --engine: it ends every
-#             running conversation's Claude process; --resume brings the context
-#             back). This is also how a `claude` CLI bump lands — it ships in the
-#             Agent SDK, pinned in engine/package.json, installed on the engine's start.
-#   Dockerfile / compose / frontend deps   reported for the host to run
-#
-# Those restarts are the original install's; with ORIGINAL_INSTALL=0 (.env) there is
-# none. Accounts (docs/accounts.md) take their code from a release, made on the host
-# after this, and their dependencies from the volumes this fills.
+# It restarts nothing. Accounts (docs/accounts.md) take their code from a release, made
+# on the host after this, and their dependencies from the volumes this fills.
 #
 # Run it FROM THE HOST, never from inside Jarvis, through the script that also does
 # the host's part (images, accounts):
 #
-#   scripts/ship.sh [--fast] [--dry-run] [--allow-dirty] [--engine] [--all]
+#   scripts/ship.sh [--fast] [--dry-run] [--allow-dirty] [--all]
 #
-# The `deploy` service mounts the whole repo, data included, and is not running
-# otherwise. The agent cannot start it: its container has no Docker, and it
-# mounts neither this script nor the backend/engine source writably. That is the
-# point — what gets deployed is reviewed and committed by a person first.
+# The `deploy` service mounts the whole checkout and is not running otherwise. The
+# agent cannot start it: its container has no Docker, and it mounts neither this
+# script nor the backend/engine source writably. That is the point — what gets
+# deployed is reviewed and committed by a person first.
 set -euo pipefail
 
 REPO=/jarvis
 # The commit deployed last. In .git: no install's data, and nothing the agent mounts.
 MARKER=refs/jarvis/deployed
-ORIGINAL=${ORIGINAL_INSTALL:-1}
-FAST=0 DRY=0 ALLOW_DIRTY=0 ENGINE_OK=0 FORCE_ALL=0
+FAST=0 DRY=0 ALLOW_DIRTY=0 FORCE_ALL=0
 for a in "$@"; do
   case "$a" in
     --fast) FAST=1 ;;            # skip the e2e run
     --dry-run) DRY=1 ;;          # decide and report, change nothing
     --allow-dirty) ALLOW_DIRTY=1 ;;  # deploy uncommitted work (records HEAD anyway)
-    --engine) ENGINE_OK=1 ;;     # allowed to restart the engine
     --all) FORCE_ALL=1 ;;        # ignore the marker, treat everything as changed, reinstall dependencies
-    -h|--help) sed -n '2,28p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
     *) echo "unknown flag: $a" >&2; exit 2 ;;
   esac
 done
-
-# The backend's secret, for its /internal/restart and the engine's /restart.
-# From .env when pinned there, else the file the backend generated.
-: "${INTERNAL_SECRET:=$(python3 -c "import json;print(json.load(open('$REPO/agent/data/secrets.json'))['internal'])" 2>/dev/null || true)}"
-: "${BACKEND_URL:=http://backend:3005}"
-: "${ENGINE_URL:=http://engine:3010}"
 
 cd "$REPO"
 trap 'rm -rf "$REPO/frontend/dist-build"' EXIT
@@ -104,29 +90,17 @@ FE=0 BE=0 EN=0 FE_BLOCKED=0 HOST=()
 if [ -z "$LAST" ] || [ "$FORCE_ALL" = 1 ]; then
   FE=1 BE=1 EN=1
   CHANGED="(all)"
-  if [ -z "$LAST" ]; then
-    # First run: nothing to diff against. Bring frontend and backend in line
-    # with disk; leave the engine alone unless asked — it is what you are
-    # talking through, and there is no evidence it changed.
-    if [ "$ORIGINAL" != 0 ] && [ "$ENGINE_OK" = 0 ]; then
-      echo "· no deploy marker yet — frontend and backend treated as changed, engine only with --engine"
-      EN=0
-    fi
-  fi
 else
   CHANGED=$( { git diff --name-only "$LAST" HEAD 2>/dev/null; printf '%s\n' "$DIRTY_FILES"; } | grep . | sort -u || true)
   while IFS= read -r f; do
     [ -z "$f" ] && continue
     case "$f" in
       frontend/package.json|frontend/package-lock.json) HOST+=("frontend dependencies changed — the frontend container installs them on start, and nothing in here can: on the host, docker compose up -d --force-recreate frontend") ;;
-      # scripts/ship.sh has built the images by now, this one included.
-      backend/Dockerfile|engine/Dockerfile)
-        if [ "$f" = backend/Dockerfile ]; then BE=1; else EN=1; fi
-        [ "$ORIGINAL" = 0 ] || HOST+=("$f changed — the running container keeps its image until: docker compose build backend engine deploy && docker compose up -d") ;;
       # The preview server reads its proxy table once, at start — a build alone
       # does not carry a change here. Still built below, for the bundle side.
       frontend/vite.config.ts) FE=1; HOST+=("frontend/vite.config.ts changed — the preview proxy only reloads on \`docker compose up -d frontend\`") ;;
       frontend/*) FE=1 ;;
+      # Their Dockerfiles included: scripts/ship.sh has built the images by now.
       backend/*) BE=1 ;;
       engine/*) EN=1 ;;
       */Dockerfile|docker-compose*.yml|*/docker-compose*.yml) HOST+=("$f — image/compose change: docker compose up -d (add --build for a Dockerfile change). It restarts the containers whose definition changed") ;;
@@ -196,10 +170,6 @@ fi
 
 [ "$DRY" = 1 ] && { echo "· dry run — stopping here"; for h in "${HOST[@]:-}"; do [ -n "$h" ] && echo "  host: $h"; done; exit 0; }
 
-if [ "$ORIGINAL" != 0 ] && { [ "$BE" = 1 ] || [ "$EN" = 1 ]; }; then
-  [ -n "$INTERNAL_SECRET" ] || { echo "✗ no internal secret (agent/data/secrets.json unreadable?). If only accounts run here, set ORIGINAL_INSTALL=0 in .env"; exit 1; }
-fi
-
 # ── frontend ─────────────────────────────────────────────────────────────────
 if [ "$FE" = 1 ]; then
   echo "· building frontend"
@@ -230,54 +200,6 @@ if [ "$FE" = 1 ]; then
   rm -rf dist-build
   cd "$REPO"
   echo "✓ frontend deployed — open tabs get the reload banner"
-fi
-
-# ── backend ──────────────────────────────────────────────────────────────────
-if [ "$BE" = 1 ] && [ "$ORIGINAL" != 0 ]; then
-  echo "· restarting backend"
-  H="X-Internal-Secret: $INTERNAL_SECRET"
-  # /health reports uptime; a real restart brings it back near zero. That is
-  # the proof — the first few hundred ms after the POST the old process would
-  # still answer, so "it responded" alone proves nothing.
-  U0=$(curl -fsS -m 2 "$BACKEND_URL/health" 2>/dev/null | python3 -c "import sys,json;print(json.load(sys.stdin).get('uptime',-1))" 2>/dev/null || echo -1)
-  MODE=$(curl -fsS -m 5 -X POST -H "$H" "$BACKEND_URL/internal/restart" | python3 -c "import sys,json;print(json.load(sys.stdin).get('mode','?'))" 2>/dev/null || echo '?')
-  echo "  · restart requested (mode: $MODE)"
-  T0=$(date +%s%3N); UP=0
-  for i in $(seq 1 60); do
-    sleep 0.5
-    curl -fsS -m 1 "$BACKEND_URL/health" >/dev/null 2>&1 && { UP=1; break; }
-    # Safety net for a `tsx watch` supervisor left waiting on a dead child:
-    # a byte-identical rewrite of the entry file is a change event to it.
-    if [ "$i" = 20 ]; then
-      echo "  · still down after 10s — nudging the file watcher"
-      python3 -c "p='$REPO/backend/src/index.ts'; d=open(p,'rb').read(); open(p,'wb').write(d)"
-    fi
-  done
-  if [ "$UP" = 1 ]; then
-    MS=$(( $(date +%s%3N) - T0 ))
-    U1=$(curl -fsS -m 2 "$BACKEND_URL/health" 2>/dev/null | python3 -c "import sys,json;print(json.load(sys.stdin).get('uptime',-1))" 2>/dev/null || echo -1)
-    if [ "$U0" -ge 0 ] && [ "$U1" -ge 0 ] && [ "$U1" -gt "$U0" ]; then
-      echo "✗ backend answered but never restarted (uptime ${U0}s → ${U1}s) — old code still running"; exit 1
-    fi
-    echo "✓ backend back in $((MS/1000)).$(( (MS%1000)/100 ))s (uptime now ${U1}s)"
-  else
-    echo "✗ backend did not answer /health within 30s — see docker compose logs backend. If only accounts run here, set ORIGINAL_INSTALL=0 in .env"; exit 1
-  fi
-fi
-
-# ── engine ───────────────────────────────────────────────────────────────────
-if [ "$EN" = 1 ] && [ "$ORIGINAL" != 0 ]; then
-  if [ "$ENGINE_OK" = 1 ]; then
-    # The engine exits and its restart policy brings it back on the new code,
-    # reinstalling its dependencies on the way.
-    if curl -fsS -m 5 -X POST -H "Authorization: Bearer $INTERNAL_SECRET" "$ENGINE_URL/restart" >/dev/null; then
-      echo "✓ engine restarting — running conversations' Claude processes end; their next message resumes them"
-    else
-      echo "✗ engine did not accept the restart — docker compose restart engine"; exit 1
-    fi
-  else
-    echo "! engine changed but not restarted — rerun with --engine --all (it ends running conversations for a few seconds)"
-  fi
 fi
 
 for h in "${HOST[@]:-}"; do [ -n "$h" ] && echo "! host: $h"; done

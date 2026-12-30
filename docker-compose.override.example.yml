@@ -1,77 +1,17 @@
-# Optional personal overrides for docker-compose.yml.
-# Copy to docker-compose.override.yml and edit — docker compose auto-merges it.
+# Optional personal overrides for the shared services (docker-compose.yml). Copy to
+# docker-compose.override.yml, edit, and list it in COMPOSE_FILE, in .env, before
+# docker-compose.accounts.yml, which stays last. Accounts' containers do not read it:
+# their settings are in docs/accounts.md, "Limits".
 #
-# Common use cases:
-#   - Attaching the stack to an existing external network
-#   - Pinning container names (e.g. when a reverse proxy routes by name)
-#   - Overriding host ports (or set BACKEND_PORT / FRONTEND_PORT in .env)
-#
-# This file is NOT required. Jarvis runs fine without it.
-#
-# ── Recipe: an instance behind a reverse proxy ──────────────────────────────
-# When a reverse proxy (Nginx Proxy Manager, Traefik, Caddy...) on a shared
-# Docker network routes to the containers by name, the loopback ports serve
-# no purpose — drop them and several instances coexist with no .env at all.
-# Point the proxy at <name>:5173 (frontend) and <name>:3005 (backend).
-#
-# On a SHARED network, repin the inter-service URLs too. Every Jarvis clone
-# joins it with the same generic aliases (`backend`, `engine`) and Docker DNS
-# round-robins across them, so `http://backend:3005` lands on a random
-# instance — which rejects your INTERNAL_SECRET (403) and gets handed it in
-# the process. BACKEND_URL belongs on the backend as well as the engine: the
-# backend embeds it in the prompts the agent runs (the auto-notify curl), and
-# those run in the engine container.
-#
-# services:
-#   backend:
-#     container_name: myjarvis-backend
-#     ports: !override []
-#     networks: [my-proxy-network, default]
-#     environment:
-#       ENGINE_URL: http://myjarvis-engine:3010
-#       BACKEND_URL: http://myjarvis-backend:3005
-#   frontend:
-#     container_name: myjarvis-frontend
-#     ports: !override []
-#     networks: [my-proxy-network, default]
-#     environment:
-#       BACKEND_URL: http://myjarvis-backend:3005
-#   engine:
-#     container_name: myjarvis-engine
-#     networks: [my-proxy-network, default]
-#     environment:
-#       BACKEND_URL: http://myjarvis-backend:3005
-#
-# networks:
-#   my-proxy-network:
-#     external: true
-# ─────────────────────────────────────────────────────────────────────────────
-
+# The example: a reverse proxy (Nginx Proxy Manager, Traefik, Caddy...) on a Docker
+# network of its own, which reaches the frontend by name, at myjarvis-frontend:5173. The
+# published port then serves no purpose. To only change it, set FRONTEND_PORT in .env.
 services:
-  backend:
-    # Pin a stable container name. By default Compose prefixes names with the
-    # project (directory) name so several clones can coexist — pin only if
-    # something external (reverse proxy, scripts) addresses this container
-    # by a fixed name.
-    # container_name: jarvis-backend
+  frontend:
+    container_name: myjarvis-frontend
+    ports: !override []
+    networks: [ my-proxy-network, default ]
 
-    # Attach to a pre-existing network on your host.
-    # networks:
-    #   - my-existing-network
-    #   - default
-
-  # Mirror the same overrides on other services if you use them.
-  # engine:
-  #   container_name: jarvis-engine
-  #   networks:
-  #     - my-existing-network
-  #     - default
-  # frontend:
-  #   container_name: jarvis-frontend
-  #   networks:
-  #     - my-existing-network
-  #     - default
-
-# networks:
-#   my-existing-network:
-#     external: true
+networks:
+  my-proxy-network:
+    external: true
