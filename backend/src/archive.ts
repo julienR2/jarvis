@@ -4,7 +4,8 @@
 // everything under it — its threads, side chats and routines alike, stamped
 // with the same moment so they come back together — and pauses the routines
 // that run in them. The Archive page lists what was put away and brings it
-// back. A week later it is deleted for good, with its files: uploads, its app.
+// back. A week later it is deleted for good, with its files: uploads, its app —
+// unless a routine that was switched back on still runs there.
 
 import { getDb } from './db.js'
 import { emitGlobalEvent } from './sse.js'
@@ -117,15 +118,43 @@ export function purgeConversation(id: string, onlyArchived = false): string[] {
   return ids
 }
 
-/** Delete what has been in the Archive for more than a week. */
+/** Among these conversations, those where a routine that is on runs. */
+function withRoutineOn(ids: string[]): string[] {
+  if (!ids.length) return []
+  const found = new Set<string>()
+  for (const table of ['crons', 'webhooks']) {
+    const rows = getDb()
+      .prepare(`SELECT thread_id FROM ${table} WHERE enabled = 1 AND thread_id IN (${marks(ids)})`)
+      .all(...ids) as { thread_id: string }[]
+    for (const r of rows) found.add(r.thread_id)
+  }
+  return [...found]
+}
+
+/**
+ * Delete what has been in the Archive for more than a week — except a
+ * conversation where a routine that is on runs. Archiving paused it; switched
+ * back on by hand since (routes/crons.ts, webhooks.ts) it runs in a thread that
+ * stays put away, and deleting that thread would delete a routine in use. It
+ * comes back instead, with the chats above it.
+ */
 export function purgeExpiredArchive(): number {
-  const expired = getDb()
+  const db = getDb()
+  const expired = db
     .prepare('SELECT id FROM conversations WHERE archived_at IS NOT NULL AND archived_at < unixepoch() - ?')
     .all(ARCHIVE_KEEP_S) as { id: string }[]
+  const archived = (id: string) =>
+    (db.prepare('SELECT archived_at FROM conversations WHERE id = ?').get(id) as { archived_at: number | null } | undefined)?.archived_at != null
   let n = 0
   for (const { id } of expired) {
-    // Gone already, with a parent purged just before.
-    if (!getDb().prepare('SELECT 1 FROM conversations WHERE id = ?').get(id)) continue
+    // Gone already, with a parent purged just before — or brought back, just below.
+    if (!archived(id)) continue
+    const inUse = withRoutineOn(subtree(id).filter(archived))
+    if (inUse.length) {
+      for (const thread of inUse) unarchiveConversation(thread)
+      console.log(`[archive] kept ${inUse.length} conversation(s) archived over a week ago: a routine that is on runs there`)
+      continue
+    }
     n += purgeConversation(id, true).length
   }
   if (n) console.log(`[archive] deleted ${n} conversation(s) archived over a week ago`)
