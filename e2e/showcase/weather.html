@@ -1,0 +1,52 @@
+<!doctype html>
+<!-- The app in the pictures: a made-up forecast, so it needs no network. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Lisbon weather</title>
+<style>
+:root { color-scheme: light dark; --bg: light-dark(#f6f4f0, #141311); --card: light-dark(#fff, #1d1c1a); --line: light-dark(#e6e2db, #302e2a);
+  --text: light-dark(#1f1d1a, #f3f1ec); --muted: light-dark(#7d776e, #98928a); --track: light-dark(#ece8e1, #2a2926); --sun: #e8743b; --rain: light-dark(#2f74d0, #6aa5f2); }
+* { box-sizing: border-box; margin: 0 }
+body { background: var(--bg); color: var(--text); font: 14px/1.4 Inter, Helvetica, Arial, sans-serif; padding: 20px 16px }
+h1 { font-size: 21px; font-weight: 600 }
+.muted { color: var(--muted) }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 18px; margin-top: 14px }
+.now { display: flex; align-items: center; gap: 18px }
+.now svg { width: 60px; height: 60px }
+.now b { font-size: 46px; font-weight: 400; line-height: 1 }
+.facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px 10px; margin-top: 18px }
+.facts span { display: block; font-size: 11.5px; color: var(--muted) }
+h2 { font-size: 13px; font-weight: 600; margin-bottom: 6px }
+.day { display: grid; grid-template-columns: 74px 24px 40px 28px 1fr 28px; align-items: center; gap: 6px; height: 42px; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums }
+.day:first-of-type { border: 0 }
+.day svg { width: 22px; height: 22px }
+.day .rain { color: var(--rain); font-size: 11.5px }
+.day .low { color: var(--muted); text-align: right }
+.bar { height: 6px; border-radius: 3px; background: var(--track); position: relative; margin: 0 4px }
+.bar i { position: absolute; inset: 0; border-radius: 3px; background: linear-gradient(90deg, #4c8fe0, #e8743b) }
+</style></head><body>
+<h1>Lisbon</h1><p class="muted" id="when"></p>
+<div class="card">
+  <div class="now"><svg viewBox="0 0 24 24"><use href="#partly"/></svg><div><b>17°</b><p class="muted" style="margin-top:6px">Partly cloudy, feels like 16°</p></div></div>
+  <div class="facts"><div><span>Wind</span>12 km/h</div><div><span>Humidity</span>58%</div><div><span>UV</span>3, moderate</div></div>
+</div>
+<div class="card"><h2>Next 7 days</h2><div id="days"></div></div>
+<svg width="0" height="0" style="position:absolute"><defs>
+  <g id="sun" stroke="var(--sun)" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4.2" fill="var(--sun)"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></g>
+  <path id="cloud" d="M7 19a4.5 4.5 0 0 1-.4-9A6 6 0 0 1 18 11.2 4 4 0 0 1 17.5 19z" fill="#9d978e"/>
+  <g id="partly"><use href="#sun" transform="translate(8 -1) scale(.62)"/><use href="#cloud" transform="translate(0 1)"/></g>
+  <g id="wet"><use href="#cloud" transform="translate(0 -3)"/><path d="M8.5 18.5l-1 3M12.5 18.5l-1 3M16.5 18.5l-1 3" stroke="var(--rain)" stroke-width="1.8" stroke-linecap="round"/></g>
+</defs></svg>
+<script>
+const forecast = [['partly', 12, 18], ['sun', 11, 19], ['cloud', 13, 18, 20], ['wet', 12, 15, 85], ['partly', 10, 17], ['sun', 11, 21], ['sun', 12, 20]]
+const today = new Date(), low = 10, span = 11
+const label = (d, options) => d.toLocaleDateString('en-GB', options)
+document.getElementById('when').textContent = label(today, { weekday: 'long', day: 'numeric', month: 'long' })
+document.getElementById('days').innerHTML = forecast.map(([icon, min, max, rain], i) => {
+  const day = new Date(today); day.setDate(day.getDate() + i)
+  const name = i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : label(day, { weekday: 'long' })
+  // The gradient spans the whole scale; each bar shows its own part of it.
+  const left = (min - low) / span * 100, right = (low + span - max) / span * 100
+  return `<div class="day"><span>${name}</span><svg viewBox="0 0 24 24"><use href="#${icon}"/></svg><span class="rain">${rain ? rain + '%' : ''}</span>
+    <span class="low">${min}°</span><div class="bar"><i style="clip-path: inset(0 ${right}% 0 ${left}% round 3px)"></i></div><span>${max}°</span></div>`
+}).join('')
+</script></body></html>

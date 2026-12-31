@@ -78,11 +78,11 @@ Schedule prompts on any cron expression. Expose HTTP endpoints that trigger the 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="docs/screenshot-crons-light.png">
-    <img src="docs/screenshot-crons.png" alt="Cron jobs page" width="340">
+    <img src="docs/screenshot-crons.png" alt="Routines page: crons and webhooks in one list, each with its last result" width="340">
   </picture>
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="docs/screenshot-webhooks-light.png">
-    <img src="docs/screenshot-webhooks.png" alt="Webhooks page" width="340">
+    <img src="docs/screenshot-webhooks.png" alt="A webhook's settings: the link that triggers it, and what the agent is asked" width="340">
   </picture>
 </p>
 
@@ -187,7 +187,7 @@ a Claude subscription and a Claude API key, the subscription is used.
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="docs/screenshot-connection-light.png">
-    <img src="docs/screenshot-connection.png" alt="Connection settings — Claude subscription and gateway, each with its own default model" width="700">
+    <img src="docs/screenshot-connection.png" alt="Models settings — Claude subscription and OpenRouter, each with its own default model" width="700">
   </picture>
 </p>
 
