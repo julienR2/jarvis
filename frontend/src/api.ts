@@ -154,6 +154,8 @@ export const api = {
   },
   signup: (email: string, password: string, invite?: string) =>
     request<{ token: string }>('POST', '/auth/signup', { email, password, invite }),
+  changePassword: (currentPassword: string, newPassword: string) =>
+    request<{ ok: true }>('POST', '/auth/password', { currentPassword, newPassword }),
   getBrowserStatus: () => request<{ enabled: boolean }>('GET', '/browser-status'),
   // Server-fed so switching provider changes the picker without a rebuild.
   getModels: () => request<ModelCatalogue>('GET', '/models'),

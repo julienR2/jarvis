@@ -2,10 +2,8 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
-// The generic `backend` alias is ambiguous when several Jarvis clones share a
-// Docker network (each stack's service gets the same alias, and Docker DNS
-// round-robins across them). Multi-instance setups pin BACKEND_URL to the
-// clone's container name in docker-compose.override.yml.
+// Where /api goes: the accounts' router, set in docker-compose.accounts.yml (the
+// e2e stack sets its own). No service answers at the default.
 const backendUrl = process.env.BACKEND_URL || 'http://backend:3005'
 
 // The e2e suite starts a dev server from inside the ENGINE container, where

@@ -59,6 +59,11 @@ export default function SettingsPage() {
           <AccountCard />
         </section>
 
+        <section>
+          <SectionTitle>Password</SectionTitle>
+          <PasswordForm />
+        </section>
+
         {me?.admin && (
           <section>
             <SectionTitle>People</SectionTitle>
@@ -105,6 +110,57 @@ function AccountCard() {
         <SmallButton onClick={logout} icon={<LogOut size={13} />}>Log out</SmallButton>
       </Row>
     </Card>
+  )
+}
+
+function PasswordForm() {
+  const [current, setCurrent] = useState('')
+  const [next, setNext] = useState('')
+  const [confirm, setConfirm] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [changed, setChanged] = useState(false)
+
+  async function change(e: React.FormEvent) {
+    e.preventDefault()
+    setError('')
+    setChanged(false)
+    if (next !== confirm) {
+      setError('Passwords do not match')
+      return
+    }
+    setSaving(true)
+    try {
+      await api.changePassword(current, next)
+      setCurrent('')
+      setNext('')
+      setConfirm('')
+      setChanged(true)
+    } catch (err: any) {
+      setError(err.message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const input = 'flex-1 min-w-0 bg-transparent text-sm text-text-primary placeholder:text-text-muted focus:outline-none'
+  return (
+    <form onSubmit={change} className='flex flex-col gap-3'>
+      <Card>
+        <div className='px-4 py-3 flex'>
+          <input type='password' autoComplete='current-password' placeholder='Current password' value={current} onChange={(e) => setCurrent(e.target.value)} className={input} />
+        </div>
+        <div className='px-4 py-3 flex'>
+          <input type='password' autoComplete='new-password' placeholder='New password (min 8 characters)' value={next} onChange={(e) => setNext(e.target.value)} className={input} />
+        </div>
+        <div className='px-4 py-2.5 flex gap-2 items-center'>
+          <input type='password' autoComplete='new-password' placeholder='Confirm new password' value={confirm} onChange={(e) => setConfirm(e.target.value)} className={input} />
+          <SmallButton disabled={!current || !next || !confirm || saving}>{saving ? 'Changing…' : 'Change'}</SmallButton>
+        </div>
+      </Card>
+      {error && <div className='text-danger text-xs'>{error}</div>}
+      {changed && <div className='text-success text-xs'>Password changed.</div>}
+    </form>
   )
 }
 
@@ -239,7 +295,7 @@ function Row({ label, hint, children }: { label: string; hint?: string; children
   )
 }
 
-function SmallButton({ onClick, icon, children, disabled }: { onClick: () => void; icon?: React.ReactNode; children: React.ReactNode; disabled?: boolean }) {
+function SmallButton({ onClick, icon, children, disabled }: { onClick?: () => void; icon?: React.ReactNode; children: React.ReactNode; disabled?: boolean }) {
   return (
     <button
       onClick={onClick}

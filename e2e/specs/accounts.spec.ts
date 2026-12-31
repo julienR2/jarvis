@@ -244,4 +244,31 @@ test.describe('accounts', () => {
     // Connected: the step is not asked again.
     expect(await (await request.get(api('/api/auth/setup-status'), { headers: bearer(mine) })).json()).toEqual({ needsSetup: false, hasModel: true })
   })
+
+  // Here for the account: other specs sign in as the fixtures' user meanwhile.
+  test('changing the password from Settings', async ({ page, request }) => {
+    const mine = await newAccountToken(request)
+    const changed = 'another-long-password'
+    const change = async (current: string) => {
+      await page.getByPlaceholder('Current password').fill(current)
+      await page.getByPlaceholder('New password (min 8 characters)').fill(changed)
+      await page.getByPlaceholder('Confirm new password').fill(changed)
+      await page.getByRole('button', { name: 'Change', exact: true }).click()
+    }
+    await page.goto('login')
+    await logIn(page, EMAIL, PASSWORD)
+    await page.goto('settings')
+    try {
+      await change('definitely-not-it')
+      await expect(page.getByText('Current password is incorrect')).toBeVisible()
+      await change(PASSWORD)
+      await expect(page.getByText('Password changed.')).toBeVisible()
+      await logOut(page)
+      await logIn(page, EMAIL, changed)
+      await expect(page.getByText('New chat')).toBeVisible()
+    } finally {
+      await request.post(api('/api/auth/password'), { headers: bearer(mine), data: { currentPassword: changed, newPassword: PASSWORD } })
+    }
+    expect((await request.post(api('/api/auth/login'), { data: { email: EMAIL, password: PASSWORD } })).status()).toBe(200)
+  })
 })

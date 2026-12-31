@@ -90,10 +90,7 @@ export async function authRoutes(app: FastifyInstance) {
 
     const expected = ensureSetupCode()
     if (!setupCode || !secureEquals(setupCode.trim(), expected)) {
-      return reply.code(403).send({
-        error:
-          'Invalid setup code. Find it in the backend logs: docker compose logs backend | grep setup',
-      })
+      return reply.code(403).send({ error: 'Invalid setup code' })
     }
 
     const hash = await bcrypt.hash(password, 10)
@@ -143,6 +140,38 @@ export async function authRoutes(app: FastifyInstance) {
     const user = req.user as { id: number; email: string }
     const row = getDb().prepare('SELECT onboarded FROM users WHERE id = ?').get(user.id) as { onboarded: number } | undefined
     return { ...user, onboarded: !!(row?.onboarded) }
+  })
+
+  // POST /password — 403 on a wrong current password, not 401: the UI takes a
+  // 401 for an expired session and signs out.
+  app.post('/password', {
+    onRequest: [app.authenticate],
+    config: { rateLimit: { max: 10, timeWindow: '5 minutes' } },
+  }, async (req, reply) => {
+    const { currentPassword, newPassword } = req.body as {
+      currentPassword?: string
+      newPassword?: string
+    }
+
+    if (!currentPassword || !newPassword) {
+      return reply.code(400).send({ error: 'Current and new password required' })
+    }
+    if (newPassword.length < 8) {
+      return reply.code(400).send({ error: 'Password must be at least 8 characters' })
+    }
+
+    const { id } = req.user as { id: number }
+    const user = getDb().prepare('SELECT * FROM users WHERE id = ?').get(id) as UserRow
+    if (!(await bcrypt.compare(currentPassword, user.password_hash))) {
+      return reply.code(403).send({ error: 'Current password is incorrect' })
+    }
+    if (newPassword === currentPassword) {
+      return reply.code(400).send({ error: 'New password must be different from the current one' })
+    }
+
+    const hash = await bcrypt.hash(newPassword, 10)
+    getDb().prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hash, id)
+    return { ok: true }
   })
 
   // POST /complete-onboarding — mark the current user as onboarded

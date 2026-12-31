@@ -61,17 +61,16 @@ export default function BrowserPage() {
                 <p className='text-text-muted mb-3'>
                   Jarvis always has a headless browser for reading pages. This is
                   the other one — a real Chromium you can watch and click, for
-                  logins and captchas the agent can't do alone. It's optional, so
-                  it's off unless you start it:
+                  logins and captchas the agent can't do alone. It starts with
+                  your account; if it's missing, whoever runs the server
+                  restarts the account:
                 </p>
                 <pre className='bg-bg border border-border rounded-lg p-3 text-xs overflow-x-auto'>
-docker compose --profile browser up -d
+{`accounts/account.sh down <id>
+accounts/account.sh up <id>`}
                 </pre>
                 <p className='text-text-muted mt-3'>
-                  Then set <code className='bg-bg px-1 rounded'>BROWSER_URL=http://chromium:3000</code>{' '}
-                  in <code className='bg-bg px-1 rounded'>.env</code> and bring the
-                  backend back up. Its profile persists, so logins you do here
-                  survive restarts.
+                  Its profile persists, so logins you do here survive restarts.
                 </p>
               </div>
             </div>
