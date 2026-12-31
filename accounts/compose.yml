@@ -217,7 +217,6 @@ services:
     image: lscr.io/linuxserver/chromium:latest
     # Its own /init must be process 1.
     init: false
-    restart: on-failure
     # /init is root: it hands /config to uid 1000, starts everything but nginx as
     # that user, and stops it (KILL: without it the profile is cut off mid-write).
     cap_add: [ CHOWN, DAC_OVERRIDE, SETUID, SETGID, KILL ]
@@ -251,8 +250,9 @@ services:
     network_mode: 'service:chromium'
     user: '1000:1000'
     init: false
-    # The watchdog (which says why it is there) exits to rejoin a chromium that restarted.
-    restart: on-failure
+    # The watchdog (which says why it is there) exits to rejoin a chromium that restarted,
+    # and the restart policy of every service here starts it again. Not on-failure: both
+    # of these stop cleanly at shutdown, and would stay down after a reboot.
     entrypoint: [ /usr/bin/tini, -s, --, node, /watchdog.mjs ]
     command: [ --headless, --browser, chromium, --no-sandbox, --port, '8931', --host, 0.0.0.0, --allowed-hosts, '*',
       --cdp-endpoint, 'http://localhost:9222', --output-dir, /uploads ]
