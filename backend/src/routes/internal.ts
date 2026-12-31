@@ -6,6 +6,7 @@ import type { FastifyInstance } from 'fastify'
 import cron from 'node-cron'
 import { readFileSync, writeFileSync } from 'fs'
 import { join } from 'path'
+import { likeOf, searchMessages } from '../search.js'
 import { getDb, uuid, normalizeEffort } from '../db.js'
 import { processMessage, type Attachment } from './conversations.js'
 import { getProposal, proposeHosts, requestSecrets } from '../connector-proposals.js'
@@ -352,7 +353,6 @@ export async function internalRoutes(app: FastifyInstance) {
     if (q.length < 2) return reply.code(400).send({ error: 'q (at least 2 characters) is required' })
     const asked = Number(req.query.limit)
     const limit = Math.min(Math.max(Number.isFinite(asked) ? asked : 20, 1), 100)
-    const like = `%${q.replace(/[\\%_]/g, (c) => '\\' + c)}%`
     const scope = req.query.conversation_id ?? null
 
     const conversations = scope
@@ -363,31 +363,9 @@ export async function internalRoutes(app: FastifyInstance) {
                LEFT JOIN sections s ON s.id = c.section_id
               WHERE c.title LIKE ? ESCAPE '\\' AND c.hidden = 0 AND c.run_pending = 0 AND NOT ${privateSql('c')} ORDER BY c.updated_at DESC LIMIT ?`,
           )
-          .all(like, limit)
+          .all(likeOf(q), limit)
 
-    const rows = getDb()
-      .prepare(
-        `SELECT m.conversation_id, c.title, c.parent_id, s.name AS topic, m.role, m.created_at,
-                CASE WHEN m.role = 'assistant' AND m.result IS NOT NULL THEN m.result ELSE m.content END AS text
-           FROM messages m
-           JOIN conversations c ON c.id = m.conversation_id
-           LEFT JOIN sections s ON s.id = c.section_id
-          WHERE m.type IS NULL
-            AND NOT ${privateSql('c')}
-            AND (@scope IS NULL OR m.conversation_id = @scope)
-            AND CASE WHEN m.role = 'assistant' AND m.result IS NOT NULL THEN m.result ELSE m.content END LIKE @like ESCAPE '\\'
-          ORDER BY m.created_at DESC LIMIT @limit`,
-      )
-      .all({ scope, like, limit }) as { conversation_id: string; title: string; parent_id: string | null; topic: string | null; role: string; created_at: number; text: string }[]
-
-    // A window around the first hit, so the result says why it matched.
-    const needle = q.toLowerCase()
-    const messages = rows.map(({ text, created_at, ...r }) => {
-      const at = Math.max(text.toLowerCase().indexOf(needle), 0)
-      const start = Math.max(at - 120, 0)
-      const snippet = (start > 0 ? '…' : '') + text.slice(start, at + needle.length + 200).replace(/\s+/g, ' ').trim() + (at + needle.length + 200 < text.length ? '…' : '')
-      return { ...r, at: new Date(created_at * 1000).toISOString(), snippet }
-    })
+    const messages = searchMessages(q, { limit, scope, forAgent: true })
 
     return { query: q, conversations, messages }
   })

@@ -60,13 +60,9 @@ test.describe('needs you', () => {
     const [w, u] = await Promise.all([waiting.first().boundingBox(), unread.boundingBox()])
     expect(w && u && w.y < u.y).toBeTruthy()
     const marta = waiting.filter({ hasText: 'Reply to Marta' })
-    // Open by default: the embedded chat and its options are right there.
+    // Answered without unfolding: the question and its options are right there.
     await expect(marta.getByRole('button', { name: 'Send it' })).toBeVisible()
-    await expect(marta.getByRole('button', { name: 'Open', exact: true })).toBeVisible()
-    // Collapsed, only the header stays: the question waits inside.
-    await marta.getByRole('button', { expanded: true }).click()
-    await expect(marta.getByRole('button', { name: 'Send it' })).toHaveCount(0)
-    await expect(marta.getByText('Send this reply to Marta?', { exact: true })).toHaveCount(0)
+    await expect(marta.getByRole('button', { name: /^Open / })).toBeVisible()
     await expect(page.getByTestId('activity-waiting')).toBeVisible()
     await expect(page.getByTestId('activity-failed')).toBeHidden()
   })
@@ -75,11 +71,11 @@ test.describe('needs you', () => {
     // Today lists it even though the runs feed knows nothing about it.
     const row = page.getByTestId('today-inbox').getByTestId('today-row').filter({ hasText: 'Trip idea' })
     await expect(row).toHaveAttribute('data-status', 'needs_you')
-    // Open by default, the options are right there.
+    // The options are right there.
     await expect(row.getByRole('button', { name: 'Beach' })).toBeVisible()
     // Its second question waits its turn, here as in the chat (same composer).
     await expect(row.getByRole('button', { name: 'Two days' })).toHaveCount(0)
-    await row.getByRole('button', { name: 'Open', exact: true }).click()
+    await row.getByRole('button', { name: /^Open / }).click()
     await expect(page).toHaveURL(/\/c\/00000000-0000-4000-8000-000000000007$/)
     // The composer carries the question; picking a chip fills the input.
     // Two questions: one at a time, the input answering the one on screen.

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Check, ChevronDown, ChevronRight, Loader2, RotateCcw, Square } from 'lucide-react'
+import { Check, ChevronDown, Hash, Loader2, MessageSquare, RotateCcw, Square } from 'lucide-react'
 import {
   api,
   pendingQuestionOf,
@@ -11,32 +11,31 @@ import {
 } from '../api'
 import AnswerCard, { answerFromComposer } from './AnswerCard'
 import ChatInput, { type VoiceExtras } from './ChatInput'
-import { settleUploads, spoken } from '../lib/drafts'
+import { hasDraft, settleUploads, spoken, useDrafts } from '../lib/drafts'
+import { splitEmoji } from '../lib/emoji'
+import { plainText, type InboxReason } from '../lib/inbox'
+import { dayLabel, formatTime, startOfToday } from '../lib/runs'
 import MessageBubble from './MessageBubble'
 import RunBlock from './RunBlock'
 import { useChatStore } from '../stores/chatStore'
 import { dropQuietRuns, groupMessagesByDay } from '../lib/transcript'
-import { isForeignRun } from '../lib/threads'
+import { isForeignRun, threadTitle } from '../lib/threads'
 import type { Recording } from '../lib/dictation'
 
-export type InboxReason = 'action' | 'notified' | 'unread'
-
 /**
- * One chat with something new, on Today — the unreads view of a messenger.
- *
- * The header says which chat and why it is here; open (the default) the card
- * shows what is new in it, drawn with the chat's own components, then the
- * chat's own composer in compact form — a question's options, Approve / Deny
- * for a tool call, or a plain reply box. Reading here marks nothing: the card
- * leaves when you mark it read (✓), open the chat, or answer. Collapsing it is
- * "later": the header stays, the chat stays unread.
+ * One chat with something new, on Today: its name, where it lives, and a line
+ * or two of what is new. The name opens the chat; the arrow reads it here,
+ * drawn with the chat's own components, with a composer to reply. What waits
+ * on you is answered without unfolding: a question's options, Approve / Deny
+ * for a tool call, Retry for a failed run. Reading here marks nothing: the row
+ * leaves when you mark it read (✓), open the chat, or answer.
  */
 export default function InboxCard({
   conversation,
   runs,
   failed,
   reason,
-  sectionName,
+  at,
   onOpen,
   onRead,
   onRetry,
@@ -48,13 +47,15 @@ export default function InboxCard({
   /** A run that failed and nothing has fixed since. */
   failed?: { run: RunListItem; attempts: number }
   reason: InboxReason
-  sectionName?: string
+  /** When its newest news landed. */
+  at: number
   onOpen: () => void
   onRead: () => void
   onRetry?: (run: RunListItem) => Promise<void>
   onStop?: (run: RunListItem) => Promise<void>
 }) {
-  const [open, setOpen] = useState(true)
+  // A reply begun here and left unsent is not hidden behind the arrow.
+  const [open, setOpen] = useState(() => hasDraft(useDrafts.getState()[conversation.id]))
   const [page, setPage] = useState<Message[] | null>(null)
   const [hasMore, setHasMore] = useState(false)
   // How many read messages to show above the new ones ("Show earlier").
@@ -99,7 +100,15 @@ export default function InboxCard({
   const runsById = useMemo(() => new Map(runs.map((r) => [r.id, r])), [runs])
   const items = useMemo(() => dropQuietRuns(groupMessagesByDay(shown, null), runsById), [shown, runsById])
 
-  const newCount = conversation.unread_count ?? newMessages.length
+  const parent = useChatStore((s) => (conversation.parent_id ? s.conversations[conversation.parent_id] : undefined))
+  const section = useChatStore((s) => s.sections.find((x) => x.id === (parent ?? conversation).section_id))
+  const [emoji, name] = splitEmoji(conversation.title)
+  const [parentEmoji, parentName] = splitEmoji(parent?.title ?? '')
+  const title = parent ? threadTitle(conversation.title) : name
+  // The end of the news: what a long exchange came to.
+  const latest = [...newMessages].reverse().find((m) => m.role === 'assistant')
+  const preview = failed ? failed.run.error ?? 'The run failed.' : plainText(latest?.result ?? (latest?.type === 'error' ? latest.content : ''))
+  const newCount = conversation.unread_count ?? 0
 
   const status = failed ? 'error' : waitingRun || pending ? 'needs_you' : runningRun ? 'running' : reason
 
@@ -128,92 +137,97 @@ export default function InboxCard({
     try { await fn(run) } finally { setBusy(false) }
   }
 
+  const button = 'inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs transition-colors disabled:opacity-50'
+  const iconButton = 'rounded-lg p-1.5 text-text-muted transition-colors hover:bg-surface2 hover:text-text-primary'
   return (
-    // overflow-clip, not -hidden: it rounds the corners without becoming a
-    // scroll container, which would keep the header from sticking to Today's.
-    // Open, the header carries the line under it (the first block below drops
-    // its own), so it stays drawn once the header is stuck over the messages.
     <div
-      className={`overflow-clip rounded-xl border border-border bg-surface ${open ? '[&>:nth-child(2)]:border-t-0' : ''}`}
+      className='border-b border-border/70 pb-3'
       data-testid='today-row'
       data-status={status}
       data-reason={reason}
     >
-      {/* Sticky while the card scrolls by: a long answer keeps Open and ✓ in reach. */}
-      <div className={`sticky top-0 z-10 flex items-center gap-2.5 bg-surface px-3 py-2 ${open ? 'border-b border-border/60' : ''}`} data-testid='today-row-head'>
-        <button onClick={() => setOpen((v) => !v)} className='flex min-w-0 flex-1 items-center gap-2.5 text-left' aria-expanded={open}>
-          <span className='shrink-0 text-text-muted'>{open ? <ChevronDown size={15} /> : <ChevronRight size={15} />}</span>
-          {/* Just the chat and where it lives — what is new is in the card. */}
-          <span className='flex min-w-0 flex-1 items-baseline gap-1.5'>
-            <span className='shrink-0 max-w-[70%] truncate text-sm font-medium text-text-primary'>{conversation.title}</span>
-            {sectionName && <span className='min-w-0 truncate text-[12px] text-text-muted'>– {sectionName}</span>}
-          </span>
+      {/* Sticky while the row scrolls by: a long answer keeps its name and ✓ in reach. */}
+      <div className='sticky top-0 z-10 flex items-center gap-2 bg-bg pt-2.5' data-testid='today-row-head'>
+        <span className='flex w-6 shrink-0 justify-center text-base leading-none text-text-muted'>
+          {emoji || parentEmoji || (parent ? <Hash size={14} /> : <MessageSquare size={14} />)}
+        </span>
+        <button onClick={onOpen} aria-label={`Open ${conversation.title}`} className='group flex min-w-0 flex-1 items-baseline gap-2 text-left'>
+          <span className='max-w-[75%] shrink-0 truncate text-sm font-semibold text-text-primary transition-colors group-hover:text-accent'>{title}</span>
+          <span className='min-w-0 truncate text-[12.5px] text-text-muted'>{parent ? parentName : section && splitEmoji(section.name)[1]}</span>
         </button>
-        <span className='flex shrink-0 items-center gap-1.5'>
-          {newCount > 0 && (
-            <span className='mr-1 whitespace-nowrap text-[12px] text-text-muted' data-testid='today-row-count'>
-              {newCount} message{newCount === 1 ? '' : 's'}
-            </span>
-          )}
-          {failed && onRetry && (
-            <button onClick={() => act(onRetry, failed.run)} disabled={busy} className='inline-flex items-center gap-1 rounded-lg bg-accent px-2.5 py-1 text-xs font-medium text-white transition-colors hover:bg-accent-hover disabled:opacity-50'>
-              {busy ? <Loader2 size={12} className='animate-spin' /> : <RotateCcw size={12} />} Retry
-            </button>
-          )}
-          {runningRun && onStop && (
-            <button onClick={() => act(onStop, runningRun)} disabled={busy} className='inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1 text-xs text-text-secondary transition-colors hover:bg-surface2 hover:text-text-primary disabled:opacity-50'>
-              <Square size={10} fill='currentColor' /> Stop
-            </button>
-          )}
-          <button onClick={onOpen} className='rounded-lg border border-border px-2.5 py-1 text-xs text-text-secondary transition-colors hover:bg-surface2 hover:text-text-primary'>
-            {conversation.app_path ? 'Open app' : 'Open'}
+        <span className='flex shrink-0 items-center gap-0.5'>
+          {newCount > 1 && <span className='mr-1.5 text-xs text-text-muted' data-testid='today-row-count'>{newCount} messages</span>}
+          <span className='mr-1 whitespace-nowrap text-xs tabular-nums text-text-muted'>{at >= startOfToday() ? formatTime(at) : dayLabel(new Date(at * 1000))}</span>
+          <button
+            onClick={() => setOpen((v) => !v)}
+            aria-expanded={open}
+            aria-label={open ? 'Fold' : 'Read here'}
+            title={open ? 'Fold' : 'Read and reply here'}
+            className={iconButton}
+          >
+            <ChevronDown size={14} className={`transition-transform ${open ? 'rotate-180' : ''}`} />
           </button>
-          <button onClick={onRead} aria-label={`Mark ${conversation.title} as read`} title='Mark as read' className='rounded-lg p-1.5 text-text-muted transition-colors hover:bg-surface2 hover:text-text-primary'>
+          <button onClick={onRead} aria-label={`Mark ${conversation.title} as read`} title='Mark as read' className={iconButton}>
             <Check size={14} />
           </button>
         </span>
       </div>
 
-      {open && (
-        <>
-          {/* A failure that wrote nothing into the chat: its error is the news. */}
-          {failed && newMessages.length === 0 && (
-            <div className='flex items-start gap-1.5 border-t border-border/60 px-3 py-2.5 text-[13px] text-danger' data-testid='inbox-error'>
-              <span className='min-w-0 whitespace-pre-wrap'>{failed.run.error ?? 'The run failed.'}</span>
-            </div>
-          )}
+      <div className='pl-8'>
+        {/* A failure's error stays as the news even unfolded, when the run wrote nothing. */}
+        {preview && (failed ? (
+          <p className='line-clamp-3 whitespace-pre-wrap text-[13.5px] text-danger' data-testid='inbox-error'>{preview}</p>
+        ) : !open && !pending && (
+          <p onClick={onOpen} className='line-clamp-2 cursor-pointer text-[13.5px] leading-normal text-text-secondary' data-testid='today-row-preview'>{preview}</p>
+        ))}
 
-          {/* What is new, drawn as the chat draws it. */}
-          {(shown.length > 0 || canShowEarlier) && (
-            <div className='border-t border-border/60 px-3 pt-3' data-testid='inbox-messages'>
-              {canShowEarlier && (
-                <div className='mb-2 flex justify-center'>
-                  <button onClick={showEarlier} className='inline-flex items-center gap-1 text-[11.5px] text-text-muted transition-colors hover:text-text-primary'>
-                    <ChevronDown size={11} className='rotate-180' /> Show earlier
-                  </button>
-                </div>
-              )}
-              {page === null ? (
-                <div className='flex justify-center py-3'><Loader2 size={14} className='animate-spin text-text-muted' /></div>
-              ) : (
-                items.map((item) =>
-                  item.type === 'separator' ? (
-                    // "Today" goes without saying on Today; older days are worth a label.
-                    item.label === 'Today' ? null : (
-                      <div key={item.key} className='my-2 text-center text-[10.5px] uppercase tracking-wide text-text-muted/70'>{item.label}</div>
-                    )
-                  ) : item.type === 'unread' ? null : item.type === 'runBlock' ? (
-                    <RunBlock key={item.key} runId={item.runId} run={runsById.get(item.runId)} msgs={item.msgs} live={false} foreign={isForeignRun(conversation, runsById.get(item.runId)?.source_id)} />
-                  ) : (
-                    <MessageBubble key={item.msg.id} msg={item.msg} />
-                  ),
-                )
-              )}
-            </div>
-          )}
+        {((failed && onRetry) || (runningRun && onStop)) && (
+          <div className='mt-2 flex gap-1.5'>
+            {failed && onRetry && (
+              <button onClick={() => act(onRetry, failed.run)} disabled={busy} className={`${button} bg-accent font-medium text-white hover:bg-accent-hover`}>
+                {busy ? <Loader2 size={12} className='animate-spin' /> : <RotateCcw size={12} />} Retry
+              </button>
+            )}
+            {runningRun && onStop && (
+              <button onClick={() => act(onStop, runningRun)} disabled={busy} className={`${button} border border-border text-text-secondary hover:bg-surface2 hover:text-text-primary`}>
+                <Square size={10} fill='currentColor' /> Stop
+              </button>
+            )}
+          </div>
+        )}
 
-          {/* The way to act, in place: the chat's own composer. */}
-          <div className='border-t border-border/60 px-3 py-2'>
+        {/* What is new, drawn as the chat draws it. */}
+        {open && (shown.length > 0 || canShowEarlier || page === null) && (
+          <div className='pt-3' data-testid='inbox-messages'>
+            {canShowEarlier && (
+              <div className='mb-2 flex justify-center'>
+                <button onClick={showEarlier} className='inline-flex items-center gap-1 text-[11.5px] text-text-muted transition-colors hover:text-text-primary'>
+                  <ChevronDown size={11} className='rotate-180' /> Show earlier
+                </button>
+              </div>
+            )}
+            {page === null ? (
+              <div className='flex justify-center py-3'><Loader2 size={14} className='animate-spin text-text-muted' /></div>
+            ) : (
+              items.map((item) =>
+                item.type === 'separator' ? (
+                  // "Today" goes without saying on Today; older days are worth a label.
+                  item.label === 'Today' ? null : (
+                    <div key={item.key} className='my-2 text-center text-[11px] text-text-muted'>{item.label}</div>
+                  )
+                ) : item.type === 'unread' ? null : item.type === 'runBlock' ? (
+                  <RunBlock key={item.key} runId={item.runId} run={runsById.get(item.runId)} msgs={item.msgs} live={false} foreign={isForeignRun(conversation, runsById.get(item.runId)?.source_id)} />
+                ) : (
+                  <MessageBubble key={item.msg.id} msg={item.msg} />
+                ),
+              )
+            )}
+          </div>
+        )}
+
+        {/* The way to act, in place: the chat's own composer. */}
+        {(open || pending) && (
+          <div className='mt-2'>
             {isQuestion ? (
               <ChatInput onSend={answer} onSendAudio={answerAudio} onCancel={() => {}} isProcessing={false} conversationId={conversation.id} question={pending!} compact />
             ) : pending ? (
@@ -222,8 +236,8 @@ export default function InboxCard({
               <ChatInput onSend={reply} onSendAudio={replyAudio} onCancel={() => {}} isProcessing={!!runningRun} conversationId={conversation.id} placeholder='Reply…' compact />
             )}
           </div>
-        </>
-      )}
+        )}
+      </div>
     </div>
   )
 }

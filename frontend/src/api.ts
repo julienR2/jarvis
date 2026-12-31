@@ -230,6 +230,8 @@ export const api = {
   },
 
   // Conversations
+  /** Documents, and what was said; names of chats are matched in the browser. */
+  search: (q: string) => request<SearchResults>('GET', `/search?q=${encodeURIComponent(q)}`),
   getConversations: () =>
     request<Conversation[]>('GET', '/conversations'),
   createConversation: (title?: string, sectionId?: string | null) =>
@@ -976,6 +978,11 @@ export interface Cron {
   last_run: number | null
   last_result: string | null
   created_at: number
+}
+
+export interface SearchResults {
+  docs: { id: string; title: string; kind: 'doc' | 'link'; conversation_id: string | null; section_id: string | null; home: string }[]
+  messages: { conversation_id: string; title: string; parent_id: string | null; topic: string | null; role: string; at: string; snippet: string }[]
 }
 
 export interface UpcomingCron {

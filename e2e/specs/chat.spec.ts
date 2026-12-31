@@ -300,12 +300,13 @@ test.describe('chat rendering', () => {
     // a new thread, expand and close…
     const appTab = main.getByRole('tab', { name: 'App', exact: true })
     await expect(appTab).toBeVisible()
-    await expect(main.getByTestId('side-strip-new-thread')).toBeVisible()
-    // …closed: the chat alone, the way back at the end of its title bar…
+    await expect(main.getByTestId('main-strip-new-thread')).toBeVisible()
+    await expect(main.getByTestId('side-strip-new-thread')).toHaveCount(0)
+    // …closed: the chat alone, its tab now at the end of the title bar…
     await main.getByRole('button', { name: 'Close the side panel' }).click()
     await expect(app).toBeHidden()
     await expect(composer).toBeVisible()
-    await main.getByRole('button', { name: 'Open the side panel' }).click()
+    await appTab.click()
     await expect(app).toBeVisible()
     // …and expanded: the side panel alone, its strip carrying the chat's ⋯
     // menu and Show chat; the chat's strip is gone with it.
@@ -337,7 +338,7 @@ test.describe('chat rendering', () => {
     await page.goto('c/00000000-0000-4000-8000-000000000004')
     const frame = (await page.locator('iframe[title="App preview"]').contentFrame())!
     await expect(frame.getByTestId('fixture-app')).toBeVisible()
-    const sidebar = page.getByRole('complementary').getByText('New chat')
+    const sidebar = page.getByRole('complementary').getByRole('button', { name: 'New chat', exact: true })
     await expect(sidebar).not.toBeInViewport()
 
     // A finger dragged across the frame, as the browser would report it there.

@@ -1,4 +1,4 @@
-import { test, expect, openConversation } from '../helpers'
+import { test, expect, openConversation, newChatButton, listEveryChat } from '../helpers'
 import type { APIRequestContext, Page } from '@playwright/test'
 
 /**
@@ -24,7 +24,8 @@ const DRAFT = 'a half-written thought from the first account'
 const FIXTURE_CHAT = 'Markdown showcase'
 const FIXTURE_CHAT_ID = '00000000-0000-4000-8000-000000000001'
 const FIXTURE_CHATS = [FIXTURE_CHAT, 'Activity steps', 'Morning brief', 'Fixture app', 'Trip idea', 'House sale']
-const FIXTURE_SECTIONS = ['🧪 Fixtures', '☀️ Daily', '🏗️ Projects']
+// As the sidebar draws them: without their emoji.
+const FIXTURE_SECTIONS = ['Fixtures', 'Daily', 'Projects']
 
 let signedUpToken: string | undefined
 
@@ -100,7 +101,7 @@ test.describe('accounts', () => {
     await page.getByRole('button', { name: 'Skip for now' }).click()
 
     expect(await (await list).json()).toEqual([])
-    await expect(page.getByText('New chat')).toBeVisible()
+    await expect(newChatButton(page)).toBeVisible()
     await expect(page).not.toHaveURL(/\/(onboarding|login)/)
     await expect(page.getByTestId('no-model')).toBeVisible()
     // Let the sidebar draw what it fetched before looking for what it must not.
@@ -168,6 +169,7 @@ test.describe('accounts', () => {
     const mine = await newAccountToken(request)
     await ownChat(request, mine)
 
+    await listEveryChat(page)
     await page.goto('login')
     await logIn(page, process.env.E2E_EMAIL!, process.env.E2E_PASSWORD!)
     for (const section of FIXTURE_SECTIONS) await expect(page.locator('aside').getByText(section).first()).toBeVisible()
@@ -265,7 +267,7 @@ test.describe('accounts', () => {
       await expect(page.getByText('Password changed.')).toBeVisible()
       await logOut(page)
       await logIn(page, EMAIL, changed)
-      await expect(page.getByText('New chat')).toBeVisible()
+      await expect(newChatButton(page)).toBeVisible()
     } finally {
       await request.post(api('/api/auth/password'), { headers: bearer(mine), data: { currentPassword: changed, newPassword: PASSWORD } })
     }

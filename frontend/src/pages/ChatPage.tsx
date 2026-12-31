@@ -1,10 +1,11 @@
-import { useState, useEffect, useRef } from 'react'
+import { useCallback, useState, useEffect, useRef } from 'react'
 import ArchivePage from './ArchivePage'
 import RoutinesPage from './RoutinesPage'
 import TopicPage from './TopicPage'
 import TodayPage from './TodayPage'
 import { Routes, Route, useNavigate, useLocation, useParams, Navigate } from 'react-router-dom'
 import Sidebar from '../components/Sidebar'
+import SearchPalette from '../components/SearchPalette'
 import ResizeHandle from '../components/ResizeHandle'
 import { useIsDesktop } from '../hooks/useIsDesktop'
 import ChatView from '../components/ChatView'
@@ -72,6 +73,8 @@ export default function ChatPage() {
     }),
   )
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [searching, setSearching] = useState(false)
+  const closeSearch = useCallback(() => setSearching(false), [])
   const [sharedMessage, setSharedMessage] = useState<string | null>(null)
   const [sharedFiles, setSharedFiles] = useState<File[] | null>(null)
   const [shareIntent, setShareIntent] = useState<{
@@ -106,7 +109,13 @@ export default function ChatPage() {
   const locationRef = useRef(location.pathname)
   useEffect(() => { locationRef.current = location.pathname }, [location.pathname])
 
+  function openSearch() {
+    setSidebarOpen(false)
+    setSearching(true)
+  }
+
   useKeyboardShortcuts([
+    { key: 'k', meta: true, action: () => (searching ? closeSearch() : openSearch()), description: 'Search' },
     { key: 'n', meta: true, action: newConversation, description: 'New chat' },
     { key: 'n', meta: true, shift: true, action: newConversation, description: 'New chat' },
   ])
@@ -161,7 +170,7 @@ export default function ChatPage() {
   return (
     <div
       ref={containerRef}
-      className='flex bg-bg app-shell'
+      className='flex bg-bg md:bg-bg-alt app-shell'
       {...swipeHandlers}
     >
       {/* Overlay — always mounted; React controls it at rest, hook drives it during swipe */}
@@ -179,6 +188,7 @@ export default function ChatPage() {
       >
         <Sidebar
           onNew={newConversation}
+          onSearch={openSearch}
           onArchive={async (id) => {
             const onCurrent = locationRef.current === `/c/${id}`
             await useChatStore.getState().setArchived(id, true)
@@ -208,8 +218,9 @@ export default function ChatPage() {
         />
       )}
 
-      <main className='flex-1 min-w-0 overflow-hidden flex flex-col'>
-        <SidebarToggleProvider value={{ onToggle: () => setSidebarOpen(true), hasUnread }}>
+      {/* On desktop the page is a sheet laid on the sidebar's background. */}
+      <main className='flex-1 min-w-0 overflow-hidden flex flex-col bg-bg md:my-2 md:mr-2 md:rounded-2xl md:shadow-sm md:ring-1 md:ring-border'>
+        <SidebarToggleProvider value={{ onToggle: () => setSidebarOpen(true), onSearch: openSearch, hasUnread }}>
           <Routes>
             <Route
               path='/'
@@ -279,6 +290,7 @@ export default function ChatPage() {
         </SidebarToggleProvider>
       </main>
 
+      {searching && <SearchPalette onClose={closeSearch} />}
       <UpdateBanner />
     </div>
   )

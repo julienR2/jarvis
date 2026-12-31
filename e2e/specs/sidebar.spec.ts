@@ -1,4 +1,4 @@
-import { test, expect, signIn } from '../helpers'
+import { test, expect, signIn, newChatButton } from '../helpers'
 
 test.describe('sidebar', () => {
   test.beforeEach(async ({ page }) => {
@@ -18,7 +18,11 @@ test.describe('sidebar', () => {
     const side = page.getByRole('complementary')
     const topic = side.getByRole('button', { name: /Projects/ }).and(side.locator('[title="Open the category"]')).locator('xpath=..')
     const chat = side.getByText('Markdown showcase', { exact: true }).locator('xpath=..')
-    const [t, c] = await Promise.all([topic.boundingBox(), chat.boundingBox()])
+    await expect(topic).toBeVisible()
+    await expect(chat).toBeVisible()
+    // One after the other: two at once wait on each other in listEveryChat's handler.
+    const t = await topic.boundingBox()
+    const c = await chat.boundingBox()
     expect(t && c).toBeTruthy()
     expect(Math.abs(t!.height - c!.height)).toBeLessThan(0.5)
   })
@@ -56,7 +60,7 @@ test.describe('sidebar', () => {
     // running alongside, add chats of their own.
     const created: string[] = []
     page.on('request', (r) => { if (r.method() === 'POST' && /\/api\/conversations\/?$/.test(new URL(r.url()).pathname)) created.push(r.url()) })
-    await page.getByText('New chat').click()
+    await newChatButton(page).click()
     await expect(page).toHaveURL(/^https?:\/\/[^/]+\/?$/)
     await expect(page.getByPlaceholder('How can I help you today?')).toBeFocused()
     expect(created).toEqual([])
@@ -73,7 +77,7 @@ test.describe('sidebar', () => {
     await page.request.patch(`api/conversations/${deep.id}`, { headers, data: { parent_id: quiet.id } })
     await page.goto('')
     const sidebar = page.locator('aside')
-    const row = sidebar.locator('div').filter({ has: page.getByText('🧭 Unfold home', { exact: true }) }).last()
+    const row = sidebar.locator('div').filter({ has: page.getByText(/^🧭\s+Unfold home$/) }).last()
     await expect(row).toBeVisible()
     // Nothing new in either: folded, neither is listed.
     await expect(sidebar.getByText('Quiet thread', { exact: true })).toHaveCount(0)
@@ -86,5 +90,23 @@ test.describe('sidebar', () => {
     await row.getByRole('button', { name: 'Hide its threads' }).click()
     await expect(sidebar.getByText('Quiet thread', { exact: true })).toHaveCount(0)
     for (const c of [deep, quiet, chat]) await page.request.patch(`api/conversations/${c.id}`, { headers, data: { archived: true } })
+  })
+})
+
+test.describe('sidebar, the short list', () => {
+  test('a category lists its latest chats; "n more" lists them all, and that is remembered', async ({ page }) => {
+    await signIn(page, { wholeSidebar: false })
+    const side = page.locator('aside')
+    const more = side.getByRole('button', { name: /^\d+ more$/ }).first()
+    const rows = side.getByTitle('Conversation options')
+    await expect(more).toBeVisible()
+    const before = await rows.count()
+    const hidden = parseInt((await more.textContent())!, 10)
+    await more.click()
+    await expect(side.getByRole('button', { name: 'Show fewer' })).toHaveCount(1)
+    // At least: other specs add chats meanwhile.
+    expect(await rows.count()).toBeGreaterThanOrEqual(before + hidden)
+    await page.reload()
+    await expect(side.getByRole('button', { name: 'Show fewer' })).toHaveCount(1)
   })
 })

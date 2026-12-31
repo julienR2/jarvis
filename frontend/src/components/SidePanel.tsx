@@ -34,11 +34,16 @@ export interface StripItem {
   onClose?: () => void
   /** Can be dragged to the other area, or along its own. */
   movable?: boolean
-  /** The chat's own tab: its name, always first, never closed. */
+  /** The chat's own tab: its name, always first, never closed. Drawn as the page's title. */
   primary?: boolean
+  /** The chat's tab where its name is already above (a phone): a pill like the others. */
+  home?: boolean
+  /** Right after it, outside the tab: the title's menu. */
+  after?: ReactNode
 }
 
-export type StripEntry = StripItem | 'divider'
+/** 'gap' pushes what follows to the end of the strip. */
+export type StripEntry = StripItem | 'gap'
 
 export interface StripDrag {
   area: Area
@@ -77,7 +82,7 @@ export function docItem(conversationId: string, tab: ChatTab): StripItem {
  * actions: the selected tab's, then the bar's own. On desktop a movable tab
  * drags along its strip or onto the other one.
  */
-export function TabStrip({ label, items, active, onSelect, onNew, leading, actions, drag, testId }: {
+export function TabStrip({ label, items, active, onSelect, onNew, leading, actions, drag, compact, bare, testId }: {
   label: string
   items: StripEntry[]
   active: string
@@ -86,6 +91,10 @@ export function TabStrip({ label, items, active, onSelect, onNew, leading, actio
   leading?: ReactNode
   actions?: ReactNode
   drag?: StripDrag
+  /** Many tabs in a narrow panel: the names are cut shorter, except the selected one's. */
+  compact?: boolean
+  /** Under a title that is already there (a phone): a lower row, no actions. */
+  bare?: boolean
   testId?: string
 }) {
   // The strip scrolls sideways once the tabs outgrow it: a vertical wheel
@@ -160,7 +169,7 @@ export function TabStrip({ label, items, active, onSelect, onNew, leading, actio
     // box-content: 48px plus its border, the height of a title bar.
     <div
       data-testid={testId}
-      className={`flex items-center gap-1 border-b border-border h-12 box-content shrink-0 pl-1.5 pr-2 transition-colors ${dropAt !== null ? 'bg-accent/5' : ''}`}
+      className={`flex items-center gap-1 border-b border-transparent ${bare ? 'h-9 pb-1' : 'h-12'} box-content shrink-0 pl-2 pr-2 transition-colors ${dropAt !== null ? 'bg-accent/5' : ''}`}
       {...dropProps}
     >
       {leading}
@@ -174,13 +183,14 @@ export function TabStrip({ label, items, active, onSelect, onNew, leading, actio
         className='flex flex-1 min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden py-1'
       >
         {items.map((item, i) => {
-          if (item === 'divider') return <span key={`divider-${i}`} aria-hidden data-testid='strip-divider' className='mx-1 h-5 w-px shrink-0 bg-border' />
+          if (item === 'gap') return <span key={`gap-${i}`} aria-hidden className='min-w-2 flex-1' />
           const at = item.movable ? movableIndex++ : -1
           return (
             <span key={item.key} className='contents'>
               {at !== -1 && dropAt === at && marker}
               <TabButton
                 item={item}
+                short={!!compact && active !== item.key}
                 selected={active === item.key}
                 onSelect={() => onSelect(item.key)}
                 draggable={!!drag && !!item.movable}
@@ -188,6 +198,7 @@ export function TabStrip({ label, items, active, onSelect, onNew, leading, actio
                 onDragStart={() => drag?.onStart(item.key)}
                 onDragEnd={() => drag?.onEnd()}
               />
+              {item.after}
             </span>
           )
         })}
@@ -264,7 +275,7 @@ export function TabActions({ conversationId, active, tabs, app, topicId, onArchi
  * another tab is shown, and so does a thread once shown — switching back is a
  * toggle, not a fresh load of its whole transcript; closing its tab lets it go.
  */
-export function PaneBody({ conversationId, keys, active, tabs, chat, app, renderThread, archived, empty }: {
+export function PaneBody({ conversationId, keys, active, tabs, chat, app, renderThread, archived }: {
   conversationId: string
   /** Every tab of the area. */
   keys: string[]
@@ -274,8 +285,6 @@ export function PaneBody({ conversationId, keys, active, tabs, chat, app, render
   app?: ReactNode
   renderThread?: (key: string) => ReactNode
   archived?: ReactNode
-  /** Shown with no tab at all. */
-  empty?: ReactNode
 }) {
   const threads = keys.filter((k) => k.startsWith('thread:'))
   const [visited, setVisited] = useState<string[]>([])
@@ -303,15 +312,15 @@ export function PaneBody({ conversationId, keys, active, tabs, chat, app, render
           {renderThread?.(k)}
         </div>
       ))}
-      {keys.length === 0 && empty}
     </div>
   )
 }
 
 const ACTION = 'p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface2 transition-colors'
 
-function TabButton({ item, selected, onSelect, draggable, dragged, onDragStart, onDragEnd }: {
+function TabButton({ item, short, selected, onSelect, draggable, dragged, onDragStart, onDragEnd }: {
   item: StripItem
+  short: boolean
   selected: boolean
   onSelect: () => void
   draggable: boolean
@@ -319,10 +328,7 @@ function TabButton({ item, selected, onSelect, draggable, dragged, onDragStart, 
   onDragStart: () => void
   onDragEnd: () => void
 }) {
-  const { title, icon, hint, temporary, onPin, onClose, primary } = item
-  // A tab that stays put — neither dragged nor closed: the chat's own, the
-  // app, a dossier's memory — is framed, so the strip reads as fixed tabs then the rest.
-  const fixed = primary || (!item.movable && !onClose)
+  const { title, icon, hint, temporary, onPin, onClose, primary, home } = item
   const badge = !selected && item.badge ? item.badge : undefined
   // The pin and the close take no room: hovered, they show over the end of the
   // title, which fades out under them. Where nothing hovers (a phone) they
@@ -336,7 +342,7 @@ function TabButton({ item, selected, onSelect, draggable, dragged, onDragStart, 
       onClick={onSelect}
       onDoubleClick={onPin}
       data-movable={item.movable ? 'true' : undefined}
-      data-primary={primary ? 'true' : undefined}
+      data-primary={primary || home ? 'true' : undefined}
       draggable={draggable || undefined}
       onDragStart={draggable ? (e) => {
         e.dataTransfer.effectAllowed = 'move'
@@ -345,10 +351,10 @@ function TabButton({ item, selected, onSelect, draggable, dragged, onDragStart, 
         onDragStart()
       } : undefined}
       onDragEnd={draggable ? onDragEnd : undefined}
-      className={`group flex items-center gap-1.5 h-8 pl-2.5 ${buttons ? 'relative pr-2.5 [@media(hover:none)]:pr-1' : 'pr-2.5'} ${primary ? 'max-w-[16rem]' : 'max-w-[10rem]'} ${fixed ? 'border border-border' : ''} shrink-0 rounded-lg cursor-pointer select-none transition-colors ${
-        primary ? 'text-[13px]' : 'text-xs'
-      } ${
-        selected ? 'bg-surface2 text-text-primary font-medium' : 'text-text-muted hover:text-text-primary hover:bg-surface2/60'
+      className={`group flex items-center gap-1.5 h-8 ${primary ? 'px-1.5 max-w-[20rem] rounded-lg' : `pl-2.5 rounded-full ${short ? 'max-w-[6.5rem]' : 'max-w-[11rem]'} ${buttons ? 'relative pr-2.5 [@media(hover:none)]:pr-1' : 'pr-3'}`} shrink-0 cursor-pointer select-none transition-colors ${
+        primary
+          ? `text-sm font-semibold ${selected ? 'text-text-primary' : 'text-text-muted hover:text-text-primary'}`
+          : `text-[13px] ${selected ? 'bg-accent-subtle font-medium text-accent' : 'text-text-secondary hover:bg-surface2 hover:text-text-primary'}`
       } ${dragged ? 'opacity-40' : ''}`}
     >
       {icon && <span className='shrink-0'>{icon}</span>}

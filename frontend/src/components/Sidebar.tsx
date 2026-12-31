@@ -2,6 +2,9 @@ import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { badgeParts } from '../lib/badge'
 import ChatBadge from './ChatBadge'
 import { useNavigate, useLocation } from 'react-router-dom'
+import { BASE_PATH } from '../base'
+import { splitEmoji } from '../lib/emoji'
+import { useInbox } from '../lib/inbox'
 import {
   Plus,
   Clock,
@@ -26,6 +29,8 @@ import {
   Globe,
   Hash,
   Brain,
+  Search,
+  SquarePen,
 } from 'lucide-react'
 import { useTheme } from '../hooks/useTheme'
 import { hasDraft, useDrafts } from '../lib/drafts'
@@ -47,6 +52,7 @@ import { useShallow } from 'zustand/react/shallow'
 
 interface Props {
   onNew: () => void
+  onSearch: () => void
   onArchive: (id: string) => void
   onRename: (id: string, title: string) => void
   onMove: (id: string, sectionId: string | null) => void
@@ -59,17 +65,19 @@ interface Props {
 const COLLAPSE_KEY = 'sidebar-sections-collapsed'
 /** The chats whose threads are all listed, not only the ones with news. Per device too. */
 const THREADS_OPEN_KEY = 'sidebar-threads-open'
+/** The groups whose every chat is listed, not only the latest. Per device too. */
+const FULL_KEY = 'sidebar-groups-full'
+/** How many chats a group lists before "n more". */
+const SHOWN = 3
 /**
- * A chat's emoji and the space after it, at the sidebar's 14px: about 22px
- * (21 with Noto, 22 with Apple's). A thread's # starts where the chat's
- * title starts, so it reads as under it; its own title follows at the
- * row's usual gap — a # is narrower than an emoji, and the emoji's width
- * after it left a hole.
+ * A row's emoji has a column of its own (20px, and the 8px gap after it), so
+ * titles line up whether they have one or not. A thread's # starts where its
+ * chat's title starts, so it reads as under it.
  */
-const EMOJI_SLOT = 22
+const ROW_PAD = 10
 /** Lucide's # is drawn 2px inside its 12px box: shifted back, the mark itself lines up. */
 const HASH_INSET = 2
-const THREAD_PAD = 28 + EMOJI_SLOT - HASH_INSET
+const THREAD_PAD = ROW_PAD + 28 - HASH_INSET
 /**
  * Touch devices never hover, so a hover-revealed section menu would be
  * unreachable there — show it permanently instead.
@@ -77,13 +85,6 @@ const THREAD_PAD = 28 + EMOJI_SLOT - HASH_INSET
 const CAN_HOVER = window.matchMedia('(hover: hover)').matches
 /** Stand-in id for the default group, which has no row of its own. */
 const DEFAULT_ID = '__default__'
-/**
- * Indents a row under its section header, roughly past the emoji most section
- * names start with — the header itself has no chevron, so its name sits flush at
- * px-3. The row background still spans the full sidebar width.
- */
-const CHILD_PAD = 'pl-7'
-
 function readCollapsed(key = COLLAPSE_KEY): string[] {
   try {
     const raw = JSON.parse(localStorage.getItem(key) || '[]')
@@ -95,6 +96,7 @@ function readCollapsed(key = COLLAPSE_KEY): string[] {
 
 export default function Sidebar({
   onNew,
+  onSearch,
   onArchive,
   onRename,
   onMove,
@@ -106,8 +108,6 @@ export default function Sidebar({
 
   const navigate = useNavigate()
   const location = useLocation()
-  const { permission, requestPermission } = useNotifications()
-  const { theme, preference, cycle } = useTheme()
 
   // Everything the Settings menu opens lights it up.
   const onSettings =
@@ -133,37 +133,21 @@ export default function Sidebar({
       // Width comes from the parent on desktop, where the seam is draggable.
       // Left to `w-64` on mobile: there the sidebar is an overlay, and a width
       // dragged on a laptop has no business narrowing a phone's.
-      className={`${width ? '' : 'w-64'} bg-bg-alt flex flex-col h-full shrink-0 border-r border-border safe-area-insets`}
+      className={`${width ? '' : 'w-64'} bg-bg-alt flex flex-col h-full shrink-0 safe-area-insets`}
       style={width ? { width } : undefined}
     >
-      {/* Header */}
-      <div className='px-3 pt-4 pb-2 space-y-0.5'>
-        {/* Home, and a step above the two actions under it: the one place to
-            start from, so it reads as a place rather than another button. */}
-        <button
-          onClick={() => handleNav('/')}
-          className={`w-full flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${location.pathname === '/' ? 'text-text-primary bg-selected' : 'text-text-primary hover:bg-surface2'}`}
-        >
-          <Sun size={16} className='text-accent' />
-          <span>Today</span>
-          <StatusDot />
-        </button>
-        <button
-          onClick={onNew}
-          className='w-full flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-text-secondary hover:bg-surface2 transition-colors'
-        >
-          <Plus size={16} />
-          <span>New chat</span>
-        </button>
-        {/* Same shape and weight as New chat. Kept out of the scroll area so it
-            stays reachable however many chats are in the list. */}
-        <button
-          onClick={() => setCreatingSection(true)}
-          className='w-full flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-text-secondary hover:bg-surface2 transition-colors'
-        >
-          <FolderPlus size={16} />
-          <span>New category</span>
-        </button>
+      <div className='px-3 pt-3 pb-1'>
+        <div className='mb-2 flex items-center gap-2 pl-1.5'>
+          <img src={`${BASE_PATH}/images/jarvis_mark.png`} alt='' className='h-7 w-7' />
+          <span className='flex-1 text-[15px] font-semibold text-text-primary'>Jarvis</span>
+          <button onClick={onSearch} title={`Search (${MOD} K)`} aria-label='Search' className={HEAD_BUTTON}>
+            <Search size={16} />
+          </button>
+          <button onClick={onNew} title='New chat' aria-label='New chat' className={HEAD_BUTTON}>
+            <SquarePen size={16} />
+          </button>
+        </div>
+        <TodayRow active={location.pathname === '/'} onNav={() => handleNav('/')} />
         {creatingSection && (
           <NameModal
             title='New category'
@@ -174,56 +158,46 @@ export default function Sidebar({
           />
         )}
       </div>
-      <div className='mx-4 mb-1 h-px bg-border' />
 
       {/* Scrollable list */}
       {/* Groups sit tight against each other; the breathing room lives *inside* an
           expanded group (see SectionGroup) so a run of collapsed headers reads as
           a compact list rather than a widely spaced one. */}
-      <div className='flex-1 overflow-y-auto px-2 pb-2 flex flex-col'>
+      <div className='flex-1 overflow-y-auto px-3 pb-2 flex flex-col'>
         <ChatList onNav={handleNav} onArchive={onArchive} onRename={onRename} onMove={onMove} />
       </div>
 
-      {/* Bottom nav: the Settings menu, plus the one-click toggles kept at hand. */}
-      <div className='border-t border-border p-2'>
-        <div className='flex items-center gap-1'>
-          <div className='flex-1'>
-            <SettingsMenu active={onSettings} path={location.pathname} onNav={handleNav} />
-          </div>
-          <button
-            onClick={reloadApp}
-            title='Reload app'
-            className='p-2 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface2 transition-colors'
-          >
-            <RefreshCw size={15} />
-          </button>
-          {permission !== 'granted' && (
-            <button
-              onClick={requestPermission}
-              title='Enable notifications'
-              className='p-2 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface2 transition-colors'
-            >
-              <BellOff size={15} />
-            </button>
-          )}
-          <button
-            onClick={cycle}
-            title={`Theme: ${preference} (click to change)`}
-            className='p-2 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface2 transition-colors'
-          >
-            {preference === 'system' ? (
-              <Monitor size={15} />
-            ) : theme === 'dark' ? (
-              <Moon size={15} />
-            ) : (
-              <Sun size={15} />
-            )}
-          </button>
-        </div>
+      <div className='px-3 pb-3 pt-1'>
+        <SettingsMenu active={onSettings} path={location.pathname} onNav={handleNav} onNewCategory={() => setCreatingSection(true)} />
       </div>
     </aside>
   )
 }
+
+const HEAD_BUTTON = 'p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface2 transition-colors'
+const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'
+
+/** Home: how many chats have something new, and a dot for the most urgent signal. */
+function TodayRow({ active, onNav }: { active: boolean; onNav: () => void }) {
+  const { entries } = useInbox()
+  return (
+    <button
+      onClick={onNav}
+      style={{ paddingLeft: ROW_PAD }}
+      className={`flex h-8 w-full items-center gap-2 rounded-lg pr-3 text-sm font-medium text-text-primary transition-colors ${active ? ROW_ACTIVE : 'hover:bg-surface2'}`}
+    >
+      <span className='flex w-5 justify-center'><Sun size={16} className='text-accent' /></span>
+      <span>Today</span>
+      <span className='ml-auto flex items-center gap-2'>
+        <StatusDot />
+        {entries.length > 0 && <span className='text-xs tabular-nums text-text-muted' title={`${entries.length} with something new`} data-testid='today-count'>{entries.length}</span>}
+      </span>
+    </button>
+  )
+}
+
+/** The row you are on: a chip of the sheet's own colour. */
+const ROW_ACTIVE = 'bg-surface text-text-primary shadow-sm ring-1 ring-border/60'
 
 /**
  * The chats by topic — sections in their own order, then the default group
@@ -243,11 +217,15 @@ function ChatList({ onNav, onArchive, onRename, onMove }: {
   )
   const sections = useChatStore(useShallow((s) => s.sections))
   const [collapsed, setCollapsed] = useState<string[]>(readCollapsed)
+  const [full, setFull] = useState<string[]>(() => readCollapsed(FULL_KEY))
   const [threadsOpen, setThreadsOpen] = useState<string[]>(() => readCollapsed(THREADS_OPEN_KEY))
 
   useEffect(() => {
     localStorage.setItem(COLLAPSE_KEY, JSON.stringify(collapsed))
   }, [collapsed])
+  useEffect(() => {
+    localStorage.setItem(FULL_KEY, JSON.stringify(full))
+  }, [full])
   useEffect(() => {
     localStorage.setItem(THREADS_OPEN_KEY, JSON.stringify(threadsOpen))
   }, [threadsOpen])
@@ -260,6 +238,9 @@ function ChatList({ onNav, onArchive, onRename, onMove }: {
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
     )
   }, [])
+
+  const { entries } = useInbox()
+  const signals = new Map(entries.filter((e) => e.reason === 'action').map((e) => [e.conv.id, e.failed ? 'failed' as const : 'waiting' as const]))
 
   const location = useLocation()
   // A conversation under another (a thread) is listed under it, not here.
@@ -295,6 +276,9 @@ function ChatList({ onNav, onArchive, onRename, onMove }: {
           convs={group.convs}
           collapsed={collapsed.includes(group.id)}
           onToggle={() => toggleCollapsed(group.id)}
+          full={full.includes(group.id)}
+          onToggleFull={() => setFull((prev) => (prev.includes(group.id) ? prev.filter((x) => x !== group.id) : [...prev, group.id]))}
+          signals={signals}
           canMoveUp={i > 0}
           canMoveDown={!!group.section && i < sections.length - 1}
           activePath={location.pathname}
@@ -322,6 +306,9 @@ function SectionGroup({
   convs,
   collapsed,
   onToggle,
+  full,
+  onToggleFull,
+  signals,
   canMoveUp,
   canMoveDown,
   activePath,
@@ -338,6 +325,11 @@ function SectionGroup({
   convs: Conversation[]
   collapsed: boolean
   onToggle: () => void
+  /** Every chat listed, rather than the latest and those with something to say. */
+  full: boolean
+  onToggleFull: () => void
+  /** What waits on the person, by conversation. */
+  signals: Map<string, Signal>
   canMoveUp: boolean
   canMoveDown: boolean
   activePath: string
@@ -364,7 +356,18 @@ function SectionGroup({
   // never makes it disappear.
   const isActive = (id: string) => activePath === `/c/${id}` || activeThread === id
   const leadsToOpen = (id: string): boolean => isActive(id) || !!childrenOf.get(id)?.shown.some((t) => isActive(t.id))
-  const visible = collapsed ? convs.filter((c) => leadsToOpen(c.id)) : convs
+  const drafts = useDrafts()
+  // Past the latest few, a chat is listed for a reason: open, unread, waiting,
+  // a thread of it shown, or a message begun there.
+  const speaks = (c: Conversation) => {
+    const { app, unread: news } = badgeParts(c)
+    return leadsToOpen(c.id) || app > 0 || news > 0 || signals.has(c.id) || hasDraft(drafts[c.id])
+      || !!childrenOf.get(c.id)?.shown.length
+  }
+  const latest = convs.filter((c, i) => i < SHOWN || speaks(c))
+  // "1 more" would take the very line the chat could have.
+  const rest = convs.length - latest.length > 1 ? convs.length - latest.length : 0
+  const visible = collapsed ? convs.filter((c) => leadsToOpen(c.id)) : full || !rest ? convs : latest
   // Under a chat, its threads — one level, however deep they sit (a thread of
   // a thread is listed with the others). Folded group: only the open one.
   const threadRows = (chatId: string): React.ReactNode =>
@@ -375,6 +378,7 @@ function SectionGroup({
           key={t.id}
           conv={t}
           depth={1}
+          signal={signals.get(t.id)}
           active={isActive(t.id)}
           onNav={() => onNav(`/c/${chatId}?thread=${t.id}`)}
           onArchive={() => onArchive(t.id)}
@@ -387,28 +391,29 @@ function SectionGroup({
     // Top padding stays put whether open or closed, so toggling doesn't nudge the
     // header down; only the bottom grows, which is what sets an expanded group apart.
     <div
-      className={`gap-0.5 flex flex-col ${
-        collapsed ? 'py-1.5' : 'pt-1.5 pb-4'
-      }`}
+      className={`gap-px flex flex-col ${collapsed ? 'pt-1.5' : 'pt-1.5 pb-2.5'}`}
     >
       {/* Same height as a chat row (py-1.5 + a 20px line), so a topic reads as an
           entry of the list rather than a thinner label squeezed between rows. */}
-      <div className={`h-8 flex items-center group/section pr-3 rounded-lg ${section && activePath === `/t/${section.id}` ? 'bg-selected' : ''}`}>
+      <div className={`h-8 flex items-center group/section pr-1.5 rounded-lg ${section && activePath === `/t/${section.id}` ? ROW_ACTIVE : ''}`}>
+        <button
+          onClick={section ? () => onNav(`/t/${section.id}`) : onToggle}
+          title={section ? 'Open the category' : undefined}
+          style={{ paddingLeft: ROW_PAD }}
+          className={`min-w-0 self-stretch flex items-center text-[13px] font-semibold transition-colors ${section && activePath === `/t/${section.id}` ? 'text-text-primary' : 'text-text-secondary hover:text-text-primary'}`}
+        >
+          <span className='truncate'>{section ? splitEmoji(section.name)[1] : 'Chats'}</span>
+        </button>
+        {/* Folding is rare: its arrow shows on hover, and while folded. */}
         <button
           onClick={onToggle}
           title={collapsed ? 'Show the chats' : 'Fold the chats'}
           aria-label={`${collapsed ? 'Expand' : 'Collapse'} ${section ? section.name : 'Chats'}`}
-          className='shrink-0 self-stretch pl-1.5 text-text-muted/50 hover:text-text-secondary transition-colors'
+          className={`shrink-0 self-stretch px-1.5 text-text-muted/70 hover:text-text-secondary transition-opacity ${collapsed || !CAN_HOVER ? '' : 'opacity-0 group-hover/section:opacity-100 focus-visible:opacity-100'}`}
         >
-          <ChevronRight size={11} className={`transition-transform ${collapsed ? '' : 'rotate-90'}`} />
+          <ChevronRight size={12} className={`transition-transform ${collapsed ? '' : 'rotate-90'}`} />
         </button>
-        <button
-          onClick={section ? () => onNav(`/t/${section.id}`) : onToggle}
-          title={section ? 'Open the category' : undefined}
-          className={`flex-1 self-stretch flex items-center pl-1.5 pr-3 min-w-0 text-[11px] font-semibold uppercase tracking-wider transition-colors ${section && activePath === `/t/${section.id}` ? 'text-text-primary' : 'text-text-muted hover:text-text-secondary'}`}
-        >
-          <span className='truncate'>{section ? section.name : 'Chats'}</span>
-        </button>
+        <span className='flex-1' />
         {/* Only what waits is worth a badge here — a plain chat count on every group
             was more noise than signal. An empty group still reads as empty via
             its "Empty — move a chat here" row, which a collapsed one never shows. */}
@@ -447,6 +452,7 @@ function SectionGroup({
         <Fragment key={conv.id}>
           <ConvItem
             conv={conv}
+            signal={signals.get(conv.id)}
             active={activePath === `/c/${conv.id}`}
             onNav={() => onNav(`/c/${conv.id}`)}
             onNewThread={conv.parent_id ? undefined : () => onNav(`/c/${conv.id}?thread=new`)}
@@ -462,8 +468,17 @@ function SectionGroup({
           {threadRows(conv.id)}
         </Fragment>
       ))}
+      {!collapsed && rest > 0 && (
+        <button
+          onClick={onToggleFull}
+          style={{ paddingLeft: ROW_PAD + 28 }}
+          className='py-1 pr-3 text-left text-[12.5px] text-text-muted transition-colors hover:text-text-primary'
+        >
+          {full ? 'Show fewer' : `${rest} more`}
+        </button>
+      )}
       {!collapsed && convs.length === 0 && (
-        <div className={`${CHILD_PAD} pr-3 py-1 text-[11px] text-text-muted/70 italic`}>
+        <div style={{ paddingLeft: ROW_PAD }} className='pr-3 py-1 text-[12px] text-text-muted'>
           {section ? 'Empty — move a chat here' : 'No chats'}
         </div>
       )}
@@ -583,8 +598,12 @@ function MenuButton({
   )
 }
 
+/** A question or an approval waiting, or a routine that failed. */
+type Signal = 'waiting' | 'failed'
+
 function ConvItem({
   conv,
+  signal,
   active,
   onNav,
   onArchive,
@@ -595,6 +614,7 @@ function ConvItem({
   threads,
 }: {
   conv: Conversation
+  signal?: Signal
   /** 1 for a thread listed under its chat, 0 for the chat itself. */
   depth?: number
   /** A chat that has threads: whether all of them are listed, and the switch. */
@@ -608,6 +628,7 @@ function ConvItem({
   onNewThread?: () => void
 }) {
   const nested = depth > 0
+  const [emoji, name] = splitEmoji(conv.title)
   const menuRef = useRef<ConversationMenuHandle>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const unread = conv.unread_count > 0 && !active
@@ -646,14 +667,30 @@ function ConvItem({
         ref={containerRef}
         onClick={onNav}
         {...longPress}
-        style={nested ? { paddingLeft: THREAD_PAD } : undefined}
+        style={{ paddingLeft: nested ? THREAD_PAD : ROW_PAD }}
         className={`
-          relative flex items-center ${nested ? '' : CHILD_PAD} pr-3 ${nested ? 'py-1' : 'py-1.5'} rounded-lg cursor-pointer group select-none transition-colors gap-2
-          ${active ? 'bg-selected text-text-primary' : 'text-text-secondary hover:bg-surface2'}
+          relative flex items-center pr-3 ${nested ? 'py-1' : 'py-1.5'} rounded-lg cursor-pointer group select-none transition-colors gap-2
+          ${active ? ROW_ACTIVE : 'text-text-secondary hover:bg-surface2'}
         `}
       >
-        {/* In the gutter left of the title: list all its threads, or only the
-            ones with news. Shown on hover, and always once open. */}
+        {nested && (
+          <span className='shrink-0 flex items-center'>
+            <Hash size={12} className='text-text-muted/70' />
+          </span>
+        )}
+        <span
+          className={`flex-1 overflow-hidden text-ellipsis whitespace-nowrap ${nested ? 'text-[13px]' : 'text-sm'} min-w-0 ${unread ? 'font-medium text-text-primary' : nested && !active ? 'text-text-muted' : ''}`}
+        >
+          {nested ? threadTitle(conv.title) : (
+            <>
+              {/* No emoji: a dot holds the column (drawn, not text). */}
+              <span className={`mr-1 inline-block w-5 text-center ${emoji ? '' : "text-text-muted before:content-['·']"}`}>{emoji}</span>{' '}
+              {name}
+            </>
+          )}
+        </span>
+        {/* List all its threads, or only the ones with news. Shown on hover, and
+            always once open. */}
         {threads && (
           <button
             type='button'
@@ -664,21 +701,11 @@ function ConvItem({
             title={threads.open ? 'Only the threads with news' : 'All its threads'}
             aria-label={threads.open ? 'Hide its threads' : 'Show its threads'}
             aria-expanded={threads.open}
-            className={`absolute left-1.5 top-1/2 -translate-y-1/2 h-5 w-5 flex items-center justify-center rounded text-text-muted/60 hover:text-text-secondary ${threads.open || !CAN_HOVER ? '' : 'opacity-0 group-hover:opacity-100'}`}
+            className={`-my-0.5 h-5 w-5 shrink-0 items-center justify-center rounded text-text-muted/60 hover:text-text-secondary ${threads.open || !CAN_HOVER ? 'flex' : 'hidden group-hover:flex'}`}
           >
             <ChevronRight size={11} className={`transition-transform ${threads.open ? 'rotate-90' : ''}`} />
           </button>
         )}
-        {nested && (
-          <span className='shrink-0 flex items-center'>
-            <Hash size={12} className='text-text-muted/70' />
-          </span>
-        )}
-        <span
-          className={`flex-1 overflow-hidden text-ellipsis whitespace-nowrap ${nested ? 'text-[13px]' : 'text-sm'} min-w-0 ${unread ? 'font-medium text-text-primary' : nested && !active ? 'text-text-muted' : ''}`}
-        >
-          {nested ? threadTitle(conv.title) : conv.title}
-        </span>
         <span className='flex items-center gap-2 shrink-0'>
           {drafted && (
             <span title='Draft' data-testid='draft-marker'>
@@ -707,8 +734,10 @@ function ConvItem({
             </span>
           )}
         </span>
-        {nested && !!conv.pending_question && !active && (
-          <span className='shrink-0 h-2 w-2 rounded-full bg-warning' title='Waiting for you' data-testid='waiting-dot' />
+        {signal && !active && (
+          signal === 'failed'
+            ? <span className='shrink-0 h-2 w-2 rounded-full bg-danger' title='A run failed' data-testid='failed-dot' />
+            : <span className='shrink-0 h-2 w-2 rounded-full bg-warning' title='Waiting for you' data-testid='waiting-dot' />
         )}
         <ChatBadge app={badge.app} unread={badge.unread} />
         <ConversationMenu
@@ -739,7 +768,9 @@ const SETTINGS_ITEMS: { path: string; label: string; hint: string; icon: React.R
  * Settings is a menu of the rarely-visited places, not a page of tabs: each
  * entry is a page of its own, so none is squeezed into a tab's shape.
  */
-function SettingsMenu({ active, path, onNav }: { active: boolean; path: string; onNav: (path: string) => void }) {
+function SettingsMenu({ active, path, onNav, onNewCategory }: { active: boolean; path: string; onNav: (path: string) => void; onNewCategory: () => void }) {
+  const { permission, requestPermission } = useNotifications()
+  const { theme, preference, cycle } = useTheme()
   const [open, setOpen] = useState(false)
   const btnRef = useRef<HTMLButtonElement>(null)
   const current = (p: string) => path === p
@@ -750,11 +781,12 @@ function SettingsMenu({ active, path, onNav }: { active: boolean; path: string; 
         onClick={() => setOpen((o) => !o)}
         aria-haspopup='menu'
         aria-expanded={open}
-        className={`w-full text-left px-3 py-2 text-sm rounded-lg flex items-center gap-2.5 transition-colors ${
-          active || open ? 'text-text-primary bg-selected' : 'text-text-secondary hover:text-text-primary hover:bg-surface2'
+        style={{ paddingLeft: ROW_PAD }}
+        className={`w-full text-left h-8 pr-3 text-sm rounded-lg flex items-center gap-2 transition-colors ${
+          active ? ROW_ACTIVE : open ? 'text-text-primary bg-surface2' : 'text-text-secondary hover:text-text-primary hover:bg-surface2'
         }`}
       >
-        <Settings size={15} />
+        <span className='flex w-5 justify-center'><Settings size={15} /></span>
         Settings
       </button>
       <Popover anchor={btnRef} open={open} onClose={() => setOpen(false)} placement='top-start' className='w-64 bg-surface border border-border rounded-xl shadow-md/5 p-1'>
@@ -773,6 +805,18 @@ function SettingsMenu({ active, path, onNav }: { active: boolean; path: string; 
               </span>
             </button>
           ))}
+          <div className='my-1 h-px bg-border' />
+          <MenuButton icon={<FolderPlus size={14} />} label='New category' onClick={() => { setOpen(false); onNewCategory() }} />
+          {permission !== 'granted' && (
+            <MenuButton icon={<BellOff size={14} />} label='Enable notifications' onClick={() => { setOpen(false); requestPermission() }} />
+          )}
+          {/* Stays open: the theme goes round, and you see it change. */}
+          <MenuButton
+            icon={preference === 'system' ? <Monitor size={14} /> : theme === 'dark' ? <Moon size={14} /> : <Sun size={14} />}
+            label={`Theme: ${preference}`}
+            onClick={cycle}
+          />
+          <MenuButton icon={<RefreshCw size={14} />} label='Reload app' onClick={reloadApp} />
         </div>
       </Popover>
     </>
@@ -791,9 +835,9 @@ function StatusDot() {
   const waiting = !!runs?.some((r) => r.status === 'needs_you')
   const running = !waiting && !!runs?.some((r) => r.status === 'running')
   const failedToday = !!runs?.some((r) => r.status === 'error' && r.started_at >= startOfDay)
-  if (waiting) return <span className='ml-auto h-2 w-2 rounded-full bg-warning' title='Jarvis is waiting for you' data-testid='activity-waiting' />
-  if (running) return <span className='ml-auto h-2 w-2 rounded-full bg-accent animate-pulse' title='Something is running' data-testid='activity-running' />
-  if (failedToday) return <span className='ml-auto h-2 w-2 rounded-full bg-danger' title='Something failed today' data-testid='activity-failed' />
+  if (waiting) return <span className='h-2 w-2 rounded-full bg-warning' title='Jarvis is waiting for you' data-testid='activity-waiting' />
+  if (running) return <span className='h-2 w-2 rounded-full bg-accent animate-pulse' title='Something is running' data-testid='activity-running' />
+  if (failedToday) return <span className='h-2 w-2 rounded-full bg-danger' title='Something failed today' data-testid='activity-failed' />
   return null
 }
 

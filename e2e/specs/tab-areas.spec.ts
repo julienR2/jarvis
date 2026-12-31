@@ -5,7 +5,7 @@ import { test, expect, signIn } from '../helpers'
  * A chat's tabs in two areas: the main one — the chat's own tab first, fixed —
  * and the side panel, the app and a dossier's memory fixed there. Threads and
  * documents drag from one strip to the other; the side panel, put away, comes
- * back as a place to drop one. A phone has one strip, a rule between the two.
+ * back as a place to drop one. A phone has one strip, under the title.
  *
  * Each test makes its own chat and thread: opening a fixture's thread would
  * read the news other specs count on.
@@ -38,7 +38,7 @@ test.describe('tab areas', () => {
     await expect(tab(main)).toHaveAttribute('aria-selected', 'true')
     // The side panel had nothing else: it is put away, its toggle left.
     await expect(side).toBeHidden()
-    await expect(page.getByRole('button', { name: 'Open the side panel' })).toBeVisible()
+    await expect(side).toBeHidden()
     // The thread's archive is in the strip it is in.
     await expect(page.getByTestId('main-strip').getByTestId('thread-archive')).toBeVisible()
 
@@ -48,26 +48,8 @@ test.describe('tab areas', () => {
     await page.reload()
     await expect(tab(main)).toBeVisible()
 
-    // Opened, the empty panel says what it is for; the tab drags back into it.
-    await page.getByRole('button', { name: 'Open the side panel' }).click()
-    await expect(page.getByTestId('side-empty')).toBeVisible()
-    await tab(main).dragTo(side)
-    await expect(tab(side)).toHaveAttribute('aria-selected', 'true')
-    await expect(main.getByRole('tab')).toHaveCount(1)
-  })
-
-  test("the chat strip's + starts a thread there; dragged to the right edge, the closed panel opens with it", async ({ page }) => {
-    const { chat } = await chatWithThread(page, 'Areas new')
-    await page.goto(`c/${chat}`)
-    const main = page.getByRole('tablist', { name: 'Chat tabs' })
-    await expect(page.getByTestId('side-strip')).toBeHidden()
-    await page.getByTestId('main-strip-new-thread').click()
-    await expect(main.getByRole('tab', { name: 'New thread' })).toHaveAttribute('aria-selected', 'true')
-    await expect(page.getByTestId('thread-panel').getByPlaceholder('Write in the side chat…')).toBeVisible()
-    await expect(page.getByTestId('side-strip')).toBeHidden()
-
-    // Dragging shows the drop zone at the right edge.
-    const box = (await main.getByRole('tab', { name: 'New thread' }).boundingBox())!
+    // Dragged to the right edge, the closed panel opens with it.
+    const box = (await tab(main).boundingBox())!
     await page.mouse.move(box.x + 10, box.y + 10)
     await page.mouse.down()
     await page.mouse.move(box.x + 120, box.y + 200, { steps: 5 })
@@ -76,19 +58,34 @@ test.describe('tab areas', () => {
     const target = (await zone.boundingBox())!
     await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 5 })
     await page.mouse.up()
-    const side = page.getByRole('tablist', { name: 'Side panel tabs' })
-    await expect(side.getByRole('tab', { name: 'New thread' })).toHaveAttribute('aria-selected', 'true')
+    await expect(tab(side)).toHaveAttribute('aria-selected', 'true')
     await expect(main.getByRole('tab')).toHaveCount(1)
   })
 
-  test('on a phone: one strip — the chat, a rule, then the side panel’s tabs', async ({ page }) => {
+  test('the panel put away: its tabs wait in the title bar, and one brings it back', async ({ page }) => {
+    const { chat, thread } = await chatWithThread(page, 'Areas away')
+    await page.goto(`c/${chat}?thread=${thread}`)
+    const main = page.getByRole('tablist', { name: 'Chat tabs' })
+    const side = page.getByRole('tablist', { name: 'Side panel tabs' })
+    // The title bar's + starts a thread in the panel.
+    await page.getByTestId('main-strip-new-thread').click()
+    await expect(side.getByRole('tab', { name: /^New thread/ })).toHaveAttribute('aria-selected', 'true')
+    await expect(page.getByTestId('thread-panel').getByPlaceholder('Write in the side chat…')).toBeVisible()
+    await side.getByRole('tab', { name: /Areas away thread/ }).click()
+    await page.getByRole('button', { name: 'Close the side panel' }).click()
+    await expect(side).toBeHidden()
+    await main.getByRole('tab', { name: /Areas away thread/ }).click()
+    await expect(side.getByRole('tab', { name: /Areas away thread/ })).toHaveAttribute('aria-selected', 'true')
+    await expect(main.getByRole('tab')).toHaveCount(1)
+  })
+
+  test('on a phone: the title, then one strip — the chat and the side panel’s tabs', async ({ page }) => {
     const { chat, thread } = await chatWithThread(page, 'Areas phone')
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto(`c/${chat}?thread=${thread}`)
     const strip = page.getByTestId('phone-strip')
     const tab = strip.getByRole('tab', { name: /Areas phone thread/ })
     await expect(tab).toHaveAttribute('aria-selected', 'true')
-    await expect(strip.getByTestId('strip-divider')).toHaveCount(1)
     const composer = page.getByPlaceholder('How can I help you today?')
     await expect(composer).toBeHidden()
     await strip.locator('[data-primary="true"]').click()

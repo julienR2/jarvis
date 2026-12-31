@@ -1,4 +1,4 @@
-import { test, expect, signIn } from '../helpers'
+import { test, expect, signIn, newChatButton } from '../helpers'
 
 test.describe('access', () => {
   test('wrong password is refused with a visible error', async ({ page }) => {
@@ -15,7 +15,7 @@ test.describe('access', () => {
     await page.getByPlaceholder('Email').fill(process.env.E2E_EMAIL!)
     await page.getByPlaceholder('Password', { exact: true }).fill(process.env.E2E_PASSWORD!)
     await page.getByRole('button', { name: /sign in/i }).click()
-    await expect(page.getByText('New chat')).toBeVisible()
+    await expect(newChatButton(page)).toBeVisible()
     await expect(page).not.toHaveURL(/\/login/)
   })
 
@@ -25,6 +25,6 @@ test.describe('access', () => {
     await expect(page.getByText('Welcome to Jarvis')).toBeVisible()
     await expect(page.getByRole('button', { name: /get started/i })).toBeVisible()
     await page.getByTitle('Skip onboarding').click()
-    await expect(page.getByText('New chat')).toBeVisible()
+    await expect(newChatButton(page)).toBeVisible()
   })
 })

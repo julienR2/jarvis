@@ -1,5 +1,5 @@
 import { useState, useRef, forwardRef, useImperativeHandle } from 'react'
-import { MoreHorizontal, Archive, Bell, BellOff, CircleDot, Sparkles, Pencil, FolderInput, RefreshCw, ExternalLink, Copy, KeyRound, Brain, Hash, Clock } from 'lucide-react'
+import { MoreHorizontal, ChevronDown, Archive, Bell, BellOff, CircleDot, Sparkles, Pencil, FolderInput, RefreshCw, ExternalLink, Copy, KeyRound, Brain, Hash, Clock } from 'lucide-react'
 import Popover from './Popover'
 import DossierDialog from './DossierDialog'
 import { useChatStore } from '../stores/chatStore'
@@ -38,6 +38,8 @@ interface Props {
   triggerClassName?: string
   /** Sidebar mode: only show ⋯ trigger and Edit/Delete in dropdown */
   compact?: boolean
+  /** Beside a title: a chevron that says the title has a menu, opening under it. */
+  chevron?: boolean
 }
 
 const ITEM = 'w-full flex items-center gap-2.5 px-2 py-1.5 text-sm text-text-secondary hover:bg-surface2 transition-colors rounded-lg whitespace-nowrap'
@@ -56,6 +58,7 @@ const ConversationMenu = forwardRef<ConversationMenuHandle, Props>(
     onRefreshApp, appUrl, onRotateAppToken,
     triggerClassName = '',
     compact = false,
+    chevron = false,
   }, ref) {
     const [open, setOpen] = useState(false)
     const btnRef = useRef<HTMLButtonElement>(null)
@@ -76,13 +79,13 @@ const ConversationMenu = forwardRef<ConversationMenuHandle, Props>(
         <button
           ref={btnRef}
           onClick={() => setOpen(o => !o)}
-          className={`flex items-center gap-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface2 transition-colors shrink-0 ${compact ? 'px-1.5 py-0.5' : 'px-2 py-1'} ${open ? 'bg-surface2 text-text-primary' : ''}`}
+          className={`flex items-center gap-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface2 transition-colors shrink-0 ${compact ? 'px-1.5 py-0.5' : chevron ? 'p-1' : 'px-2 py-1'} ${open ? 'bg-surface2 text-text-primary' : ''}`}
           title='Conversation options'
         >
-          <MoreHorizontal size={14} />
+          {chevron ? <ChevronDown size={14} /> : <MoreHorizontal size={14} />}
         </button>
 
-        <Popover anchor={btnRef} open={open} onClose={() => setOpen(false)} className={`${compact ? 'min-w-[150px]' : 'w-72 max-w-[calc(100vw-16px)]'} bg-surface border border-border rounded-xl shadow-md/5 p-1`}>
+        <Popover anchor={btnRef} open={open} onClose={() => setOpen(false)} placement={chevron ? 'bottom-start' : 'bottom-end'} className={`${compact ? 'min-w-[150px]' : 'w-72 max-w-[calc(100vw-16px)]'} bg-surface border border-border rounded-xl shadow-md/5 p-1`}>
           {/* The panel is portalled, but React events still bubble to the row
               that rendered it — a click here must not also open the chat. */}
           <div onClick={(e) => e.stopPropagation()}>

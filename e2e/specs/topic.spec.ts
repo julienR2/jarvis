@@ -94,7 +94,8 @@ test.describe('topic', () => {
   test('a category hides its brief, and can take it back', async ({ page }) => {
     // Its own throwaway topic: the no-brief test reads Daily at the same time.
     const name = `e2e folder ${Date.now().toString(36)}`
-    await page.getByText('New category').click()
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    await page.getByRole('button', { name: 'New category' }).click()
     await page.getByPlaceholder('Work, Home, a project…').fill(name)
     await page.getByRole('button', { name: 'Create' }).click()
     await page.getByTitle('Open the category').filter({ hasText: name }).click()

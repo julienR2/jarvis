@@ -144,9 +144,9 @@ test.describe('tabs beside a chat', () => {
 
   test("a topic's document is a tab in each of its chats, listed on its page; a chat's tab can join it", async ({ page }) => {
     // Morning brief is in Daily, whose spec is pinned to the topic: the pane
-    // waits behind the toggle (the chat has nothing of its own beside it).
+    // waits at the end of the title bar (the chat has nothing of its own beside it).
     await openConversation(page, 'Morning brief')
-    await page.getByRole('button', { name: 'Open the side panel' }).first().click()
+    await page.getByRole('tab', { name: /Daily spec/ }).click()
     const pane = page.getByRole('tablist', { name: 'Side panel tabs' })
     const shared = pane.getByRole('tab', { name: /Daily spec/ })
     await expect(shared).toHaveAttribute('aria-selected', 'true')

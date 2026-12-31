@@ -1,4 +1,4 @@
-import { test, expect, signIn, MISSING_CONVERSATION } from '../helpers'
+import { test, expect, signIn, MISSING_CONVERSATION, newChatButton } from '../helpers'
 
 /**
  * https://…/c/<id> is the address other apps open Jarvis on (a Paseo plugin
@@ -33,7 +33,7 @@ test.describe('deep links', () => {
     await page.getByPlaceholder('Email').fill(process.env.E2E_EMAIL!)
     await page.getByPlaceholder('Password', { exact: true }).fill(process.env.E2E_PASSWORD!)
     await page.getByRole('button', { name: /sign in/i }).click()
-    await expect(page.getByText('New chat')).toBeVisible()
+    await expect(newChatButton(page)).toBeVisible()
     expect(new URL(page.url()).host).not.toBe('example.com')
   })
 

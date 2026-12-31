@@ -1,11 +1,12 @@
 import { Fragment, useState, useEffect, useMemo, useRef, useCallback, useContext } from 'react'
 import { BASE_PATH } from '../base'
+import { splitEmoji } from '../lib/emoji'
 import { createPortal } from 'react-dom'
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import ReactMarkdown from 'react-markdown'
 import rehypeRaw from 'rehype-raw'
 import remarkGfm from 'remark-gfm'
-import { Loader2, ArrowDown, EyeOff, FileText, Hash, Clock, Link2, Archive, MessageSquare, Minimize2, PanelRight, PanelRightClose, Maximize2, LayoutGrid } from 'lucide-react'
+import { Loader2, ArrowDown, EyeOff, FileText, Hash, Clock, Link2, Archive, MessageSquare, Minimize2, Maximize2, LayoutGrid, Plus, X } from 'lucide-react'
 import {
   api,
   pendingQuestionOf,
@@ -56,7 +57,7 @@ const APP_DEFAULT_PCT = 40
 const APP_MIN_PCT = 20
 const APP_MAX_PCT = 75
 const APP_PCT_KEY = 'app-pane-pct'
-/** The title bar's layout button: the side panel's toggle, or Show chat. */
+/** Show chat, once the side panel has the whole width. */
 const TITLE_BUTTON = 'inline-flex items-center gap-1.5 rounded-lg px-1.5 py-1 text-[12px] text-text-muted transition-colors hover:bg-surface2 hover:text-text-primary'
 const TAB_ACTION = 'p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface2 transition-colors'
 
@@ -223,6 +224,7 @@ export default function ChatView({
     return labels
   }, [messages])
   const sectionId = conv?.section_id ?? null
+  const section = useChatStore((s) => (sectionId ? s.sections.find((x) => x.id === sectionId) : undefined))
   const contextTokens = conv?.context_tokens ?? null
   const contextWindow = conv?.context_window ?? null
   // The first message of a chat just started from Today, still on its way.
@@ -255,7 +257,7 @@ export default function ChatView({
   // message creates it.
   // `sourceId`: where it is started from — this conversation, or a thread
   // shown beside it (a passage of the thread, then).
-  // `area`: the main area when started from its "+", the side panel otherwise.
+  // `area`: the side panel, or the main area once its tab is dragged there.
   const [newThread, setNewThread] = useState<{ convId: string; quote: ReplyTo | null; sourceId?: string; text?: string; area?: Area } | null>(null)
   // A side chat the chat's app opened (`jarvis.openThread`), waiting on its
   // first message: the app is answered with its id once sent, null if it is
@@ -502,10 +504,10 @@ export default function ChatView({
     useChatStore.getState().setArchived(id, archived)
     if (archived) closeThreadTab(`thread:${id}`)
   }
-  // The side panel is always there on desktop — empty, it says what it is
-  // for. A phone has room for one area at a time: "both" (the desktop
+  // The side panel is there while it has a tab; put away, its tabs wait at the
+  // end of the title bar. A phone has room for one area at a time: "both" (the desktop
   // default) shows the side one.
-  const sideExists = !embedded && (isDesktop || sideKeys.length > 0)
+  const sideExists = !embedded && sideKeys.length > 0
   const ownsPanel = hasApp || arranged.side.some((k) => k.startsWith('thread:') || k === ARCHIVED_KEY || tabs.some((t) => t.id === k && !t.topic && !t.dossier))
   const view: PaneView = paneView ?? (isDesktop ? (ownsPanel ? 'both' : 'chat') : hasApp ? 'app' : 'chat')
   // `appShown`: the side panel is on screen; `chatShown`: the main area is.
@@ -573,9 +575,8 @@ export default function ChatView({
     }
   }
 
-  // A new thread, waiting on its first message: in the side panel, or the
-  // main area when started from its "+".
-  const startEmptyThread = (area: Area = 'side') => conversationId && setNewThread({ convId: conversationId, quote: null, area })
+  // A new thread, waiting on its first message, in the side panel.
+  const startEmptyThread = () => { if (conversationId) setNewThread({ convId: conversationId, quote: null }) }
   const openArchived = () => {
     if (!conversationId) return
     setArchivedFor(conversationId)
@@ -613,7 +614,7 @@ export default function ChatView({
   useEffect(() => {
     if (!focusAsk || Date.now() - focusAsk.nonce > 15_000) return
     const area = areaOfKey(focusAsk.tabId)
-    if (isDesktop || area === 'main') focus(focusAsk.tabId)
+    if (isDesktop || area === 'main' || focusAsk.byPerson) focus(focusAsk.tabId)
     else setPick(area, focusAsk.tabId)
   }, [focusAsk?.nonce])
 
@@ -1094,16 +1095,6 @@ export default function ChatView({
     hideTimerRef.current = setTimeout(() => setShowFloating(false), 1200)
   }
 
-  // The layout, as in Claude: beside the chat, the side panel has its own
-  // buttons (expand, close) at the end of its strip; put away, a button at
-  // the end of the main strip brings it back; alone, "Show chat" does. A
-  // phone has one strip, and its tabs are the way between the two.
-  const layoutButton = isDesktop && chatShown && !appShown ? (
-    <button type='button' onClick={() => setView('both')} aria-label='Open the side panel' title='Open the side panel' className={TITLE_BUTTON}>
-      <PanelRight size={15} />
-    </button>
-  ) : null
-
   // In a thread, its place in the bar goes to closing it: threads go one
   // level deep, so a thread has no threads of its own to list — and the
   // gesture a thread needs is "done with this", back to its chat.
@@ -1124,29 +1115,27 @@ export default function ChatView({
   // and reaches its routines and the threads put away.
   const ownThreads = !isThread && !embedded && !!conversationId
   const routineCount = conv?.routine_count ?? 0
-  const titleActions = conversationId || layoutButton ? (
+  const menu = (chevron: boolean) => (
+    <ConversationMenu
+      chevron={chevron}
+      onArchive={handleArchive}
+      onRename={startRename}
+      notify={notify}
+      onNotifyChange={handleNotifyChange}
+      conversationId={conversationId}
+      onMove={() => setMoving(true)}
+      onNewThread={ownThreads ? () => startEmptyThread() : undefined}
+      routines={ownThreads && routineCount ? { count: routineCount, onOpen: () => navigate(`/routines?conversation_id=${conversationId}`) } : undefined}
+      archivedThreads={ownThreads && archivedThreads.length ? { count: archivedThreads.length, onOpen: openArchived } : undefined}
+      onRefreshApp={hasApp ? bumpApp : undefined}
+      appUrl={hasApp ? appShareUrl : undefined}
+      onRotateAppToken={hasApp && conversationId ? async () => { const { token } = await api.rotateAppToken(conversationId); setAppShare({ id: conversationId, token }) } : undefined}
+    />
+  )
+  const titleActions = conversationId ? (
     <span className='flex items-center gap-2'>
-      {conversationId && (
-        <>
-          {routine && conv && <RoutineChip routine={routine} thread={conv} onChanged={reloadRoutine} defaultOpen={routineOpen} report={reportOf} />}{archiveButton}<RunsPill conversationId={conversationId} />
-          <ContextGauge tokens={contextTokens} windowTokens={contextWindow} />
-          <ConversationMenu
-            onArchive={handleArchive}
-            onRename={startRename}
-            notify={notify}
-            onNotifyChange={handleNotifyChange}
-            conversationId={conversationId}
-            onMove={() => setMoving(true)}
-            onNewThread={ownThreads ? () => startEmptyThread() : undefined}
-            routines={ownThreads && routineCount ? { count: routineCount, onOpen: () => navigate(`/routines?conversation_id=${conversationId}`) } : undefined}
-            archivedThreads={ownThreads && archivedThreads.length ? { count: archivedThreads.length, onOpen: openArchived } : undefined}
-            onRefreshApp={hasApp ? bumpApp : undefined}
-            appUrl={hasApp ? appShareUrl : undefined}
-            onRotateAppToken={hasApp && conversationId ? async () => { const { token } = await api.rotateAppToken(conversationId); setAppShare({ id: conversationId, token }) } : undefined}
-          />
-        </>
-      )}
-      {layoutButton}
+      {routine && conv && <RoutineChip routine={routine} thread={conv} onChanged={reloadRoutine} defaultOpen={routineOpen} report={reportOf} />}{archiveButton}<RunsPill conversationId={conversationId} />
+      <ContextGauge tokens={contextTokens} windowTokens={contextWindow} />
     </span>
   ) : undefined
   // A thread that answered while you were here: one tap away, above the composer.
@@ -1183,7 +1172,7 @@ export default function ChatView({
   // The strips: each tab, as its strip draws it.
   const threadByKey = new Map(threadTabs.map((t) => [t.key, t]))
   const itemOf = (key: string): StripItem | null => {
-    if (key === 'chat') return { key, title: title || 'New chat', hint: title || undefined, icon: null, primary: true }
+    if (key === 'chat') return { key, title: title || 'New chat', hint: title || undefined, icon: null, primary: true, after: menu(true) }
     if (key === 'app') return { key, title: 'App', icon: <LayoutGrid size={13} /> }
     if (key === ARCHIVED_KEY) return { key, title: 'Archived threads', icon: <Archive size={13} />, onClose: () => setArchivedFor(null), movable: true }
     const t = threadByKey.get(key)
@@ -1219,15 +1208,33 @@ export default function ChatView({
     </button>
   )
   const separator = <span className='mx-1 h-4 w-px bg-border' />
-  // Desktop: one strip per area. A phone: one strip, a rule between the two.
+  const crumb = section && (
+    <button
+      type='button'
+      onClick={() => navigate(`/t/${section.id}`)}
+      title='Open the category'
+      className='flex shrink-0 items-center gap-1.5 rounded-lg py-1 pl-2 text-sm text-text-muted transition-colors hover:text-text-primary'
+    >
+      <span className='max-w-[9rem] truncate'>{splitEmoji(section.name)[1]}</span>
+      <span aria-hidden>/</span>
+    </button>
+  )
+  // Desktop: the title bar, with the main area's tabs after the title. While
+  // the side panel is put away its tabs wait at the end of the bar: picking
+  // one opens the panel on it, and that is then how the chat opens.
   const mainStrip = !embedded && isDesktop && conversationId ? (
     <TabStrip
       label='Chat tabs'
       testId='main-strip'
-      items={items(['chat', ...mainKeys])}
+      leading={crumb}
+      items={[...items(['chat', ...mainKeys]), ...(appShown ? [] : ['gap' as const, ...items(sideKeys).map((i) => ({ ...i, movable: false }))])]}
       active={mainActive}
-      onSelect={(key) => pickTab(key, 'main')}
-      onNew={ownThreads ? () => startEmptyThread('main') : undefined}
+      onSelect={(key) => {
+        const area = areaOfKey(key)
+        if (area === 'side') setView('both')
+        pickTab(key, area)
+      }}
+      onNew={ownThreads ? () => startEmptyThread() : undefined}
       drag={stripDrag('main')}
       actions={<>{tabActions(mainActive)}{titleActions}</>}
     />
@@ -1239,7 +1246,9 @@ export default function ChatView({
       items={items(sideKeys)}
       active={sideActive}
       onSelect={(key) => pickTab(key, 'side')}
-      onNew={ownThreads ? () => startEmptyThread('side') : undefined}
+      // Beside the chat, the title bar's + is enough for both.
+      onNew={ownThreads && !chatShown ? () => startEmptyThread() : undefined}
+      compact={chatShown && sideKeys.length > 3}
       drag={stripDrag('side')}
       actions={chatShown ? (
         <>
@@ -1249,23 +1258,41 @@ export default function ChatView({
             <Maximize2 size={14} />
           </button>
           <button type='button' onClick={() => setView('chat')} title='Close the side panel' aria-label='Close the side panel' className={TAB_ACTION}>
-            <PanelRightClose size={14} />
+            <X size={15} />
           </button>
         </>
-      ) : <>{tabActions(sideActive)}{titleActions}{showChatButton}</>}
+      ) : <>{tabActions(sideActive)}{titleActions}{menu(false)}{showChatButton}</>}
     />
   ) : null
+  // A phone: the title, and under it the tabs once there are any besides the chat.
+  const phoneActive = chatShown ? mainActive : sideActive
+  const phoneTabs = [...mainKeys, ...sideKeys]
   const phoneStrip = !embedded && !isDesktop && conversationId ? (
-    <TabStrip
-      label='Chat tabs'
-      testId='phone-strip'
-      leading={<SidebarToggle />}
-      items={[...items(['chat', ...mainKeys]), ...(sideKeys.length ? ['divider' as const] : []), ...items(sideKeys)] as StripEntry[]}
-      active={chatShown ? mainActive : sideActive}
-      onSelect={(key) => pickTab(key)}
-      onNew={ownThreads ? () => startEmptyThread('side') : undefined}
-      actions={<>{tabActions(chatShown ? mainActive : sideActive)}{titleActions}</>}
-    />
+    <>
+      <div className='flex h-12 shrink-0 items-center gap-1 pl-3 pr-2' data-testid='phone-title'>
+        <SidebarToggle />
+        <span className='ml-1.5 min-w-0 truncate text-[15px] font-semibold text-text-primary'>{title || 'New chat'}</span>
+        {menu(true)}
+        <span className='flex-1' />
+        {tabActions(phoneActive)}
+        {titleActions}
+        {ownThreads && (
+          <button type='button' onClick={() => startEmptyThread()} title='New thread' aria-label='New thread' data-testid='phone-strip-new-thread' className={TAB_ACTION}>
+            <Plus size={16} />
+          </button>
+        )}
+      </div>
+      {phoneTabs.length > 0 && (
+        <TabStrip
+          bare
+          label='Chat tabs'
+          testId='phone-strip'
+          items={[{ key: 'chat', title: 'Chat', icon: <MessageSquare size={13} />, home: true }, ...items(phoneTabs)]}
+          active={phoneActive}
+          onSelect={(key) => pickTab(key)}
+        />
+      )}
+    </>
   ) : null
   const archivedNode = archivedShown ? <ArchivedThreads threads={archivedThreads} onOpen={openThread} onRestore={(id) => archiveThread(id, false)} /> : null
 
@@ -1567,13 +1594,6 @@ export default function ChatView({
               tabs={tabs}
               renderThread={renderThread}
               archived={archivedNode}
-              empty={
-                <div data-testid='side-empty' className='flex flex-1 flex-col items-center justify-center gap-2 px-8 text-center text-[13px] text-text-muted'>
-                  <PanelRight size={20} className='mb-1' />
-                  <p className='text-text-secondary'>Threads and documents can sit here, beside the chat.</p>
-                  <p className='text-[12px]'>Drag a tab here, or start a thread with +.</p>
-                </div>
-              }
               app={hasApp ? (
                 <AppPreview
                   appSlug={conv!.app_path!.replace(/^apps\//, '')}

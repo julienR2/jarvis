@@ -24,6 +24,9 @@ const IGNORE_CONSOLE = [
   /Blocked script execution in '[^']*\/(tabs|docs)\/[^']*\/content/,
 ]
 
+/** The sidebar's New chat: on screen once signed in. */
+export const newChatButton = (page: Page) => page.locator('aside').getByRole('button', { name: 'New chat', exact: true })
+
 /** A conversation id no fixture uses — a deep link to a deleted chat. */
 export const MISSING_CONVERSATION = '00000000-0000-4000-8000-0000000000ff'
 
@@ -73,8 +76,18 @@ export const test = base.extend<{ consoleGuard: void }>({
 
 export { expect }
 
-/** Plant the e2e session and open the app. */
-export async function signIn(page: Page): Promise<void> {
+/**
+ * The sidebar lists only the latest chats of a category; specs look for any of
+ * them. Presses each "n more" as it shows up.
+ */
+export async function listEveryChat(page: Page): Promise<void> {
+  // Dispatched, not clicked: on a phone the sidebar is off screen.
+  const more = page.locator('aside').getByRole('button', { name: /^\d+ more$/ })
+  await page.addLocatorHandler(more.first(), async () => { await more.evaluateAll((all) => all.forEach((b) => (b as HTMLElement).click())) }, { noWaitAfter: true })
+}
+
+/** Plant the e2e session and open the app, every chat listed unless `wholeSidebar` is false. */
+export async function signIn(page: Page, { wholeSidebar = true } = {}): Promise<void> {
   const token = process.env.E2E_TOKEN
   if (!token) throw new Error('E2E_TOKEN missing — did globalSetup run?')
   const origin = new URL(process.env.E2E_BASE_URL || 'http://127.0.0.1:5273/').origin
@@ -87,8 +100,9 @@ export async function signIn(page: Page): Promise<void> {
       if (!localStorage.getItem('token')) localStorage.setItem('token', t)
     } catch { /* a sandboxed frame: nothing to sign in */ }
   }, [token, origin] as const)
+  if (wholeSidebar) await listEveryChat(page)
   await page.goto('./')
-  await expect(page.getByText('New chat')).toBeVisible()
+  await expect(newChatButton(page)).toBeVisible()
 }
 
 /**

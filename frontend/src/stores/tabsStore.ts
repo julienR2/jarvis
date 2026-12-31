@@ -10,10 +10,12 @@ import { api, type ChatTab } from '../api'
 interface TabsState {
   byConv: Record<string, ChatTab[]>
   /** A tab to bring forward, with a nonce so asking twice for the same one still counts. */
-  focus: Record<string, { tabId: string; nonce: number }>
+  focus: Record<string, { tabId: string; nonce: number; byPerson?: boolean }>
   /** Bumped per tab when its file changes, so the document re-reads. */
   versions: Record<string, number>
   setTabs: (conversationId: string, tabs: ChatTab[], focus?: string) => void
+  /** The person asked for this tab from elsewhere (the search): shown as its chat opens, on a phone too. */
+  ask: (conversationId: string, tabId: string) => void
   bump: (tabId: string) => void
   load: (conversationId: string) => Promise<void>
 }
@@ -34,6 +36,7 @@ export const useTabsStore = create<TabsState>()((set) => ({
       focus: focus ? { ...s.focus, [conversationId]: { tabId: focus, nonce: Date.now() } } : s.focus,
     }))
   },
+  ask: (conversationId, tabId) => set((s) => ({ focus: { ...s.focus, [conversationId]: { tabId, nonce: Date.now(), byPerson: true } } })),
   bump: (tabId) => set((s) => ({ versions: { ...s.versions, [tabId]: (s.versions[tabId] ?? 0) + 1 } })),
   load: async (conversationId) => {
     const asked = generation[conversationId] ?? 0

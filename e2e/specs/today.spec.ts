@@ -1,8 +1,8 @@
 import { test, expect, signIn } from '../helpers'
 
 /**
- * The home page: a greeting and the composer, then the unreads — one card per
- * chat with something new, ordered by what it asks of you. Fixtures: two runs
+ * The home page: a greeting, then the unreads — one row per chat with
+ * something new, ordered by what it asks of you — and the composer at the bottom. Fixtures: two runs
  * and one chat waiting on the person, the yearly cron's run failed with nothing
  * succeeding since (all "action"), "📣 Gallery sync" notified and unread,
  * "💬 Pasta water" merely unread (one exchange read, one new), "💬 Bike tyre
@@ -15,26 +15,33 @@ test.describe('today', () => {
     await signIn(page)
   })
 
-  test('the greeting and the composer come first, the composer is not focused, and the inbox follows', async ({ page }) => {
-    await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible()
-    await expect(page.getByRole('heading', { name: /^Good (morning|afternoon|evening|night)$/ })).toBeVisible()
-    const composer = page.getByPlaceholder('How can I help you today?')
-    await expect(composer).toBeVisible()
+  test('the greeting is one line, the news follows, the composer is at the bottom, not focused', async ({ page }) => {
+    const greeting = page.getByRole('heading', { name: /^Good (morning|afternoon|evening|night)$/ })
+    await expect(greeting).toBeVisible()
+    await expect(page.getByTestId('today-summary')).toContainText(/things? needs? you/)
+    const composer = page.getByRole('region', { name: 'New chat' }).getByPlaceholder('How can I help you today?')
+    await expect(composer).toBeInViewport()
     await expect(composer).not.toBeFocused()
-    const inbox = page.getByTestId('today-inbox')
-    const [c, s] = await Promise.all([composer.boundingBox(), inbox.boundingBox()])
-    expect(c && s && c.y < s.y).toBeTruthy()
-    // A small separator between the two, the composer as wide as the cards.
-    const sep = await page.getByTestId('today-separator').boundingBox()
-    expect(sep && c && s && c.y < sep.y && sep.y < s.y).toBeTruthy()
-    // The header of a card is one line: the chat's name and its topic.
-    const row = inbox.getByTestId('today-row').first()
-    const head = await row.locator('button[aria-expanded]').boundingBox()
-    expect(head!.height).toBeLessThan(32)
-    // Gone from home: Coming up, the quiet-runs line, the setup wizard link.
-    await expect(page.getByText('Coming up')).toBeHidden()
+    const row = page.getByTestId('today-inbox').getByTestId('today-row').first()
+    const [g, r, c] = await Promise.all([greeting.boundingBox(), row.boundingBox(), composer.boundingBox()])
+    expect(g!.y < r!.y && r!.y < c!.y).toBeTruthy()
+    // The header of a row is one line: the chat's name and its topic.
+    const head = await row.getByTestId('today-row-head').boundingBox()
+    expect(head!.height).toBeLessThan(44)
     await expect(page.getByText(/had nothing to report/)).toBeHidden()
     await expect(page.getByText('Setup wizard')).toBeHidden()
+  })
+
+  test('Coming up lists the routines of the next day', async ({ page }) => {
+    const soon = Math.floor(Date.now() / 1000) + 3600
+    await page.route('**/api/crons/upcoming', (route) => route.fulfill({ json: [
+      { id: 'a', name: 'water-the-plants', schedule: '0 0 * * *', conversation_id: null, next_run: soon },
+      { id: 'b', name: 'next-week', schedule: '0 0 * * 1', conversation_id: null, next_run: soon + 5 * 86_400 },
+    ] }))
+    await page.reload()
+    const upcoming = page.getByTestId('today-upcoming')
+    await expect(upcoming.getByText('water-the-plants')).toBeVisible()
+    await expect(upcoming.getByText('next-week')).toHaveCount(0)
   })
 
   test('order: what waits on you, then what was worth a notification, then the merely unread', async ({ page }) => {
@@ -52,14 +59,17 @@ test.describe('today', () => {
     expect(a!.y).toBeLessThan(n!.y)
     expect(f!.y).toBeLessThan(n!.y)
     expect(n!.y).toBeLessThan(u!.y)
-    // No section headings: the order carries the meaning.
-    await expect(page.getByRole('heading', { name: /Needs you|Worth telling you|Unread/ })).toHaveCount(0)
+    await expect(page.getByRole('heading', { name: 'Needs you' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'New', exact: true })).toBeVisible()
   })
 
-  test('a card shows what is new, drawn like the chat, with earlier messages a click away', async ({ page }) => {
+  test('a row previews the news; unfolded, it is drawn like the chat, with earlier messages a click away', async ({ page }) => {
     const card = page.getByTestId('today-inbox').getByTestId('today-row').filter({ hasText: 'Pasta water' })
     await expect(card).toHaveAttribute('data-status', 'unread')
-    // Open by default: the new exchange, not the one already read.
+    await expect(card.getByTestId('today-row-preview')).toContainText('Two to three minutes once it floats')
+    await expect(card.getByPlaceholder('Reply…')).toHaveCount(0)
+    await card.getByRole('button', { name: 'Read here' }).click()
+    // The new exchange, not the one already read.
     await expect(card.getByText('Two to three minutes once it floats')).toBeVisible()
     await expect(card.getByText('And how long for fresh tagliatelle?')).toBeVisible()
     await expect(card.getByText('a tablespoon of salt per litre')).toHaveCount(0)
@@ -67,13 +77,14 @@ test.describe('today', () => {
     await expect(card.getByText('a tablespoon of salt per litre')).toBeVisible()
     // The chat's own composer, compact, to reply from here.
     await expect(card.getByPlaceholder('Reply…')).toBeVisible()
-    await expect(card.getByRole('button', { name: 'Open', exact: true })).toBeVisible()
+    await expect(card.getByRole('button', { name: /^Open / })).toBeVisible()
   })
 
   test('scrolling through a long card, its header sticks to the top with Open and ✓ in reach', async ({ page }) => {
     // Short enough that the card, earlier messages shown, is taller than the view.
     await page.setViewportSize({ width: 1000, height: 420 })
     const card = page.getByTestId('today-inbox').getByTestId('today-row').filter({ hasText: 'Pasta water' })
+    await card.getByRole('button', { name: 'Read here' }).click()
     await card.getByRole('button', { name: 'Show earlier' }).click()
     await expect(card.getByText('a tablespoon of salt per litre')).toBeVisible()
     // Scroll the page until the card's top is 120px above the top of the view.
@@ -86,17 +97,16 @@ test.describe('today', () => {
     expect(box!.y).toBeLessThan(scrollerTop - 100)
     expect(box!.y + box!.height).toBeGreaterThan(head!.y + head!.height)
     expect(Math.abs(head!.y - scrollerTop)).toBeLessThan(2)
-    await expect(card.getByRole('button', { name: 'Open', exact: true })).toBeInViewport()
+    await expect(card.getByRole('button', { name: /^Open / })).toBeInViewport()
     await expect(card.getByRole('button', { name: 'Mark 💬 Pasta water as read' })).toBeInViewport()
   })
 
-  test('collapsing a card is "later": the header stays — name, topic, how many new — and the chat stays unread', async ({ page }) => {
+  test('reading a row here and folding it marks nothing: the chat stays unread', async ({ page }) => {
     const card = page.getByTestId('today-inbox').getByTestId('today-row').filter({ hasText: 'Gallery sync' })
-    await card.getByRole('button', { expanded: true }).click()
-    await expect(card.getByTestId('today-row-count')).toHaveText('1 message')
-    await expect(card.getByText('Gallery synced: 212 photos')).toHaveCount(0) // no hint: the header stays short
+    await card.getByRole('button', { name: 'Read here' }).click()
+    await expect(card.getByPlaceholder('Reply…')).toBeVisible()
+    await card.getByRole('button', { name: 'Fold' }).click()
     await expect(card.getByPlaceholder('Reply…')).toHaveCount(0)
-    await expect(card).toHaveCount(1)
     await page.reload()
     await expect(page.getByTestId('today-inbox').getByTestId('today-row').filter({ hasText: 'Gallery sync' })).toHaveCount(1)
   })
@@ -104,7 +114,7 @@ test.describe('today', () => {
   test('✓ marks the chat read: the card leaves, the badge too, and it stays that way', async ({ page }) => {
     const card = page.getByTestId('today-inbox').getByTestId('today-row').filter({ hasText: 'Bike tyre pressure' })
     await expect(card).toHaveCount(1)
-    const sidebarRow = page.getByRole('complementary').getByText('💬 Bike tyre pressure', { exact: true }).locator('xpath=..')
+    const sidebarRow = page.getByRole('complementary').getByText(/^💬\s+Bike tyre pressure$/).locator('xpath=..')
     await expect(sidebarRow.getByText('1', { exact: true })).toBeVisible()
     await card.getByRole('button', { name: 'Mark 💬 Bike tyre pressure as read' }).click()
     await expect(card).toHaveCount(0)
@@ -118,7 +128,7 @@ test.describe('today', () => {
     const rows = page.getByTestId('today-inbox').getByTestId('today-row')
     await expect(rows.first()).toBeVisible()
     await expect(rows.filter({ hasText: 'Sourdough starter' })).toHaveCount(0)
-    const sidebarRow = page.getByRole('complementary').getByText('💬 Sourdough starter', { exact: true })
+    const sidebarRow = page.getByRole('complementary').getByText(/^💬\s+Sourdough starter$/)
     await sidebarRow.click()
     const answer = page.locator('[data-message-id]').filter({ hasText: '1:1:1 by weight' })
     await answer.hover()
@@ -133,13 +143,12 @@ test.describe('today', () => {
     await page.goto('')
     const card = rows.filter({ hasText: 'Sourdough starter' })
     await expect(card).toHaveAttribute('data-reason', 'unread')
-    await expect(card.getByTestId('today-row-count')).toHaveText('1 message')
     await expect(card.getByText('1:1:1 by weight')).toBeVisible()
     await expect(sidebarRow.locator('xpath=..').getByText('1', { exact: true })).toBeVisible()
     // Opening it again is reading it. Landing sends the read without waiting
     // on it; leaving at once could cancel it, so the test waits for it first.
     const read = page.waitForResponse((r) => r.request().method() === 'POST' && /\/api\/conversations\/[^/]+\/read$/.test(r.url()))
-    await card.getByRole('button', { name: 'Open' }).click()
+    await card.getByRole('button', { name: /^Open / }).click()
     await expect(page).toHaveURL(/\/c\//)
     await read
     await page.goto('')
@@ -147,17 +156,13 @@ test.describe('today', () => {
     await expect(rows.filter({ hasText: 'Sourdough starter' })).toHaveCount(0)
   })
 
-  test('a failed run: its error, a Retry, and Open app when the chat has one', async ({ page }) => {
-    // The only failure in the fixtures; its body text leaves when collapsed.
+  test('a failed run: its error and a Retry; its name opens the chat', async ({ page }) => {
+    // The only failure in the fixtures.
     const card = page.getByTestId('today-inbox').locator('[data-testid="today-row"][data-status="error"]')
     await expect(card).toHaveCount(1)
     await expect(card.getByRole('button', { name: /Retry/ })).toBeVisible()
-    // The run wrote nothing into the chat, so its error is the card's body…
     await expect(card.getByTestId('inbox-error')).toContainText('greetings API answered 503')
-    // …and, collapsed, Retry and Open stay on the header.
-    await card.getByRole('button', { expanded: true }).click()
-    await expect(card.getByRole('button', { name: /Retry/ })).toBeVisible()
-    await card.getByRole('button', { name: 'Open app' }).click()
+    await card.getByRole('button', { name: /^Open / }).click()
     await expect(page).toHaveURL(/\/c\/00000000-0000-4000-8000-000000000004$/)
   })
 
@@ -170,7 +175,7 @@ test.describe('today', () => {
   test('on a phone the cards keep their actions and nothing overflows', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 })
     const card = page.getByTestId('today-inbox').getByTestId('today-row').filter({ hasText: 'greetings API answered 503' })
-    await expect(card.getByRole('button', { name: 'Open app' })).toBeVisible()
+    await expect(card.getByRole('button', { name: /^Open / })).toBeVisible()
     await expect(card.getByRole('button', { name: /Retry/ })).toBeVisible()
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)
     expect(overflow).toBeFalsy()
@@ -178,7 +183,7 @@ test.describe('today', () => {
 
   test('a voice message opens the new chat at once, "Transcribing…" there, then my bubble', async ({ page }) => {
     // The landing's composer, not a card's.
-    const landing = page.locator('section').first()
+    const landing = page.getByRole('region', { name: 'New chat' })
     await landing.getByTitle('Tap to record').click()
     await page.waitForTimeout(500)
     await landing.getByTitle('Send voice message').click()
@@ -202,7 +207,7 @@ test.describe('today', () => {
       await held
       await route.continue()
     })
-    const landing = page.locator('section').first()
+    const landing = page.getByRole('region', { name: 'New chat' })
     await landing.locator('input[type="file"]').setInputFiles({
       name: 'wave.png',
       mimeType: 'image/png',

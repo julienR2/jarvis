@@ -3,8 +3,8 @@ import { test, expect, signIn, openConversation } from '../helpers'
 /**
  * A chat's threads, without scrolling for them: under it in the sidebar, a
  * chip above the composer when one answered, the archived ones a tab of the
- * side pane from the ⋯ menu; each opens as a tab of the side pane, and "+" at
- * the end of the strip (or New thread in a ⋯ menu) starts one.
+ * side pane from the ⋯ menu; each opens as a tab of the side pane, and "+" in
+ * the title bar (or New thread in a ⋯ menu) starts one.
  * Fixture "🗂️ Trip planning": "Wine cellars" answered after it was last read;
  * "Coast road" was put away (Done).
  */
@@ -62,10 +62,10 @@ test.describe('the threads of a chat', () => {
     await expect(list.getByTestId('thread-row').filter({ has: page.getByText('Wine cellars', { exact: true }) })).toHaveCount(0)
   })
 
-  test('a blank thread is started with + in the strip', async ({ page }) => {
+  test('a blank thread is started with + in the title bar', async ({ page }) => {
     await openConversation(page, 'Trip planning')
     await page.goto(`${page.url()}?thread=00000000-0000-4000-8000-00000000001a`)
-    await page.getByTestId('side-strip-new-thread').click()
+    await page.getByTestId('main-strip-new-thread').click()
     const tabs = page.getByRole('tablist', { name: 'Side panel tabs' })
     await expect(tabs.getByRole('tab', { name: 'New thread' })).toHaveAttribute('aria-selected', 'true')
     // The thread it replaced stays open as a tab.

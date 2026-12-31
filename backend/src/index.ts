@@ -19,6 +19,7 @@ import {
   resumeProcessMessage,
 } from './routes/conversations.js'
 import { sectionRoutes } from './routes/sections.js'
+import { searchRoutes } from './routes/search.js'
 import { cronRoutes } from './routes/crons.js'
 import { runRoutes } from './routes/runs.js'
 import { runByKey, reconcileStaleRuns, markQuietMessages } from './runs.js'
@@ -209,6 +210,7 @@ await app.register(tabRoutes, { prefix: '/api/conversations' })
 await app.register(dossierRoutes, { prefix: '/api/conversations' })
 await app.register(appBridgeRoutes, { prefix: '/api/conversations' })
 await app.register(sectionRoutes, { prefix: '/api/sections' })
+await app.register(searchRoutes, { prefix: '/api/search' })
 await app.register(cronRoutes, { prefix: '/api/crons' })
 await app.register(runRoutes, { prefix: '/api/runs' })
 await app.register(webhookRoutes, { prefix: '/api/webhooks' })
