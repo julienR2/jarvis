@@ -16,7 +16,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="docs/demo-light.gif">
-    <img src="docs/demo.gif" alt="A tour of Jarvis: home, chat, generated apps, the git diff view, connectors, crons and models" width="760">
+    <img src="docs/demo.gif" alt="A tour of Jarvis: home, chat, generated apps, connectors, crons and models" width="760">
   </picture>
 </p>
 
@@ -27,7 +27,7 @@ The product itself stays fixed and reviewable: the assistant does not rewrite Ja
 ## Why it's different
 
 - **It builds what it lacks.** Ask for a tool and it writes the app; for a habit and it sets up the routine; for a method and it keeps it as a skill.
-- **It runs without you.** Crons and webhooks fire the agent on a schedule or an HTTP call, with full conversation context. Your assistant keeps working while you sleep.
+- **It runs without you.** Crons and webhooks fire the agent on a schedule or an HTTP call, and what they find lands in a thread under your chat. Your assistant keeps working while you sleep.
 - **It reaches your things.** Connectors let the agent use Gmail, GitHub, Slack, Linear, whatever you add, with no code and no restart. For most of them it never sees the credential itself.
 
 ## Features
@@ -37,7 +37,7 @@ The product itself stays fixed and reviewable: the assistant does not rewrite Ja
 | **An account each** | Invite people by link. Each account has containers, data and model keys of its own. |
 | **Apps** | Interactive HTML/CSS/JS apps rendered in a split pane beside the chat — dashboards, tools, visualizations, games. |
 | **Connectors** | Gmail, GitHub, Slack, Linear and more from the UI. Or a custom connector with just a name and env var fields. |
-| **Cron jobs** | Scheduled prompts with full conversation context. "Summarize my inbox at 7am" — the agent writes the cron itself. |
+| **Cron jobs** | Scheduled prompts that report under the chat they belong to. "Summarize my inbox at 7am" — the agent writes the cron itself. |
 | **Webhooks** | HTTP endpoints that trigger the agent with arbitrary payloads. Pairs well with n8n, Home Assistant, iOS Shortcuts. |
 | **Skills** | Markdown instruction sets that auto-activate on context. The agent can write new skills for itself. |
 | **Browser** | A real Chromium the agent drives through Playwright, for sites that need clicking rather than fetching. |

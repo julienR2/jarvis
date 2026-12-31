@@ -278,7 +278,7 @@ h1 em { font-style: normal; color: var(--accent); }
 /* ── Screenshots ────────────────────────────────────────── */
 .shots {
   margin-top: 32px;
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 26px;
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 26px;
 }
 .shots figure {
   border: 1px solid var(--border); border-radius: var(--radius);
@@ -290,7 +290,7 @@ h1 em { font-style: normal; color: var(--accent); }
 /* ── Install ────────────────────────────────────────────── */
 .install-steps { list-style: none; counter-reset: s; margin-top: 32px; display: grid; gap: 22px; }
 .install-steps > li {
-  counter-increment: s; position: relative;
+  counter-increment: s; position: relative; min-width: 0;
   padding: 20px 22px 20px 62px;
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
 }
