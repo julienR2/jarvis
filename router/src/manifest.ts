@@ -13,7 +13,7 @@ export const MANIFEST = {
   display: 'standalone',
   launch_handler: { client_mode: ['focus-existing', 'auto'] },
   handle_links: 'preferred',
-  background_color: '#faf9f7',
+  background_color: '#211f1c',
   theme_color: '#211f1c',
   icons: [
     { src: '/icons/icon-48.png', sizes: '48x48', type: 'image/png' },

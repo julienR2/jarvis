@@ -28,7 +28,10 @@ export async function manifestRoutes(app: FastifyInstance) {
       // No `orientation` member on purpose: any value (even 'any') locks the PWA
       // and overrides the device rotation lock. Omitting it lets Android decide —
       // rotation lock is respected, with the usual manual rotate button.
-      background_color: '#faf9f7',
+      // The splash screen. One colour for both themes: a dark flash before the
+      // light app is milder than a white one at night. `color_scheme_dark`, still
+      // a proposal, will allow one per theme once Chrome on Android reads it.
+      background_color: '#211f1c',
       // Dark on purpose, even though the app defaults to the light palette.
       // Android bakes this colour into the WebAPK at install time and paints the
       // status bar with it; since Android 15 made `setStatusBarColor` a no-op,
