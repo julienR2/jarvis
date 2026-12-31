@@ -37,7 +37,7 @@ test.describe('the app link', () => {
     await expect(page.getByTestId('app-link-note')).toHaveText('Anyone with the link can use the app and change what it saves.')
     await expect(page.getByRole('button', { name: 'Share conversation' })).toHaveCount(0)
     page.once('dialog', (d) => d.accept())
-    await page.getByRole('button', { name: 'New link (the old one stops working)' }).click()
+    await page.getByRole('button', { name: 'New link' }).click()
     await expect(page.getByText('New app link made.')).toBeVisible()
 
     const { token: after } = await (await page.request.get(`api/conversations/${LINKED}/app-token`, { headers })).json()

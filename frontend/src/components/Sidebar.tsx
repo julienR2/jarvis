@@ -65,10 +65,6 @@ interface Props {
 const COLLAPSE_KEY = 'sidebar-sections-collapsed'
 /** The chats whose threads are all listed, not only the ones with news. Per device too. */
 const THREADS_OPEN_KEY = 'sidebar-threads-open'
-/** The groups whose every chat is listed, not only the latest. Per device too. */
-const FULL_KEY = 'sidebar-groups-full'
-/** How many chats a group lists before "n more". */
-const SHOWN = 3
 /**
  * A row's emoji has a column of its own (20px, and the 8px gap after it), so
  * titles line up whether they have one or not. A thread's # starts where its
@@ -137,9 +133,8 @@ export default function Sidebar({
       style={width ? { width } : undefined}
     >
       <div className='px-3 pt-3 pb-1'>
-        <div className='mb-2 flex items-center gap-2 pl-1.5'>
-          <img src={`${BASE_PATH}/images/jarvis_mark.png`} alt='' className='h-7 w-7' />
-          <span className='flex-1 text-[15px] font-semibold text-text-primary'>Jarvis</span>
+        <div className='flex items-center gap-1'>
+          <HomeButton active={location.pathname === '/'} onNav={() => handleNav('/')} />
           <button onClick={onSearch} title={`Search (${MOD} K)`} aria-label='Search' className={HEAD_BUTTON}>
             <Search size={16} />
           </button>
@@ -147,7 +142,6 @@ export default function Sidebar({
             <SquarePen size={16} />
           </button>
         </div>
-        <TodayRow active={location.pathname === '/'} onNav={() => handleNav('/')} />
         {creatingSection && (
           <NameModal
             title='New category'
@@ -177,21 +171,23 @@ export default function Sidebar({
 const HEAD_BUTTON = 'p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface2 transition-colors'
 const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'
 
-/** Home: how many chats have something new, and a dot for the most urgent signal. */
-function TodayRow({ active, onNav }: { active: boolean; onNav: () => void }) {
+/**
+ * Jarvis's name is the way home, to Today. Beside it, how many chats have
+ * something new, and a dot for the most urgent signal.
+ */
+function HomeButton({ active, onNav }: { active: boolean; onNav: () => void }) {
   const { entries } = useInbox()
   return (
     <button
       onClick={onNav}
-      style={{ paddingLeft: ROW_PAD }}
-      className={`flex h-8 w-full items-center gap-2 rounded-lg pr-3 text-sm font-medium text-text-primary transition-colors ${active ? ROW_ACTIVE : 'hover:bg-surface2'}`}
+      title='Today'
+      aria-current={active ? 'page' : undefined}
+      className='mr-auto flex min-w-0 items-center gap-2 rounded-lg py-1 pl-1.5 pr-2.5 transition-colors hover:bg-surface2'
     >
-      <span className='flex w-5 justify-center'><Sun size={16} className='text-accent' /></span>
-      <span>Today</span>
-      <span className='ml-auto flex items-center gap-2'>
-        <StatusDot />
-        {entries.length > 0 && <span className='text-xs tabular-nums text-text-muted' title={`${entries.length} with something new`} data-testid='today-count'>{entries.length}</span>}
-      </span>
+      <img src={`${BASE_PATH}/images/jarvis_mark.png`} alt='' className='h-7 w-7' />
+      <span className='text-[15px] font-semibold text-text-primary'>Jarvis</span>
+      <StatusDot />
+      {entries.length > 0 && <span className='text-xs tabular-nums text-text-muted' title={`${entries.length} with something new`} data-testid='today-count'>{entries.length}</span>}
     </button>
   )
 }
@@ -217,15 +213,11 @@ function ChatList({ onNav, onArchive, onRename, onMove }: {
   )
   const sections = useChatStore(useShallow((s) => s.sections))
   const [collapsed, setCollapsed] = useState<string[]>(readCollapsed)
-  const [full, setFull] = useState<string[]>(() => readCollapsed(FULL_KEY))
   const [threadsOpen, setThreadsOpen] = useState<string[]>(() => readCollapsed(THREADS_OPEN_KEY))
 
   useEffect(() => {
     localStorage.setItem(COLLAPSE_KEY, JSON.stringify(collapsed))
   }, [collapsed])
-  useEffect(() => {
-    localStorage.setItem(FULL_KEY, JSON.stringify(full))
-  }, [full])
   useEffect(() => {
     localStorage.setItem(THREADS_OPEN_KEY, JSON.stringify(threadsOpen))
   }, [threadsOpen])
@@ -276,8 +268,6 @@ function ChatList({ onNav, onArchive, onRename, onMove }: {
           convs={group.convs}
           collapsed={collapsed.includes(group.id)}
           onToggle={() => toggleCollapsed(group.id)}
-          full={full.includes(group.id)}
-          onToggleFull={() => setFull((prev) => (prev.includes(group.id) ? prev.filter((x) => x !== group.id) : [...prev, group.id]))}
           signals={signals}
           canMoveUp={i > 0}
           canMoveDown={!!group.section && i < sections.length - 1}
@@ -306,8 +296,6 @@ function SectionGroup({
   convs,
   collapsed,
   onToggle,
-  full,
-  onToggleFull,
   signals,
   canMoveUp,
   canMoveDown,
@@ -325,9 +313,6 @@ function SectionGroup({
   convs: Conversation[]
   collapsed: boolean
   onToggle: () => void
-  /** Every chat listed, rather than the latest and those with something to say. */
-  full: boolean
-  onToggleFull: () => void
   /** What waits on the person, by conversation. */
   signals: Map<string, Signal>
   canMoveUp: boolean
@@ -356,18 +341,7 @@ function SectionGroup({
   // never makes it disappear.
   const isActive = (id: string) => activePath === `/c/${id}` || activeThread === id
   const leadsToOpen = (id: string): boolean => isActive(id) || !!childrenOf.get(id)?.shown.some((t) => isActive(t.id))
-  const drafts = useDrafts()
-  // Past the latest few, a chat is listed for a reason: open, unread, waiting,
-  // a thread of it shown, or a message begun there.
-  const speaks = (c: Conversation) => {
-    const { app, unread: news } = badgeParts(c)
-    return leadsToOpen(c.id) || app > 0 || news > 0 || signals.has(c.id) || hasDraft(drafts[c.id])
-      || !!childrenOf.get(c.id)?.shown.length
-  }
-  const latest = convs.filter((c, i) => i < SHOWN || speaks(c))
-  // "1 more" would take the very line the chat could have.
-  const rest = convs.length - latest.length > 1 ? convs.length - latest.length : 0
-  const visible = collapsed ? convs.filter((c) => leadsToOpen(c.id)) : full || !rest ? convs : latest
+  const visible = collapsed ? convs.filter((c) => leadsToOpen(c.id)) : convs
   // Under a chat, its threads — one level, however deep they sit (a thread of
   // a thread is listed with the others). Folded group: only the open one.
   const threadRows = (chatId: string): React.ReactNode =>
@@ -468,15 +442,6 @@ function SectionGroup({
           {threadRows(conv.id)}
         </Fragment>
       ))}
-      {!collapsed && rest > 0 && (
-        <button
-          onClick={onToggleFull}
-          style={{ paddingLeft: ROW_PAD + 28 }}
-          className='py-1 pr-3 text-left text-[12.5px] text-text-muted transition-colors hover:text-text-primary'
-        >
-          {full ? 'Show fewer' : `${rest} more`}
-        </button>
-      )}
       {!collapsed && convs.length === 0 && (
         <div style={{ paddingLeft: ROW_PAD }} className='pr-3 py-1 text-[12px] text-text-muted'>
           {section ? 'Empty — move a chat here' : 'No chats'}

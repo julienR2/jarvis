@@ -1,4 +1,4 @@
-import { test, expect, openConversation, newChatButton, listEveryChat } from '../helpers'
+import { test, expect, openConversation, newChatButton } from '../helpers'
 import type { APIRequestContext, Page } from '@playwright/test'
 
 /**
@@ -169,7 +169,6 @@ test.describe('accounts', () => {
     const mine = await newAccountToken(request)
     await ownChat(request, mine)
 
-    await listEveryChat(page)
     await page.goto('login')
     await logIn(page, process.env.E2E_EMAIL!, process.env.E2E_PASSWORD!)
     for (const section of FIXTURE_SECTIONS) await expect(page.locator('aside').getByText(section).first()).toBeVisible()

@@ -20,7 +20,6 @@ test.describe('sidebar', () => {
     const chat = side.getByText('Markdown showcase', { exact: true }).locator('xpath=..')
     await expect(topic).toBeVisible()
     await expect(chat).toBeVisible()
-    // One after the other: two at once wait on each other in listEveryChat's handler.
     const t = await topic.boundingBox()
     const c = await chat.boundingBox()
     expect(t && c).toBeTruthy()
@@ -91,22 +90,11 @@ test.describe('sidebar', () => {
     await expect(sidebar.getByText('Quiet thread', { exact: true })).toHaveCount(0)
     for (const c of [deep, quiet, chat]) await page.request.patch(`api/conversations/${c.id}`, { headers, data: { archived: true } })
   })
-})
 
-test.describe('sidebar, the short list', () => {
-  test('a category lists its latest chats; "n more" lists them all, and that is remembered', async ({ page }) => {
-    await signIn(page, { wholeSidebar: false })
-    const side = page.locator('aside')
-    const more = side.getByRole('button', { name: /^\d+ more$/ }).first()
-    const rows = side.getByTitle('Conversation options')
-    await expect(more).toBeVisible()
-    const before = await rows.count()
-    const hidden = parseInt((await more.textContent())!, 10)
-    await more.click()
-    await expect(side.getByRole('button', { name: 'Show fewer' })).toHaveCount(1)
-    // At least: other specs add chats meanwhile.
-    expect(await rows.count()).toBeGreaterThanOrEqual(before + hidden)
-    await page.reload()
-    await expect(side.getByRole('button', { name: 'Show fewer' })).toHaveCount(1)
+  test("Jarvis's name goes home, to Today", async ({ page }) => {
+    await page.goto('routines')
+    await page.locator('aside').getByRole('button', { name: /^Jarvis/ }).click()
+    await expect(page).toHaveURL(/^https?:\/\/[^/]+\/?$/)
+    await expect(page.getByTestId('today-inbox')).toBeVisible()
   })
 })
