@@ -105,6 +105,9 @@ test.describe('today', () => {
     const card = page.getByTestId('today-inbox').getByTestId('today-row').filter({ hasText: 'Gallery sync' })
     await card.getByRole('button', { name: 'Read here' }).click()
     await expect(card.getByPlaceholder('Reply…')).toBeVisible()
+    // Unfolded, the row's whole width is used.
+    const [whole, answer] = await Promise.all([card.boundingBox(), card.getByTestId('inbox-messages').boundingBox()])
+    expect(Math.abs(answer!.x - whole!.x) < 1 && Math.abs(answer!.width - whole!.width) < 1).toBeTruthy()
     await card.getByRole('button', { name: 'Fold' }).click()
     await expect(card.getByPlaceholder('Reply…')).toHaveCount(0)
     await page.reload()

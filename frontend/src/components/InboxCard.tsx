@@ -147,7 +147,7 @@ export default function InboxCard({
       data-reason={reason}
     >
       {/* Sticky while the row scrolls by: a long answer keeps its name and ✓ in reach. */}
-      <div className='sticky top-0 z-10 flex items-center gap-2 bg-bg pt-2.5' data-testid='today-row-head'>
+      <div className={`sticky top-0 z-10 flex items-center gap-2 bg-bg pt-2.5 ${open ? 'pb-1.5' : ''}`} data-testid='today-row-head'>
         <span className='flex w-6 shrink-0 justify-center text-base leading-none text-text-muted'>
           {emoji || parentEmoji || (parent ? <Hash size={14} /> : <MessageSquare size={14} />)}
         </span>
@@ -173,7 +173,8 @@ export default function InboxCard({
         </span>
       </div>
 
-      <div className='pl-8'>
+      {/* Folded, under its name; unfolded, the whole width, as in the chat. */}
+      <div className={open ? '' : 'pl-8'}>
         {/* A failure's error stays as the news even unfolded, when the run wrote nothing. */}
         {preview && (failed ? (
           <p className='line-clamp-3 whitespace-pre-wrap text-[13.5px] text-danger' data-testid='inbox-error'>{preview}</p>
